@@ -1,5 +1,6 @@
 import { patterns, inspectableEntry } from './github.mjs';
 import { scoreSnapshot, inlineRustTests } from './score.mjs';
+import { inventoryAgentText } from './inventory.mjs';
 export const CATEGORY_NAMES = { instructions: 'Agent instructions', context: 'Project context', setup: 'Development setup', validation: 'Tests & feedback', boundaries: 'Change guidance', copilot: 'Copilot readiness' };
 export function fileEvidence(snapshot, path, line = 1) {
   return { path, line, url: `${snapshot.repository.url}/blob/${snapshot.repository.sha}/${path.split('/').map(encodeURIComponent).join('/')}#L${line}` };
@@ -51,5 +52,5 @@ export function auditSnapshot(snapshot) {
   if (snapshot.files.some(f => f.truncated)) limitations.push('Some file excerpts were truncated; AI findings apply only to the sampled lines.');
   if (!snapshot.ci.available) limitations.push(snapshot.ci.reason || 'CI evidence unavailable.');
   if (snapshot.ci.partial) limitations.push('Only the first 30 matching workflow runs were available; other workflows may be omitted.');
-  return { schemaVersion: 2, rubricVersion: '0.2.0', score: scoreSnapshot(snapshot), repository: snapshot.repository, capturedAt: snapshot.capturedAt, categories, findings, coverage: { ...snapshot.coverage, filesRead: snapshot.files.length, treeEntries: snapshot.entries.length }, limitations, review: { state: 'not-run' } };
+  return { schemaVersion: 2, rubricVersion: '0.2.0', score: scoreSnapshot(snapshot), contextInventory: inventoryAgentText(snapshot), repository: snapshot.repository, capturedAt: snapshot.capturedAt, categories, findings, coverage: { ...snapshot.coverage, filesRead: snapshot.files.length, treeEntries: snapshot.entries.length }, limitations, review: { state: 'not-run' } };
 }

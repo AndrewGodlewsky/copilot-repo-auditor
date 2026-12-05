@@ -9,6 +9,9 @@ export function markdownReport(report) {
     for (const e of finding.evidence) { const href = safeLink(e.url); lines.push(href && !report.demo ? `- [${md(e.path)}${e.line ? `:${e.line}` : ''}](${href.replaceAll('(', '%28').replaceAll(')', '%29')})` : `- ${md(e.path)}${e.line ? `:${e.line}` : ''}`); }
     lines.push('');
   }
+  if (report.contextInventory) {
+    lines.push('## Agent-facing text inventory', '', report.contextInventory.complete ? 'The observed Git tree is complete.' : 'The observed Git tree is partial; this inventory may omit files.', '', '| File | Kind | Bytes | Inspection |', '| --- | --- | ---: | --- |', ...report.contextInventory.files.map(f => `| ${md(f.path)} | ${md(f.kind)} | ${f.bytes ?? 'Unknown'} | ${md(f.inspection)} |`), '', md(report.contextInventory.note), '');
+  }
   lines.push('## Copilot review', '', md(report.review.summary || report.review.error || report.review.state), '', '## Inspection limits', '', ...report.limitations.map(l => `- ${md(l)}`), '', 'Ratings are heuristic observations, not a guarantee of agent task success.', '');
   return lines.join('\n');
 }

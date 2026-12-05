@@ -12,6 +12,7 @@ The plugin opens inside **GitHub Copilot desktop**. It combines repeatable file 
 - Prioritized improvements, explanations, and source links pinned to the inspected commit.
 - Clearly labeled Copilot judgments alongside file observations. Having `AGENTS.md` is not treated as proof of good instructions.
 - Inspection limits showing incomplete trees, unreadable files, sampling, and unavailable CI evidence.
+- An exported inventory of discovered agent-facing Markdown, instruction/rule files, and skills, with Git byte sizes and inspection status. Inventory presence is not evidence that an agent opened or used a file.
 - Downloadable Markdown and JSON reports. The working report stays in memory until you export it.
 
 ## Screenshots
@@ -50,7 +51,7 @@ These are actual captures of the implemented report UI in headless Brave. They u
 
 ### Add the marketplace and plugin
 
-Use a branch or tag containing `plugin.json`, `.github/plugin/marketplace.json`, and the extension files. If this implementation is still on a development branch, select that branch rather than `main`; a branch must be pushed before GitHub-hosted installation can see it.
+Install from `main`, which contains the plugin manifests and extension files. Completed, verified changes are published there.
 
 1. In Copilot desktop, open **Customize** and the marketplace settings control.
 2. Add this repository as a marketplace:
@@ -59,7 +60,7 @@ Use a branch or tag containing `plugin.json`, `.github/plugin/marketplace.json`,
    https://github.com/AndrewGodlewsky/copilot-repo-auditor
    ```
 
-3. Select the branch or tag containing the plugin if prompted.
+3. Select `main` if prompted for a branch.
 4. Find **copilot-repo-auditor** and install and enable it. If the app asks for an exact plugin identifier, use:
 
    ```text
@@ -219,6 +220,7 @@ Playwright is a development-only dependency. The screenshot script explicitly la
 | `com.github.copilot/extensions/repo-auditor/extension.mjs` | Desktop SDK entry point |
 | `src/github.mjs` | GitHub authentication, immutable snapshots, bounded evidence collection |
 | `src/audit.mjs`, `src/score.mjs` | Deterministic observations, fixed weighted rubric, score and bands |
+| `src/inventory.mjs` | Agent-facing file inventory with byte sizes and read/excerpt/unavailable status |
 | `src/review.mjs` | Copilot evidence preparation, isolated inference, and citation validation |
 | `src/server.mjs`, `src/canvas.mjs` | Local server, audit lifecycle, desktop canvas registration |
 | `panel/` | Shared report UI for desktop and standalone preview |
@@ -231,8 +233,10 @@ There is no bundler or generated UI build. When releasing, keep the versions in 
 
 The automated suite, headless Brave report checks, and a live file-only audit of the public Copilot Usage Insights repository were exercised during development. **Marketplace installation, rendering inside the actual desktop host, and a real authenticated Copilot inference request still require a manual desktop smoke test.** Tests using a mock SDK verify the requested isolation contract, not the host's implementation of it.
 
-Manual smoke test: install from the implementation branch, open the canvas, run a public file audit, run an authorized private file audit, select a model and complete AI review, export both formats, cancel a review, and close/reopen the canvas. Confirm that evidence links match the displayed commit and that the file report survives an AI failure.
+Manual smoke test: install from `main`, open the canvas, run a public file audit, run an authorized private file audit, select a model and complete AI review, export both formats, cancel a review, and close/reopen the canvas. Confirm that evidence links match the displayed commit and that the file report survives an AI failure.
 
 ## References and credits
+
+The requested context-reduction and blinded-evaluation workflow is preserved in [the context audit prompt](prompts/context-audit.md). It is not automatically sent by the read-only readiness audit: executing that workflow requires a separate mode with repository edits, test execution, controlled trials, and a judge. The current SDK review only analyzes supplied evidence and must not claim those experiments were performed.
 
 The desktop integration was guided by [Copilot Usage Insights](https://github.com/AndrewGodlewsky/copilot-usage-insights) and [GitHub's canvas documentation](https://docs.github.com/en/copilot/how-tos/github-copilot-app/working-with-canvas-extensions). See [methodology](docs/methodology.md) for the research basis and [third-party notices](THIRD_PARTY_NOTICES.md) for upstream integration attribution.
