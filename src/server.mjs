@@ -26,7 +26,7 @@ export async function startServer({ parent, demo = false, collect = collectRepos
   const logs = createDiagnostics(); let run = 0;
   logs.record('session.started'); if (saved.warning) logs.record('settings.warning');
   const state = { phase: 'idle', message: 'Ready to inspect a repository', report: demo ? demoReport() : null, experiment: null, error: '', models: [], aiAvailable: !!parent, modelError: '', demo, settings: saved.settings, settingsWarning: saved.warning };
-  const assets = new Map(await Promise.all(['index.html', 'app.css', 'app.js', 'experiment.js', 'experiment.css', 'settings.js', 'settings.css', 'toolbar.js', 'toolbar.css'].map(async name => [name, await readFile(new URL(`../panel/${name}`, import.meta.url))])));
+  const assets = new Map(await Promise.all(['index.html', 'app.css', 'app.js', 'experiment.js', 'experiment.css', 'settings.js', 'settings.css', 'toolbar.js', 'toolbar.css', 'readiness.js', 'readiness.css'].map(async name => [name, await readFile(new URL(`../panel/${name}`, import.meta.url))])));
   assets.set('preferences.mjs', await readFile(new URL('./preferences.mjs', import.meta.url)));
   assets.set('releases.mjs', await readFile(new URL('./releases.mjs', import.meta.url)));
   const publicState = () => ({ ...state, experiment: state.experiment ? { ...state.experiment, transcripts: undefined, registration: state.experiment.registration ? { ...state.experiment.registration, plan: undefined } : undefined, controls: undefined, patch: undefined, patchAvailable: state.experiment.state === 'complete' && state.experiment.patch !== null, transcriptCount: state.experiment.transcripts?.length || 0, trials: state.experiment.trials.map(({ diff, probes, ...trial }) => ({ ...trial, probesPassed: probes?.filter(p => p.passed).length, probeCount: probes?.length })) } : null });
@@ -45,7 +45,7 @@ export async function startServer({ parent, demo = false, collect = collectRepos
     try {
       const snapshot = await collect(input.url, { signal, progress: message => {
         state.message = message;
-        const next = message === 'Resolving repository and default branch' ? 'resolve' : message === 'Reading the file tree at the selected commit' ? 'tree' : /^Reading evidence files \(\d+\/\d+\)$/.test(message) ? 'files' : message === 'Checking GitHub Actions at the same commit' ? 'ci' : 'inspection';
+        const next = message === 'Resolving repository and default branch' ? 'resolve' : message === 'Reading the file tree at the selected commit' ? 'tree' : /^Reading evidence files \(\d+\/\d+\)$/.test(message) ? 'files' : ['Checking GitHub Actions at the same commit', 'Reading available CI job and step evidence'].includes(message) ? 'ci' : 'inspection';
         if (next !== stage) { stage = next; logs.record('audit.progress', { run, stage }); }
       } }); signal.throwIfAborted();
       state.report = auditSnapshot(snapshot);

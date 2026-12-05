@@ -9,6 +9,15 @@ export function markdownReport(report) {
     for (const e of finding.evidence) { const href = safeLink(e.url); lines.push(href && !report.demo ? `- [${md(e.path)}${e.line ? `:${e.line}` : ''}](${href.replaceAll('(', '%28').replaceAll(')', '%29')})` : `- ${md(e.path)}${e.line ? `:${e.line}` : ''}`); }
     lines.push('');
   }
+  if (report.readiness) {
+    const r = report.readiness;
+    lines.push('## Detailed readiness checklist', '', md(r.note), '', `Research checked: ${md(r.researchedAt)}.`, '', '### Instruction measurements', '', '| File | Bytes | Lines | Characters | Inspection |', '| --- | ---: | ---: | ---: | --- |', ...r.instructions.map(f => `| ${md(f.path)} | ${f.bytes ?? 'Unknown'} | ${f.lines ?? 'Unknown'} | ${f.characters ?? 'Unknown'} | ${md(f.inspection)} |`), '', '### Test evidence', '', `${r.tests.filesObserved} recognized test-like code files observed; ${r.tests.filesSampled} sampled; ${r.tests.declarationMarkers} lexical declaration markers. Actual executed count: unknown.`, '', md(r.tests.note), '');
+    for (const check of r.checks) {
+      lines.push(`### ${md(check.group)}: ${md(check.label)}`, '', `Signal: **${md(check.observation.status)}**. ${md(check.observation.detail)}`, '', 'Quality questions:', ...check.objectives.map(o => `- ${md(o)}`), '', `Copilot: **${md(check.assessment.status)}**. ${md(check.assessment.reason)}`, '', ...(check.assessment.action ? [`Next step: ${md(check.assessment.action)}`, ''] : []));
+      for (const e of [...check.observation.evidence, ...check.assessment.evidence]) { const href = safeLink(e.url); lines.push(href && !report.demo ? `- [${md(e.path)}${e.line ? `:${e.line}` : ''}](${href.replaceAll('(', '%28').replaceAll(')', '%29')})` : `- ${md(e.path)}${e.line ? `:${e.line}` : ''}`); }
+      lines.push('');
+    }
+  }
   if (report.contextInventory) {
     lines.push('## Agent-facing text inventory', '', report.contextInventory.complete ? 'The observed Git tree is complete.' : 'The observed Git tree is partial; this inventory may omit files.', '', '| File | Kind | Bytes | Inspection |', '| --- | --- | ---: | --- |', ...report.contextInventory.files.map(f => `| ${md(f.path)} | ${md(f.kind)} | ${f.bytes ?? 'Unknown'} | ${md(f.inspection)} |`), '', md(report.contextInventory.note), '');
   }

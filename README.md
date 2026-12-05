@@ -17,6 +17,8 @@ The plugin opens inside **GitHub Copilot desktop**. It combines repeatable file 
 - A separate SDK-powered context experiment: claim classification, executable rule replacements, three fresh trials per text condition, blinded judging, exposure logs, and a validated proposed patch.
 - A bottom toolbar with saved settings, release notes, diagnostic logs, GitHub feedback, and a **How It Works** guide.
 - Adjustable text size, starting report view, expanded findings, and motion, alongside saved model and experiment defaults.
+- A **62-item Readiness checklist** with deterministic observations and two deeper Copilot quality questions per item, researched against 44 primary sources.
+- Instruction byte/character/line measurements, test-file and declaration-marker counts, duplicate sample detection, and available CI job/step timings, with unverified outcomes explicitly marked.
 
 ## Screenshots
 
@@ -49,6 +51,15 @@ These are actual captures of the implemented report UI in headless Brave. They u
 ![Context experiment with a blinded scorecard, a minimal-guidance decision, claim classifications, and separate file-read and injected-context counts](docs/images/context-experiment.png)
 
 This screenshot uses the synthetic experiment demo. Its scores illustrate the report format; they are not measured outcomes for a real repository.
+
+<details>
+<summary>Detailed readiness checklist: measurements, signals, and Copilot judgments</summary>
+
+![Readiness checklist with instruction measurements, test evidence, deterministic observations, and a cited illustrative Copilot assessment](docs/images/readiness-checklist.png)
+
+The demo includes four illustrative checklist judgments. Other items remain unknown; this screenshot is not a live Copilot evaluation.
+
+</details>
 
 ## Install in Copilot desktop
 
@@ -159,6 +170,32 @@ Category observations are deterministic. Copilot's content assessments appear in
 The audit looks for `AGENTS.md`, `.github/copilot-instructions.md`, scoped `.instructions.md` files, `CLAUDE.md`, `GEMINI.md`, and Cursor rules. It recognizes common build manifests and test paths; npm check scripts receive deterministic parsing. Other ecosystems receive manifest discovery and optional content review. Instructions for every agent, custom agents, skills, and MCP servers are **not required** for a good report.
 
 The research-informed rubric favors accurate, concise project guidance and useful validation. It does not reward more documentation or pretend that a score predicts agent success. See [methodology, sampling limits, and research sources](docs/methodology.md).
+
+### Detailed readiness checklist
+
+Open **Readiness checklist** for the deeper analysis. The [research catalog](docs/readiness-research.md) contains **62 observations, 124 quality questions, and 44 primary sources**, checked on December 5, 2026. The implementation groups the items as follows:
+
+| Area | Items | Examples |
+| --- | ---: | --- |
+| Guidance | 10 | Instruction entry points, size, scope, references, duplication, consistency, commands, enforcement, maintenance |
+| Context | 7 | Purpose, architecture, invariants, domain contracts, examples, navigation, generated-file boundaries |
+| Setup | 8 | Manifests, runtimes, package managers, locks, bootstrap order, environment examples, services/data, portable environments |
+| Mechanical checks | 7 | Build, lint, types, test runner configuration, formatting, inclusion/exclusions, targeted validation |
+| Testing | 16 | Test inventory, declaration markers, collected/executed counts, skip/focus, assertions, risk and boundaries, mocks, isolation, brittleness, duplication, timing, retries, coverage, mutation |
+| CI feedback | 8 | Triggers, commit outcomes, step evidence, report declarations, parallelism, failure propagation, required checks, permissions |
+| Change safety | 6 | Contribution workflow, ownership, compatibility, migrations, security boundaries, release validation |
+
+Each item shows **Signal: Observed / Not observed / Unknown** separately from **Copilot: Strong / Needs attention / Unknown / Not applicable**. Expand an item to see the deterministic observation, two quality objectives, cited assessment, and next step. Filename and text-pattern matches are clues, not confirmation that a configuration works; matches can occur in comments or examples.
+
+The same isolated **GitHub Copilot SDK** review receives the entire checklist, bounded file evidence, measurements, and available CI metadata. It is asked to assess every item and use those details to inform the existing six content-quality score checks. Responses are validated against known IDs, statuses, and the exact files/lines or CI records supplied. Omitted judgments remain unknown. Required branch rules and actual runner-collected/executed counts are forced to unknown because this version does not collect their required evidence.
+
+The detailed checklist **does not add 62 extra point opportunities**. The 18 weighted scoring checks remain the headline rubric. Optional tools, more documentation, or more test files do not earn automatic credit. Markdown and JSON exports include all checklist items, measurements, objectives, and available assessments.
+
+**Instruction length:** the table reports original blob bytes and, when a complete collector read was possible, Unicode characters, logical lines, and inspection status. JSON also includes nonblank lines. CRLF/CR count as line breaks; a final terminator does not add an extra line. Copilot may receive a shorter excerpt even when full-file measurements exist. There is no universal AGENTS.md line limit in the reviewed sources. Codex's default 32 KiB project instruction budget is cumulative and configurable; Claude's under-200-line CLAUDE.md target is advisory. GitHub removed Copilot code review's old 4,000-character cap in June 2026. The checklist supplies this context without inventing a universal failure threshold; see the [provider-specific evidence](docs/readiness-research.md#instruction-length-actual-constraints-and-authoring-advice).
+
+**Test quantity and value:** recognized test-like code files and declaration markers in sampled files are different from collected or executed cases. Parameterized/generated tests and unsupported conventions can change the actual count. The audit reports actual executed test count as **Unknown** rather than guessing. It measures byte-identical complete sampled test files as a review lead and asks Copilot to assess meaningful behavior, failure paths, mocks, isolation, brittleness, and redundant coverage. There is no arbitrary “too many tests” cutoff. Test bloat requires concrete evidence of redundant behavior or unnecessary maintenance/runtime cost, while retaining useful regression protection.
+
+**CI evidence:** up to three workflows at the audited commit are inspected for the selected run attempt, with at most 20 jobs per workflow and 50 steps per job. Job and step durations include setup and non-test work, so they are not automatically test-suite durations. The model receives a smaller bounded subset. CI artifacts, historical flake rates, coverage/mutation results, branch rules, and runner collection are not fetched or executed in this version. Tracked test reports and configuration are signals whose provenance and applicability still need review.
 
 ## Bottom toolbar
 
@@ -302,8 +339,8 @@ See [experiment design](docs/experiments.md) for the isolation model and evaluat
 ## Data, privacy, and cost
 
 - File inspection reads GitHub API data. No repository is cloned, checked out, modified, or executed. No issues, commits, or pull requests are created.
-- Up to **40 text files** are sampled from up to **60,000 tree entries**. A selected file must be at most **128 KiB**; at most **8,000 characters per file** are retained. Oversized, binary, symlink, common vendor/build, and recognizable credential files are excluded. These filters are not a secret scanner.
-- Enabling Copilot review sends bounded excerpts and metadata to the selected Copilot model: up to **60,000 content characters**, at most **5,000 per file**. The budget is shared across selected files so long documents do not exclude all test/source evidence. Selected files can contain private or sensitive information. Copilot account policies and AI-credit usage apply. The plugin does not estimate charges.
+- Up to **60 text files** are sampled from up to **60,000 tree entries**. A selected file must be at most **128 KiB**; at most **8,000 characters per file** are retained, after measuring complete-file size and lines. Oversized, binary, symlink, common vendor/build, and recognizable credential files are excluded. These filters are not a secret scanner.
+- Enabling Copilot review sends bounded excerpts and metadata to the selected Copilot model: at most **45,000 content characters**, at most **5,000 per file**, with a **98,000-character total prompt cap** including objectives, metadata, and JSON encoding. Excerpts may shrink further to fit. The budget is shared across selected files so long documents do not exclude all test/source evidence. Selected files can contain private or sensitive information. Copilot account policies and AI-credit usage apply. The plugin does not estimate charges.
 - AI review runs in an isolated temporary workspace with no available tools, hooks, skills, custom instructions, or target checkout. The helper's account and model are checked before sending evidence. Repository instructions are treated as data to evaluate.
 - The report server listens on `127.0.0.1`, uses an unguessable URL token, rejects cross-origin API requests, and loads no remote fonts, scripts, or analytics. Treat its URL as sensitive while the canvas is open.
 - Reports are not written to disk automatically. The Copilot helper may create temporary session artifacts; successful cleanup removes its owned temporary directory. If stopping or cleanup fails, temporary artifacts may remain under the operating system's temp directory with a `copilot-repo-audit-` prefix. Normal Copilot service retention policies still apply.
@@ -383,6 +420,8 @@ Playwright is a development-only dependency. The screenshot script explicitly la
 | `src/github.mjs` | GitHub authentication, immutable snapshots, bounded evidence collection |
 | `src/audit.mjs`, `src/score.mjs` | Deterministic observations, fixed weighted rubric, score and bands |
 | `src/inventory.mjs` | Agent-facing file inventory with byte sizes and read/excerpt/unavailable status |
+| `src/readiness.mjs`, `src/file-metrics.mjs`, `panel/readiness.js` | Detailed checklist, whole-file measurements, deterministic signals, and report rendering |
+| `docs/readiness-research.md` | Primary-source research, deeper objectives, provider guidance, and evidence limits |
 | `src/review.mjs` | Copilot evidence preparation, isolated inference, and citation validation |
 | `src/settings.mjs`, `src/preferences.mjs`, `panel/settings.js` | Validated local preferences, default model selection, and settings dialog |
 | `src/diagnostics.mjs`, `panel/toolbar.js` | Bounded session diagnostics and footer actions/dialogs |

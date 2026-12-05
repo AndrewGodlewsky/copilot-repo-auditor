@@ -1,6 +1,6 @@
 <!doctype html>
 <html lang="en">
-<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Repository Auditor</title><link rel="stylesheet" href="app.css"><link rel="stylesheet" href="experiment.css"><link rel="stylesheet" href="settings.css"><link rel="stylesheet" href="toolbar.css"><script type="module" src="app.js"></script></head>
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Repository Auditor</title><link rel="stylesheet" href="app.css"><link rel="stylesheet" href="experiment.css"><link rel="stylesheet" href="settings.css"><link rel="stylesheet" href="toolbar.css"><link rel="stylesheet" href="readiness.css"><script type="module" src="app.js"></script></head>
 <body>
   <header class="topbar"><a class="brand" href="https://github.com/AndrewGodlewsky/copilot-repo-auditor" target="_blank" rel="noopener noreferrer" aria-label="Repository Auditor on GitHub"><span class="brandmark" aria-hidden="true">✓</span><span>Repository Auditor<small>For GitHub Copilot</small></span></a><span class="read-only">Evidence before recommendations</span></header>
   <main>
@@ -46,7 +46,7 @@
         <legend class="visually-hidden">Default preferences</legend>
         <h3>Reading and accessibility</h3>
         <label for="settings-text-size">Text size</label><select id="settings-text-size"><option value="small">Small</option><option value="standard">Standard</option><option value="large">Large</option><option value="extra-large">Extra large</option></select>
-        <label for="settings-view">Default report view</label><select id="settings-view"><option value="overview">Overview</option><option value="score">Score breakdown</option><option value="findings">Findings</option><option value="limits">Inspection limits</option></select>
+        <label for="settings-view">Default report view</label><select id="settings-view"><option value="overview">Overview</option><option value="score">Score breakdown</option><option value="findings">Findings</option><option value="readiness">Readiness checklist</option><option value="limits">Inspection limits</option></select>
         <label for="settings-details">Finding details</label><select id="settings-details"><option value="first-two">Expand the first two</option><option value="collapsed">Start collapsed</option><option value="expanded">Expand all</option></select>
         <label class="check-label settings-check"><input id="settings-motion" type="checkbox"> Reduce motion</label>
         <p class="help">Stops the progress animation. Your system's reduced-motion preference is always respected.</p>

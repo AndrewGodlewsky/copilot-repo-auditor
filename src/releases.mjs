@@ -1,5 +1,6 @@
 export const REPOSITORY_URL = 'https://github.com/AndrewGodlewsky/copilot-repo-auditor';
 export const RELEASES = [
+  { version: '0.6.0', date: '2026-12-05', summary: 'Added a researched 62-item readiness checklist with separate file signals and cited Copilot assessments. Reports now include whole-file instruction measurements, honest test inventory metrics, CI job and step evidence, and expanded exports.' },
   { version: '0.5.1', date: '2026-12-05', summary: 'Centered the bottom toolbar, including wrapped controls on narrow screens.' },
   { version: '0.5.0', date: '2026-12-05', summary: 'A new bottom toolbar brings settings, release notes, refresh, diagnostic logs, feedback, and a plain-language guide together. Customize text size, the starting report view, expanded findings, and motion.' },
   { version: '0.4.0', date: '2026-12-05', summary: 'Saved plugin settings for the default Copilot model, AI review, independent judge model, and local Docker image. Preferences persist across canvas sessions.' },

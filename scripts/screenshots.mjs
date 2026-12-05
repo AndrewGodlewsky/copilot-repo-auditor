@@ -41,6 +41,17 @@ try {
   await page.screenshot({ path: fileURLToPath(new URL('../docs/images/audit-findings.png', import.meta.url)), fullPage: true });
   const download = page.waitForEvent('download'); await page.getByRole('link', { name: 'Export Markdown' }).click();
   assert.equal((await download).suggestedFilename(), 'repo-audit.md');
+  await page.getByRole('button', { name: 'Readiness checklist', exact: true }).click();
+  await page.getByRole('heading', { name: 'Readiness checklist', exact: true }).waitFor();
+  assert.equal(await page.locator('.readiness-item').count(), 62);
+  assert.equal(await page.locator('.instruction-metrics tbody tr').count(), 1);
+  await page.locator('[data-check="instruction-size"]>summary').click();
+  assert.ok(await page.locator('[data-check="instruction-size"]').getByText('Copilot assessment: Strong', { exact: true }).isVisible());
+  await page.screenshot({ path: fileURLToPath(new URL('../docs/images/readiness-checklist.png', import.meta.url)), fullPage: true });
+  await page.locator('.readiness-group>summary').filter({ hasText: 'Testing' }).click();
+  await page.locator('[data-check="test-risk-regressions"]>summary').click();
+  assert.ok(await page.locator('[data-check="test-risk-regressions"]').getByText('Copilot assessment: Needs attention', { exact: true }).isVisible());
+  assert.ok(await page.getByText('Actual executed test count', { exact: true }).isVisible());
   await page.getByRole('button', { name: 'Inspection limits', exact: true }).click();
   await page.getByRole('heading', { name: 'What this audit can tell you' }).waitFor();
   assert.ok(await page.getByText('Read-only inspection: repository code, setup commands, and tests were not executed.', { exact: true }).isVisible());
@@ -120,7 +131,7 @@ try {
   await page.getByRole('heading', { name: 'All findings', exact: true }).waitFor();
   assert.equal(await page.locator('html').getAttribute('data-text-size'), 'extra-large');
   await page.setViewportSize({ width: 390, height: 844 });
-  for (const section of ['Overview', 'Score breakdown', 'Findings', 'Inspection limits']) {
+  for (const section of ['Overview', 'Score breakdown', 'Findings', 'Readiness checklist', 'Inspection limits']) {
     await page.getByRole('button', { name: section === 'Findings' ? /^Findings/ : section, exact: true }).first().click();
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false, `${section} at extra-large text must not overflow`);
   }
@@ -158,5 +169,5 @@ try {
   assert.ok(await page.getByText('Your saved default model is unavailable. Choose an available model for this run or update Settings.', { exact: true }).isVisible());
   assert.equal(await page.locator('#model').inputValue(), 'example-b');
   assert.deepEqual(errors, []);
-  console.log('Brave UI checks passed: reports, footer links, releases, refresh, help, log copy/download/clear, reading preferences, settings persistence, unavailable models, keyboard focus, and narrow layouts at extra-large text; nine screenshots captured. Model choices are fixtures.');
+  console.log('Brave UI checks passed: reports and 62-item checklist, footer links, releases, refresh, help, log copy/download/clear, reading preferences, settings persistence, unavailable models, keyboard focus, and narrow layouts at extra-large text; ten screenshots captured. Model choices are fixtures.');
 } finally { await browser?.close(); await settingsServer?.close(); await server.close(); await rm(settingsDirectory, { recursive: true, force: true }); }
