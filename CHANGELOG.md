@@ -1,0 +1,23 @@
+# Release notes
+
+These notes record versions published to the marketplace's `main` branch. The installed plugin displays the same summaries in its **Release history** popup. Version numbers do not imply a separate GitHub Release or tag.
+
+## 0.5.0 — 2026-12-05
+
+A new bottom toolbar brings settings, release notes, refresh, diagnostic logs, feedback, and a plain-language guide together. Customize text size, the starting report view, expanded findings, and motion.
+
+## 0.4.0 — 2026-12-05
+
+Saved plugin settings for the default Copilot model, AI review, independent judge model, and local Docker image. Preferences persist across canvas sessions.
+
+## 0.3.0 — 2026-12-05
+
+Isolated context experiments compare full, domain-only, and minimal instructions through fresh trials, blinded judging, executable checks, and a validated proposed patch.
+
+## 0.2.1 — 2026-12-05
+
+Added an inventory of agent-facing text with byte sizes and inspection status, and preserved the full context-audit prompt for experiments.
+
+## 0.2.0 — 2026-12-05
+
+Initial working plugin: a 0–100 agent-readiness score, weighted checks, optional Copilot review, evidence-linked findings, and Markdown and JSON exports.

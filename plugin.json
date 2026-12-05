@@ -1,7 +1,7 @@
 {
   "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
   "name": "copilot-repo-auditor",
-  "version": "0.4.0",
+  "version": "0.5.0",
   "description": "Inspect a GitHub repository for agent readiness with evidence-linked findings and a Copilot review canvas.",
   "keywords": ["copilot", "repository", "agents", "audit", "canvas"],
   "extensions": { "com.github.copilot": { "logo": "assets/repo-auditor.svg" } }

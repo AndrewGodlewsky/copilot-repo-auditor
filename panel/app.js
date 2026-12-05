@@ -1,6 +1,7 @@
 import { setupExperiment } from './experiment.js';
 import { setupSettings, modelOptions } from './settings.js';
 import { preferredModels } from './preferences.mjs';
+import { setupToolbar } from './toolbar.js';
 const $ = selector => document.querySelector(selector);
 const escape = value => String(value ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 const slug = status => status.toLowerCase().replaceAll(' ', '-');
@@ -31,7 +32,7 @@ function renderReport() {
   const scoreGroups = [...new Set(score.checks.map(c => c.category))];
   const breakdown = `<div class="section-title"><h2>Score breakdown</h2><span>${score.value} / 100</span></div><p class="breakdown-intro">Each check has a fixed weight. Met earns full points; partially met earns half. Not met and not assessed earn no points, but remain distinct. The total is rounded to the nearest whole number.</p>${scoreGroups.map(id => { const checks = score.checks.filter(c => c.category === id); return `<section class="score-group"><div class="section-title"><h3>${escape(r.categories.find(c => c.id === id)?.name || id)}</h3><span>${checks.reduce((n, c) => n + c.earned, 0)} / ${checks.reduce((n, c) => n + c.weight, 0)} points</span></div>${checks.map(c => `<details class="score-check"><summary><span>${escape(c.label)}</span><span class="check-status ${c.status}">${statusLabels[c.status]}</span><strong>${c.earned} / ${c.weight}</strong></summary><div class="score-check-body"><div class="source">${escape(c.source)}</div><p>${escape(c.reason)}</p>${evidence(c)}</div></details>`).join('')}</section>`; }).join('')}<div class="section-title"><h2>Category observations</h2></div>${observed}`;
   const selected = r.findings.filter(f => !category || f.category === category);
-  const findings = `<div class="section-title"><h2>${category ? escape(r.categories.find(c => c.id === category)?.name) : 'All findings'}</h2><span>${selected.length} observations</span></div>${selected.map((f, i) => `<details class="finding" ${i < 2 || category ? 'open' : ''}><summary><h3>${escape(f.title)}</h3>${badge(f.status)}</summary><div class="finding-body"><div class="source">${escape(f.source)}</div><p>${escape(f.detail)}</p><p class="next-step"><strong>Next step</strong>${escape(f.action)}</p>${evidence(f)}</div></details>`).join('')}`;
+  const findings = `<div class="section-title"><h2>${category ? escape(r.categories.find(c => c.id === category)?.name) : 'All findings'}</h2><span>${selected.length} observations</span></div>${selected.map((f, i) => `<details class="finding" ${state.settings.findingDetails === 'expanded' || state.settings.findingDetails === 'first-two' && i < 2 ? 'open' : ''}><summary><h3>${escape(f.title)}</h3>${badge(f.status)}</summary><div class="finding-body"><div class="source">${escape(f.source)}</div><p>${escape(f.detail)}</p><p class="next-step"><strong>Next step</strong>${escape(f.action)}</p>${evidence(f)}</div></details>`).join('')}`;
   const limits = `<div class="limits"><h2>What this audit can tell you</h2><div class="facts"><div class="fact"><strong>${r.coverage.filesRead}</strong><span>Files inspected (limit ${r.coverage.limit})</span></div><div class="fact"><strong>${r.coverage.treeEntries}</strong><span>Tree entries observed</span></div><div class="fact"><strong>${r.coverage.skipped.length}</strong><span>Selected files unavailable</span></div></div><p>Tree discovery: <strong>${r.coverage.treeComplete ? 'Complete' : 'Partial'}</strong>. Source: ${escape(r.repository.access)}. Default branch: ${escape(r.repository.branch)}.</p><ul>${r.limitations.map(l => `<li>${escape(l)}</li>`).join('')}</ul>${r.coverage.skipped.length ? `<h3>Unavailable files</h3><ul>${r.coverage.skipped.map(f => `<li>${escape(f.path)}: ${escape(f.reason)}</li>`).join('')}</ul>` : ''}<h3>How to read the ratings</h3><p>Ready: the stated criterion is supported. Needs attention: an improvement is indicated. Blocked: a check failed at this commit. Unknown: evidence is insufficient. Not applicable: the criterion does not appear relevant and needs owner confirmation.</p><p class="help">Rubric ${escape(r.rubricVersion)}. Findings are not a security audit or a prediction of agent performance.</p></div>`;
   $('#report').innerHTML = `${r.demo ? '<div class="demo-banner"><strong>Demo report.</strong> Synthetic repository and illustrative Copilot findings. Evidence labels are examples, not live repository links.</div>' : ''}<div class="report-header"><div><h2 class="repo-name">${escape(r.repository.fullName)}</h2><div class="repo-meta"><span>${r.repository.private ? 'Private repository' : 'Public repository'}</span><span>${escape(r.repository.branch)}</span><code>${escape(r.repository.sha.slice(0, 7))}</code><span>${escape(new Date(r.capturedAt).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' }))}</span></div></div><div class="exports"><a href="api/export.md" download="repo-audit.md">Export Markdown</a><a href="api/export.json" download="repo-audit.json">JSON</a></div></div><div class="report-layout"><nav class="report-nav" aria-label="Report sections">${nav('Overview', 'overview')}${nav('Score breakdown', 'score')}${nav('Findings', 'findings', r.findings.length)}${nav('Inspection limits', 'limits')}${tab === 'overview' ? '' : `<div class="nav-heading">Explore an area</div>${r.categories.map(c => `<button class="nav-button category-nav ${category === c.id ? 'active' : ''}" data-category="${c.id}" aria-pressed="${category === c.id}">${escape(c.name)}<span class="nav-dot ${slug(c.status)}" aria-hidden="true"></span></button>`).join('')}`}</nav><div class="report-content">${tab === 'overview' ? overview : tab === 'score' ? breakdown : tab === 'limits' ? limits : findings}${r.review.state !== 'complete' ? `<div class="review-note"><strong>Copilot review: ${escape(r.review.state.replaceAll('-', ' '))}.</strong> ${escape(r.review.error || (r.review.state === 'running' ? 'The file report is available while Copilot reviews the evidence.' : 'Include a Copilot review to assess instruction quality and the relevance of sampled tests.'))}</div>` : `<p class="report-footnote">Copilot assessment: ${escape(r.review.model)}. ${r.review.filesSent} file excerpts reviewed. Confirm suggestions against your project’s requirements.</p>`}</div></div>`;
 }
@@ -48,10 +49,10 @@ async function refresh() {
 }
 $('#audit-form').addEventListener('submit', async event => {
   event.preventDefault(); error('');
-  try { await api('audit', { url: $('#repo-url').value.trim(), ai: $('#ai').checked, model: $('#model').value }); tab = 'overview'; category = ''; await refresh(); } catch (e) { error(e.message); }
+  try { await api('audit', { url: $('#repo-url').value.trim(), ai: $('#ai').checked, model: $('#model').value }); tab = state.settings.defaultView; category = ''; await refresh(); } catch (e) { error(e.message); }
 });
 $('#cancel').addEventListener('click', async () => { try { await api('cancel', {}); await refresh(); } catch (e) { error(e.message); } });
-$('#demo').addEventListener('click', async () => { try { await api('demo', {}); tab = 'overview'; category = ''; reportKey = ''; await refresh(); } catch (e) { error(e.message); } });
+$('#demo').addEventListener('click', async () => { try { await api('demo', {}); tab = state.settings.defaultView; category = ''; reportKey = ''; await refresh(); } catch (e) { error(e.message); } });
 $('#report').addEventListener('click', event => {
   const target = event.target.closest('button[data-tab],button[data-category]'); if (!target) return;
   category = target.dataset.category || ''; tab = category ? 'findings' : target.dataset.tab; renderReport();
@@ -59,8 +60,13 @@ $('#report').addEventListener('click', event => {
 });
 $('#ai').addEventListener('change', () => { $('#model').disabled = !$('#ai').checked; });
 const experimentUI = setupExperiment({ api, refresh, error });
+function applyReadingPreferences(preferences) {
+  document.documentElement.dataset.textSize = preferences.textSize;
+  document.documentElement.dataset.reduceMotion = String(preferences.reduceMotion);
+  tab = preferences.defaultView; category = ''; renderReport();
+}
 function applyPreferences(preferences) {
-  state.settings = preferences;
+  state.settings = preferences; applyReadingPreferences(preferences);
   const selected = preferredModels(preferences, models);
   modelOptions($('#model'), models, selected.audit);
   $('#ai').checked = preferences.includeCopilot && state.aiAvailable && models.length > 0;
@@ -70,10 +76,13 @@ function applyPreferences(preferences) {
   if (['inspecting', 'reviewing', 'experimenting'].includes(state.phase)) $('#experiment-run').disabled = true;
 }
 const settingsUI = setupSettings({ api, onSaved: applyPreferences });
+setupToolbar({ api });
 await refresh();
 if (state) {
+  applyReadingPreferences(state.settings);
   const initialPreferences = state.settings;
   try { const saved = await api('settings'); if (state.settings === initialPreferences) { state.settings = saved.settings; state.settingsWarning = saved.warning; } } catch { /* Initial state still contains validated preferences. */ }
+  applyReadingPreferences(state.settings);
   if (state.aiAvailable) {
     const result = await api('models').catch(() => ({ models: [], error: 'Could not load Copilot models.' }));
     models = result.models; state.modelError = result.error;

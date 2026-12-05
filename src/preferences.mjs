@@ -1,4 +1,4 @@
-export const DEFAULT_PREFERENCES = Object.freeze({ defaultModel: '', judgeModel: '', includeCopilot: true, dockerImage: 'node:24-bookworm-slim' });
+export const DEFAULT_PREFERENCES = Object.freeze({ defaultModel: '', judgeModel: '', includeCopilot: true, dockerImage: 'node:24-bookworm-slim', textSize: 'standard', defaultView: 'overview', findingDetails: 'first-two', reduceMotion: false });
 export function validatePreferences(value) {
   if (!value || typeof value !== 'object' || Array.isArray(value) || Object.keys(value).some(key => !Object.hasOwn(DEFAULT_PREFERENCES, key))) throw new Error('Unknown or invalid plugin setting.');
   const result = { ...DEFAULT_PREFERENCES, ...value };
@@ -6,6 +6,10 @@ export function validatePreferences(value) {
   if (result.defaultModel && result.defaultModel === result.judgeModel) throw new Error('The default model and judge model must be different. Choose Automatic for the judge or select another model.');
   if (typeof result.includeCopilot !== 'boolean') throw new Error('The Copilot review default must be on or off.');
   if (typeof result.dockerImage !== 'string' || !/^[a-zA-Z0-9][a-zA-Z0-9._/@:-]{0,200}$/.test(result.dockerImage)) throw new Error('Enter a valid local Docker image name, tag, or digest.');
+  if (!['small', 'standard', 'large', 'extra-large'].includes(result.textSize)) throw new Error('Choose a supported text size.');
+  if (!['overview', 'score', 'findings', 'limits'].includes(result.defaultView)) throw new Error('Choose a supported default report view.');
+  if (!['collapsed', 'first-two', 'expanded'].includes(result.findingDetails)) throw new Error('Choose how finding details should open.');
+  if (typeof result.reduceMotion !== 'boolean') throw new Error('Reduced motion must be on or off.');
   return result;
 }
 export function preferredModels(preferences, models) {

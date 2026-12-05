@@ -17,6 +17,8 @@ export function setupSettings({ api, onSaved }) {
     modelOptions($('#settings-model'), models, preferences.defaultModel, true);
     modelOptions($('#settings-judge'), models, preferences.judgeModel, true);
     $('#settings-ai').checked = preferences.includeCopilot; $('#settings-image').value = preferences.dockerImage;
+    $('#settings-text-size').value = preferences.textSize; $('#settings-view').value = preferences.defaultView;
+    $('#settings-details').value = preferences.findingDetails; $('#settings-motion').checked = preferences.reduceMotion;
   };
   const controls = (loading, writing = false) => {
     $('#settings-fields').disabled = loading; $('#settings-save').disabled = loading; $('#settings-reset').disabled = loading;
@@ -33,8 +35,8 @@ export function setupSettings({ api, onSaved }) {
   $('#settings-form').addEventListener('submit', async event => {
     event.preventDefault(); error(''); saving = true; controls(true, true);
     try {
-      const result = await api('settings', { defaultModel: $('#settings-model').value, judgeModel: $('#settings-judge').value, includeCopilot: $('#settings-ai').checked, dockerImage: $('#settings-image').value.trim() });
-      onSaved(result.settings); dialog.close(); $('#settings-status').textContent = 'Settings saved. Defaults apply to your next run.'; $('#settings-status').hidden = false;
+      const result = await api('settings', { defaultModel: $('#settings-model').value, judgeModel: $('#settings-judge').value, includeCopilot: $('#settings-ai').checked, dockerImage: $('#settings-image').value.trim(), textSize: $('#settings-text-size').value, defaultView: $('#settings-view').value, findingDetails: $('#settings-details').value, reduceMotion: $('#settings-motion').checked });
+      onSaved(result.settings); dialog.close(); $('#settings-status').textContent = 'Settings saved. Reading preferences applied; run defaults apply to your next run.'; $('#settings-status').hidden = false;
     } catch (e) { error(e.message); }
     finally { saving = false; controls(false); }
   });

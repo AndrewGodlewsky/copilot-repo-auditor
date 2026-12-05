@@ -10,6 +10,8 @@ import { runExperiment } from './experiment.mjs';
 import { demoExperiment } from './experiment-demo.mjs';
 import { createSettingsStore } from './settings.mjs';
 import { DEFAULT_PREFERENCES, preferredModels } from './preferences.mjs';
+import { createDiagnostics } from './diagnostics.mjs';
+import { VERSION } from './releases.mjs';
 
 async function body(req) {
   if (!req.headers['content-type']?.startsWith('application/json')) throw new Error('Send application/json.');
@@ -21,23 +23,34 @@ export async function startServer({ parent, demo = false, collect = collectRepos
   const token = randomBytes(32).toString('hex'), prefix = `/${token}/`;
   let active, closed = false, settingsRevision = 0; const settingsWrites = new Set();
   const saved = await settingsStore.load();
+  const logs = createDiagnostics(); let run = 0;
+  logs.record('session.started'); if (saved.warning) logs.record('settings.warning');
   const state = { phase: 'idle', message: 'Ready to inspect a repository', report: demo ? demoReport() : null, experiment: null, error: '', models: [], aiAvailable: !!parent, modelError: '', demo, settings: saved.settings, settingsWarning: saved.warning };
-  const assets = new Map(await Promise.all(['index.html', 'app.css', 'app.js', 'experiment.js', 'experiment.css', 'settings.js', 'settings.css'].map(async name => [name, await readFile(new URL(`../panel/${name}`, import.meta.url))])));
+  const assets = new Map(await Promise.all(['index.html', 'app.css', 'app.js', 'experiment.js', 'experiment.css', 'settings.js', 'settings.css', 'toolbar.js', 'toolbar.css'].map(async name => [name, await readFile(new URL(`../panel/${name}`, import.meta.url))])));
   assets.set('preferences.mjs', await readFile(new URL('./preferences.mjs', import.meta.url)));
+  assets.set('releases.mjs', await readFile(new URL('./releases.mjs', import.meta.url)));
   const publicState = () => ({ ...state, experiment: state.experiment ? { ...state.experiment, transcripts: undefined, registration: state.experiment.registration ? { ...state.experiment.registration, plan: undefined } : undefined, controls: undefined, patch: undefined, patchAvailable: state.experiment.state === 'complete' && state.experiment.patch !== null, transcriptCount: state.experiment.transcripts?.length || 0, trials: state.experiment.trials.map(({ diff, probes, ...trial }) => ({ ...trial, probesPassed: probes?.filter(p => p.passed).length, probeCount: probes?.length })) } : null });
   async function experimentJob(input, signal) {
+    let stage;
     try {
-      state.experiment = await experiment(parent, input, { signal, progress: message => { state.message = message; }, update: report => { state.experiment = report; } });
+      state.experiment = await experiment(parent, input, { signal, progress: message => { state.message = message; }, update: report => { state.experiment = report; if (report.stage !== stage) { stage = report.stage; logs.record('experiment.progress', { run, stage }); } } });
       state.phase = state.experiment.state === 'complete' ? 'complete' : signal.aborted ? 'cancelled' : 'error';
       state.error = state.experiment.error || ''; state.message = state.phase === 'complete' ? 'Context experiment complete' : 'Context experiment stopped; partial evidence is available';
-    } catch (error) { state.phase = signal.aborted ? 'cancelled' : 'error'; state.error = error.message; }
+      logs.record(state.phase === 'complete' ? 'experiment.complete' : signal.aborted ? 'run.cancelled' : 'experiment.failed', { run, stage });
+    } catch (error) { state.phase = signal.aborted ? 'cancelled' : 'error'; state.error = error.message; logs.record(signal.aborted ? 'run.cancelled' : 'experiment.failed', { run, stage, code: error.code }); }
     finally { active = null; }
   }
   async function audit(input, signal) {
+    let stage = 'inspection';
     try {
-      const snapshot = await collect(input.url, { signal, progress: message => { state.message = message; } }); signal.throwIfAborted();
+      const snapshot = await collect(input.url, { signal, progress: message => {
+        state.message = message;
+        const next = message === 'Resolving repository and default branch' ? 'resolve' : message === 'Reading the file tree at the selected commit' ? 'tree' : /^Reading evidence files \(\d+\/\d+\)$/.test(message) ? 'files' : message === 'Checking GitHub Actions at the same commit' ? 'ci' : 'inspection';
+        if (next !== stage) { stage = next; logs.record('audit.progress', { run, stage }); }
+      } }); signal.throwIfAborted();
       state.report = auditSnapshot(snapshot);
       if (input.ai) {
+        stage = 'review'; logs.record('review.started', { run, stage });
         state.phase = 'reviewing'; state.message = 'Copilot is reviewing the sampled evidence';
         state.report.review = { state: 'running', model: input.model };
         try {
@@ -45,23 +58,26 @@ export async function startServer({ parent, demo = false, collect = collectRepos
           const raw = await review(parent, input.model, prepared.prompt, { signal, privateRepository: snapshot.repository.private, sourceIdentity: snapshot.authIdentity }); signal.throwIfAborted();
           state.report = applyReview(state.report, prepared, raw, input.model);
         } catch (error) {
+          if (!signal.aborted) logs.record('review.failed', { run, stage, code: error.code });
           const knownError = ['REVIEW_CLEANUP', 'REVIEW_IDENTITY'].includes(error.code);
           state.report.review = { state: signal.aborted ? 'cancelled' : 'failed', error: knownError ? error.message : signal.aborted ? 'AI review cancelled; file inspection is preserved.' : 'AI review could not complete. Check Copilot sign-in, the selected model, and SDK compatibility. File inspection is preserved.' };
           if (signal.aborted) throw error;
         }
       }
       state.phase = 'complete'; state.message = 'Audit complete';
+      logs.record('audit.complete', { run });
     } catch (error) {
       state.phase = signal.aborted ? 'cancelled' : 'error';
       state.error = signal.aborted ? '' : error.message;
       state.message = signal.aborted ? 'Audit cancelled' : 'Inspection could not complete';
+      logs.record(signal.aborted ? 'run.cancelled' : 'audit.failed', { run, stage, code: error.code });
     } finally { active = null; }
   }
   const server = createServer(async (req, res) => {
     const origin = `http://127.0.0.1:${server.address()?.port}`;
     res.setHeader('Cache-Control', 'no-store'); res.setHeader('Referrer-Policy', 'no-referrer'); res.setHeader('X-Content-Type-Options', 'nosniff');
     res.setHeader('Content-Security-Policy', "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self'; base-uri 'none'; form-action 'self'");
-    function send(status, data, type = 'application/json') { res.writeHead(status, { 'Content-Type': `${type}; charset=utf-8` }); res.end(type === 'application/json' ? JSON.stringify(data) : data); }
+    function send(status, data, type = 'application/json') { if (status >= 400 && req.url?.startsWith(`${prefix}api/`)) logs.record('request.rejected', { status }); res.writeHead(status, { 'Content-Type': `${type}; charset=utf-8` }); res.end(type === 'application/json' ? JSON.stringify(data) : data); }
     if (req.headers.host !== new URL(origin).host || !req.url?.startsWith(prefix)) return send(404, { error: 'Not found' });
     const route = req.url.slice(prefix.length);
     const documentNavigation = req.method === 'GET' && ['', 'index.html'].includes(route) && (!req.headers['sec-fetch-mode'] || req.headers['sec-fetch-mode'] === 'navigate');
@@ -69,14 +85,18 @@ export async function startServer({ parent, demo = false, collect = collectRepos
     try {
       if (req.method === 'GET' && (route === '' || assets.has(route))) { const file = route || 'index.html'; return send(200, assets.get(file), file.endsWith('.css') ? 'text/css' : /\.m?js$/.test(file) ? 'text/javascript' : 'text/html'); }
       if (req.method === 'GET' && route === 'api/state') return send(200, publicState());
+      if (req.method === 'GET' && ['api/logs', 'api/logs.json'].includes(route)) {
+        if (route.endsWith('.json')) res.setHeader('Content-Disposition', 'attachment; filename="repository-auditor-logs.json"');
+        return send(200, { version: VERSION, ...logs.snapshot() });
+      }
       if (req.method === 'GET' && route === 'api/settings') {
         const revision = settingsRevision, saved = await settingsStore.load();
         if (revision === settingsRevision) { state.settings = saved.settings; state.settingsWarning = saved.warning; }
         return send(200, { settings: state.settings, warning: state.settingsWarning, defaults: DEFAULT_PREFERENCES });
       }
       if (req.method === 'GET' && route === 'api/models') {
-        try { state.models = await Promise.race([listModels(parent), new Promise((_, reject) => { const timer = setTimeout(() => reject(new Error('Timed out')), 15000); timer.unref(); })]); state.modelError = ''; }
-        catch { state.models = []; state.modelError = 'Copilot models could not be loaded. Check sign-in and reopen the canvas, or use file inspection only.'; }
+        try { state.models = await Promise.race([listModels(parent), new Promise((_, reject) => { const timer = setTimeout(() => reject(new Error('Timed out')), 15000); timer.unref(); })]); state.modelError = ''; logs.record('models.loaded'); }
+        catch { state.models = []; state.modelError = 'Copilot models could not be loaded. Check sign-in and reopen the canvas, or use file inspection only.'; logs.record('models.failed'); }
         return send(200, { models: state.models, error: state.modelError });
       }
       if (req.method === 'GET' && ['api/experiment.json', 'api/experiment.md', 'api/experiment.patch'].includes(route)) {
@@ -94,16 +114,18 @@ export async function startServer({ parent, demo = false, collect = collectRepos
       }
       if (req.method !== 'POST') return send(404, { error: 'Not found' });
       const input = await body(req);
+      if (route === 'api/logs/clear') { logs.clear(); return send(200, { ok: true }); }
+      if (route === 'api/client-error') { logs.record('client.failed'); return send(200, { ok: true }); }
       if (route === 'api/settings') {
         if (closed) return send(503, { error: 'Canvas is closing.' });
         const write = settingsStore.save(input); settingsRevision++; settingsWrites.add(write);
-        try { state.settings = await write; state.settingsWarning = ''; return send(200, { settings: state.settings }); }
+        try { state.settings = await write; state.settingsWarning = ''; logs.record('settings.saved'); return send(200, { settings: state.settings }); }
         finally { settingsRevision++; settingsWrites.delete(write); }
       }
-      if (route === 'api/cancel') { if (active) state.message = 'Stopping active work and cleaning up'; active?.controller.abort(); return send(200, { ok: true }); }
+      if (route === 'api/cancel') { if (active) { state.message = 'Stopping active work and cleaning up'; logs.record('run.cancel-requested', { run }); } active?.controller.abort(); return send(200, { ok: true }); }
       if (active) return send(409, { error: 'An audit is already running. Cancel it or wait for completion.' });
-      if (route === 'api/demo') { Object.assign(state, { report: demoReport(), phase: 'complete', demo: true, error: '', message: 'Synthetic demo loaded' }); return send(200, publicState()); }
-      if (route === 'api/experiment-demo') { Object.assign(state, { experiment: demoExperiment(), phase: 'complete', error: '', message: 'Synthetic experiment loaded' }); return send(200, publicState()); }
+      if (route === 'api/demo') { Object.assign(state, { report: demoReport(), phase: 'complete', demo: true, error: '', message: 'Synthetic demo loaded' }); logs.record('demo.loaded'); return send(200, publicState()); }
+      if (route === 'api/experiment-demo') { Object.assign(state, { experiment: demoExperiment(), phase: 'complete', error: '', message: 'Synthetic experiment loaded' }); logs.record('demo.loaded'); return send(200, publicState()); }
       if (route === 'api/experiment') {
         const defaults = preferredModels(state.settings, state.models);
         input.model ??= defaults.actor; input.judgeModel ??= state.settings.judgeModel || state.models.find(m => m.id !== input.model)?.id || ''; input.image ??= state.settings.dockerImage;
@@ -113,6 +135,7 @@ export async function startServer({ parent, demo = false, collect = collectRepos
         if (typeof input.image !== 'string' || !/^[a-zA-Z0-9][a-zA-Z0-9._/@:-]{0,200}$/.test(input.image)) return send(400, { error: 'Enter a local Docker image name.' });
         if (closed) return send(503, { error: 'Canvas is closing.' });
         Object.assign(state, { experiment: null, phase: 'experimenting', error: '', message: 'Starting isolated context experiment' });
+        logs.record('experiment.started', { run: ++run });
         const controller = new AbortController(); active = { controller };
         active.promise = experimentJob(input, controller.signal); return send(202, { ok: true });
       }
@@ -123,6 +146,7 @@ export async function startServer({ parent, demo = false, collect = collectRepos
         if (input.ai && (!parent || !state.models.some(m => m.id === input.model))) return send(400, { error: 'Select an available Copilot model, or turn off AI review.' });
         if (closed) return send(503, { error: 'Canvas is closing.' });
         Object.assign(state, { report: null, phase: 'inspecting', error: '', message: 'Starting inspection', demo: false });
+        logs.record('audit.started', { run: ++run, stage: 'inspection' });
         const controller = new AbortController(); active = { controller };
         active.promise = audit(input, controller.signal);
         return send(202, { ok: true });

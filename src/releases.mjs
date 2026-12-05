@@ -1,0 +1,9 @@
+export const REPOSITORY_URL = 'https://github.com/AndrewGodlewsky/copilot-repo-auditor';
+export const RELEASES = [
+  { version: '0.5.0', date: '2026-12-05', summary: 'A new bottom toolbar brings settings, release notes, refresh, diagnostic logs, feedback, and a plain-language guide together. Customize text size, the starting report view, expanded findings, and motion.' },
+  { version: '0.4.0', date: '2026-12-05', summary: 'Saved plugin settings for the default Copilot model, AI review, independent judge model, and local Docker image. Preferences persist across canvas sessions.' },
+  { version: '0.3.0', date: '2026-12-05', summary: 'Isolated context experiments compare full, domain-only, and minimal instructions through fresh trials, blinded judging, executable checks, and a validated proposed patch.' },
+  { version: '0.2.1', date: '2026-12-05', summary: 'Added an inventory of agent-facing text with byte sizes and inspection status, and preserved the full context-audit prompt for experiments.' },
+  { version: '0.2.0', date: '2026-12-05', summary: 'Initial working plugin: a 0–100 agent-readiness score, weighted checks, optional Copilot review, evidence-linked findings, and Markdown and JSON exports.' },
+];
+export const VERSION = RELEASES[0].version;

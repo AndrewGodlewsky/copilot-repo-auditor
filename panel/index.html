@@ -1,8 +1,8 @@
 <!doctype html>
 <html lang="en">
-<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Repository Auditor</title><link rel="stylesheet" href="app.css"><link rel="stylesheet" href="experiment.css"><link rel="stylesheet" href="settings.css"><script type="module" src="app.js"></script></head>
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Repository Auditor</title><link rel="stylesheet" href="app.css"><link rel="stylesheet" href="experiment.css"><link rel="stylesheet" href="settings.css"><link rel="stylesheet" href="toolbar.css"><script type="module" src="app.js"></script></head>
 <body>
-  <header class="topbar"><a class="brand" href="./" aria-label="Repository Auditor home"><span class="brandmark" aria-hidden="true">✓</span><span>Repository Auditor<small>For GitHub Copilot</small></span></a><div class="header-actions"><span class="read-only">Evidence before recommendations</span><button id="settings-open" type="button" aria-haspopup="dialog"><span aria-hidden="true">⚙</span> Settings</button></div></header>
+  <header class="topbar"><a class="brand" href="https://github.com/AndrewGodlewsky/copilot-repo-auditor" target="_blank" rel="noopener noreferrer" aria-label="Repository Auditor on GitHub"><span class="brandmark" aria-hidden="true">✓</span><span>Repository Auditor<small>For GitHub Copilot</small></span></a><span class="read-only">Evidence before recommendations</span></header>
   <main>
     <section class="intro" aria-labelledby="intro-title"><div><h1 id="intro-title">Give your next agent a better starting point.</h1><p>Inspect the instructions, context, and feedback loops in your repository.</p></div><button class="text-button" id="demo">Explore demo report</button></section>
     <p id="settings-status" class="settings-status" role="status" hidden></p>
@@ -28,14 +28,29 @@
     <div id="empty" class="empty"><span class="empty-symbol" aria-hidden="true">⌕</span><h2>How ready is your repository for agents?</h2><p>Get a readiness score out of 100, see the checks behind it, and find the improvements that matter most.</p><p class="help">Clear evidence. Practical next steps.</p></div>
     <section id="report" aria-label="Repository audit report" hidden></section>
   </main>
-  <footer>Repository Auditor <span>v0.4.0</span><span>Evidence first. Ratings are observations, not guarantees.</span></footer>
+  <footer class="plugin-footer"><nav aria-label="Plugin tools">
+    <a href="https://github.com/AndrewGodlewsky/copilot-repo-auditor" target="_blank" rel="noopener noreferrer">Repository Auditor</a>
+    <button id="releases-open" type="button" aria-haspopup="dialog" aria-label="Release history">Version</button>
+    <button id="page-refresh" type="button"><span aria-hidden="true">↻</span> Refresh</button>
+    <button id="settings-open" type="button" aria-haspopup="dialog">Settings</button>
+    <button id="logs-open" type="button" aria-haspopup="dialog">Show Logs</button>
+    <a id="feedback-link" href="https://github.com/AndrewGodlewsky/copilot-repo-auditor/issues/new" target="_blank" rel="noopener noreferrer">Feedback</a>
+    <button id="how-open" type="button" aria-haspopup="dialog">How It Works</button>
+  </nav></footer>
   <dialog id="settings-dialog" aria-labelledby="settings-title" aria-describedby="settings-intro">
     <form id="settings-form">
-      <div class="settings-heading"><div><h2 id="settings-title">Plugin settings</h2><p id="settings-intro">Defaults for new audits and experiments.</p></div><button id="settings-close" type="button" aria-label="Close settings">×</button></div>
+      <div class="settings-heading"><div><h2 id="settings-title">Plugin settings</h2><p id="settings-intro">Reading preferences and defaults for new runs.</p></div><button id="settings-close" type="button" aria-label="Close settings">×</button></div>
       <p id="settings-error" class="error" role="alert" hidden></p>
       <p id="settings-note" class="help" role="status"></p>
       <fieldset id="settings-fields">
         <legend class="visually-hidden">Default preferences</legend>
+        <h3>Reading and accessibility</h3>
+        <label for="settings-text-size">Text size</label><select id="settings-text-size"><option value="small">Small</option><option value="standard">Standard</option><option value="large">Large</option><option value="extra-large">Extra large</option></select>
+        <label for="settings-view">Default report view</label><select id="settings-view"><option value="overview">Overview</option><option value="score">Score breakdown</option><option value="findings">Findings</option><option value="limits">Inspection limits</option></select>
+        <label for="settings-details">Finding details</label><select id="settings-details"><option value="first-two">Expand the first two</option><option value="collapsed">Start collapsed</option><option value="expanded">Expand all</option></select>
+        <label class="check-label settings-check"><input id="settings-motion" type="checkbox"> Reduce motion</label>
+        <p class="help">Stops the progress animation. Your system's reduced-motion preference is always respected.</p>
+        <div class="settings-divider"></div><h3>Copilot review</h3>
         <label for="settings-model">Default Copilot model</label><select id="settings-model" aria-describedby="settings-model-help"></select>
         <p id="settings-model-help" class="help">Used for readiness reviews and experiment actors. Automatic chooses an available model.</p>
         <label class="check-label settings-check"><input id="settings-ai" type="checkbox"> Include Copilot review by default</label>
@@ -46,8 +61,29 @@
         <label for="settings-image">Default Docker image</label><input id="settings-image" type="text" maxlength="201" required autocomplete="off" aria-describedby="settings-image-help">
         <p id="settings-image-help" class="help">Use a locally installed image with Node 24+ and the repository's dependencies.</p>
       </fieldset>
-      <p class="settings-footnote">Saved on this computer across canvas sessions. Per-run overrides remain available. Changes do not affect work already running.</p>
+      <p class="settings-footnote">Saved on this computer across canvas sessions. Reading preferences apply when saved. Model and experiment defaults apply to new runs; work already running keeps its settings.</p>
       <div class="settings-actions"><button id="settings-reset" type="button">Reset defaults</button><div><button id="settings-cancel" type="button">Cancel</button><button id="settings-save" class="primary" type="submit">Save settings</button></div></div>
     </form>
+  </dialog>
+  <dialog id="releases-dialog" class="utility-dialog" aria-labelledby="releases-title">
+    <div class="utility-heading"><div><h2 id="releases-title">Release history</h2><p>What changed in each version of Repository Auditor.</p></div><button type="button" data-close-dialog aria-label="Close release history">×</button></div>
+    <div id="release-list"></div>
+  </dialog>
+  <dialog id="logs-dialog" class="utility-dialog logs-dialog" aria-labelledby="logs-title" aria-describedby="logs-intro">
+    <div class="utility-heading"><div><h2 id="logs-title">Diagnostic logs</h2><p id="logs-intro">Activity and errors from this canvas session. Updates while this window is open.</p></div><button type="button" data-close-dialog aria-label="Close logs">×</button></div>
+    <p class="help">Includes timestamps, stages, and safe error codes. Repository contents, URLs, credentials, prompts, and command output are excluded. Logs are discarded when the canvas closes.</p>
+    <div class="log-actions"><button id="logs-copy" type="button">Copy logs</button><a href="api/logs.json" download="repository-auditor-logs.json">Download JSON</a><button id="logs-clear" type="button">Clear logs</button></div>
+    <p id="logs-status" class="help" role="status"></p><p id="logs-error" class="error" role="alert" hidden></p>
+    <pre id="log-entries" tabindex="0" aria-label="Diagnostic log entries"></pre>
+  </dialog>
+  <dialog id="how-dialog" class="utility-dialog" aria-labelledby="how-title">
+    <div class="utility-heading"><div><h2 id="how-title">How It Works</h2><p>From a repository link to practical next steps.</p></div><button type="button" data-close-dialog aria-label="Close how it works">×</button></div>
+    <ol class="how-steps">
+      <li><h3>Read a snapshot</h3><p>We pin the default branch to one commit, inspect a sample of files, and look up its GitHub Actions results. The readiness audit does not run your code.</p></li>
+      <li><h3>Look for useful guidance and feedback</h3><p>Checks cover agent instructions, project context, setup, tests, and change guidance. Optional Copilot review assesses the quality of the sampled content.</p></li>
+      <li><h3>Build the 0–100 score</h3><p>Eighteen weighted checks contribute points. Unassessed checks earn no points yet and are clearly labeled. More documentation does not automatically mean a higher score.</p></li>
+      <li><h3>Choose what to improve</h3><p>See the highest-priority recommendations, follow evidence links, and export a report. The score describes preparation; it does not certify production safety.</p></li>
+    </ol>
+    <div class="how-experiment"><h3>Want to test whether instructions help?</h3><p>The separate context experiment runs tasks in isolated, offline Docker containers with three levels of guidance. A different model judges the results, and you get a proposed patch to review. Start it explicitly from “Test whether your instructions help.”</p></div>
   </dialog>
 </body></html>

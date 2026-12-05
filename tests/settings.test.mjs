@@ -10,7 +10,7 @@ test('settings persist across store instances and invalid updates preserve the s
   const directory = await mkdtemp(join(tmpdir(), 'auditor-settings-test-')); t.after(() => rm(directory, { recursive: true, force: true }));
   const path = join(directory, 'settings.json'), store = createSettingsStore(path);
   assert.deepEqual((await store.load()).settings, DEFAULT_PREFERENCES);
-  const settings = { defaultModel: 'model-a', judgeModel: 'model-b', includeCopilot: false, dockerImage: 'my-image:latest' };
+  const settings = { ...DEFAULT_PREFERENCES, defaultModel: 'model-a', judgeModel: 'model-b', includeCopilot: false, dockerImage: 'my-image:latest', textSize: 'extra-large', defaultView: 'findings', findingDetails: 'expanded', reduceMotion: true };
   await store.save(settings);
   assert.deepEqual((await createSettingsStore(path).load()).settings, settings);
   assert.throws(() => store.save({ ...settings, dockerImage: '--privileged' }));
@@ -21,7 +21,16 @@ test('settings persist across store instances and invalid updates preserve the s
   await store.save(DEFAULT_PREFERENCES); assert.equal((await store.load()).warning, '');
 });
 test('preferences reject unknown keys, malformed values, and identical explicit actor/judge defaults', () => {
-  for (const value of [null, [], { includeCopilot: 'false' }, { defaultModel: 'bad model' }, { defaultModel: 'same', judgeModel: 'same' }, { execute: true }, { dockerImage: '' }]) assert.throws(() => validatePreferences(value));
+  for (const value of [null, [], { includeCopilot: 'false' }, { defaultModel: 'bad model' }, { defaultModel: 'same', judgeModel: 'same' }, { execute: true }, { dockerImage: '' }, { textSize: 'giant' }, { defaultView: 'unknown' }, { findingDetails: true }, { reduceMotion: 'true' }]) assert.throws(() => validatePreferences(value));
+});
+
+test('settings from older versions acquire reading defaults without losing model choices', async t => {
+  const directory = await mkdtemp(join(tmpdir(), 'auditor-settings-migrate-')); t.after(() => rm(directory, { recursive: true, force: true }));
+  const path = join(directory, 'settings.json');
+  await writeFile(path, JSON.stringify({ version: 1, defaultModel: 'model-a', judgeModel: '', includeCopilot: false, dockerImage: 'custom:latest' }));
+  const loaded = await createSettingsStore(path).load();
+  assert.equal(loaded.warning, ''); assert.equal(loaded.settings.defaultModel, 'model-a'); assert.equal(loaded.settings.includeCopilot, false);
+  assert.equal(loaded.settings.textSize, 'standard'); assert.equal(loaded.settings.findingDetails, 'first-two');
 });
 test('automatic model choices stay distinct and missing saved models are never silently replaced', () => {
   const models = [{ id: 'first' }, { id: 'second' }];

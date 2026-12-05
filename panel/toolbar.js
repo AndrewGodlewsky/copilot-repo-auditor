@@ -1,0 +1,49 @@
+import { REPOSITORY_URL, RELEASES, VERSION } from './releases.mjs';
+const $ = selector => document.querySelector(selector);
+export function setupToolbar({ api }) {
+  $('#releases-open').textContent = `v${VERSION}`;
+  $('#releases-open').setAttribute('aria-label', `Version ${VERSION}, release history`);
+  const feedback = new URL(`${REPOSITORY_URL}/issues/new`);
+  feedback.searchParams.set('title', '[Feedback] ');
+  feedback.searchParams.set('body', `Repository Auditor v${VERSION}\n\nWhat happened, or what would you like to improve?\n\nSteps to reproduce (if applicable):\n\nExpected behavior:\n\nOptional: attach diagnostic logs from Show Logs. Review anything you share, and omit private repository details and credentials.\n`);
+  $('#feedback-link').href = feedback.href;
+  for (const release of RELEASES) {
+    const article = document.createElement('article'), heading = document.createElement('h3'), date = document.createElement('time'), summary = document.createElement('p');
+    heading.textContent = `v${release.version}${release.version === VERSION ? ' · Installed' : ''}`;
+    date.dateTime = release.date; date.textContent = release.date; summary.textContent = release.summary;
+    article.append(heading, date, summary); $('#release-list').append(article);
+  }
+  for (const id of ['releases', 'how']) $(`#${id}-open`).addEventListener('click', () => $(`#${id}-dialog`).showModal());
+  for (const button of document.querySelectorAll('[data-close-dialog]')) button.addEventListener('click', () => button.closest('dialog').close());
+  $('#page-refresh').addEventListener('click', () => location.reload());
+  let timer, copyText = '', generation = 0;
+  const logError = message => { $('#logs-error').textContent = message; $('#logs-error').hidden = !message; };
+  async function loadLogs() {
+    clearTimeout(timer); const current = ++generation;
+    try {
+      const data = await api('logs');
+      if (current !== generation || !$('#logs-dialog').open) return;
+      copyText = JSON.stringify(data, null, 2);
+      $('#log-entries').textContent = data.entries.map(entry => `${entry.time}  ${entry.level.toUpperCase()}  ${entry.event}${entry.run ? `  run ${entry.run}` : ''}${entry.stage ? ` / ${entry.stage}` : ''}${entry.code ? ` / ${entry.code}` : ''}${entry.status ? ` / HTTP ${entry.status}` : ''}\n${entry.message}`).join('\n\n');
+      $('#logs-count').textContent = `${data.entries.length} of up to ${data.limit} entries${data.dropped ? `; ${data.dropped} older entries discarded` : ''}. Times are UTC.`;
+      $('#logs-copy').disabled = false; logError('');
+    } catch { if (current === generation) { copyText = ''; $('#logs-copy').disabled = true; logError('Could not load current logs. Retrying while this window is open. If the canvas has stopped, close and reopen the plugin.'); } }
+    finally { if (current === generation && $('#logs-dialog').open) timer = setTimeout(loadLogs, 2000); }
+  }
+  const count = document.createElement('p'); count.id = 'logs-count'; count.className = 'help'; $('#log-entries').before(count);
+  $('#logs-open').addEventListener('click', () => { $('#logs-status').textContent = ''; $('#logs-copy').disabled = true; $('#logs-dialog').showModal(); loadLogs(); });
+  $('#logs-dialog').addEventListener('close', () => { generation++; clearTimeout(timer); });
+  $('#logs-copy').addEventListener('click', async () => {
+    try { await navigator.clipboard.writeText(copyText); $('#logs-status').textContent = 'Logs copied.'; }
+    catch { $('#logs-status').textContent = 'Clipboard access is unavailable. Use Download JSON instead.'; }
+  });
+  $('#logs-clear').addEventListener('click', async () => {
+    $('#logs-clear').disabled = true; generation++; clearTimeout(timer);
+    try { await api('logs/clear', {}); $('#logs-status').textContent = 'Logs cleared.'; }
+    catch { $('#logs-status').textContent = 'Could not clear logs. Try again.'; }
+    finally { $('#logs-clear').disabled = false; if ($('#logs-dialog').open) loadLogs(); }
+  });
+  let reported = false;
+  const clientError = () => { if (!reported) { reported = true; api('client-error', {}).catch(() => {}); } };
+  window.addEventListener('error', clientError); window.addEventListener('unhandledrejection', clientError);
+}

@@ -15,7 +15,8 @@ The plugin opens inside **GitHub Copilot desktop**. It combines repeatable file 
 - An exported inventory of discovered agent-facing Markdown, instruction/rule files, and skills, with Git byte sizes and inspection status. Inventory presence is not evidence that an agent opened or used a file.
 - Downloadable Markdown and JSON reports. The working report stays in memory until you export it.
 - A separate SDK-powered context experiment: claim classification, executable rule replacements, three fresh trials per text condition, blinded judging, exposure logs, and a validated proposed patch.
-- A **Settings** button for saved model, Copilot-review, and Docker-image defaults, with per-run overrides.
+- A bottom toolbar with saved settings, release notes, diagnostic logs, GitHub feedback, and a **How It Works** guide.
+- Adjustable text size, starting report view, expanded findings, and motion, alongside saved model and experiment defaults.
 
 ## Screenshots
 
@@ -159,12 +160,53 @@ The audit looks for `AGENTS.md`, `.github/copilot-instructions.md`, scoped `.ins
 
 The research-informed rubric favors accurate, concise project guidance and useful validation. It does not reward more documentation or pretend that a score predicts agent success. See [methodology, sampling limits, and research sources](docs/methodology.md).
 
+## Bottom toolbar
+
+![Bottom plugin toolbar with repository link, version, Refresh, Settings, Show Logs, Feedback, and How It Works](docs/images/plugin-toolbar.png)
+
+The toolbar sits below the plugin content and wraps on narrow screens.
+
+| Control | What it does |
+| --- | --- |
+| Repository Auditor | Opens this plugin's GitHub repository |
+| Version number | Opens release history with short summaries, including the installed version; available offline |
+| Refresh | Reloads the page and reconnects to the current canvas server; does not start another audit or cancel active work |
+| Settings | Opens your saved reading preferences and run defaults |
+| Show Logs | Opens live session diagnostics, with Copy logs, Download JSON, and Clear logs |
+| Feedback | Opens a prefilled new issue in this repository on GitHub; review the details and select **Submit new issue** to send it |
+| How It Works | Opens a high-level explanation of the audit, score, recommendations, and separate experiment workflow |
+
+Refresh preserves reports and logs held by the running server. Unsaved form edits and per-run overrides are reset to saved defaults. Closing and reopening the canvas starts a new server session.
+
+<details>
+<summary>Release history and How It Works</summary>
+
+![Release history popup showing version summaries](docs/images/plugin-releases.png)
+
+![How It Works popup explaining the read-only audit and separate context experiments](docs/images/plugin-how-it-works.png)
+
+</details>
+
+Version summaries are recorded in [CHANGELOG.md](CHANGELOG.md) and bundled with the plugin. The version shown is the installed code's version, not a live update check.
+
+### Troubleshoot with logs
+
+Open **Show Logs** after a failure. Entries include UTC timestamps, severity, an event name, a run number where applicable, the last known stage, and recognized safe error codes. Audit collection, Copilot review, model discovery, experiment stages, cancellation, settings saves, rejected requests, and page script failures are recorded. The report still provides the specific failure message; diagnostics deliberately use fixed messages to avoid capturing private source text from errors.
+
+The most recent **500 entries** stay in memory for the current canvas session, across page refreshes. The log window updates every two seconds while open. Download or copy them before closing the canvas; logs are not written automatically to disk. **Clear logs** clears this session's entries and records that they were cleared.
+
+Diagnostics exclude repository names and URLs, source contents, local paths, credentials, prompts, and command output. They are separate from the full experiment JSON, which can contain sensitive transcripts and repository content. Feedback includes the plugin version and a blank issue template; it does not attach logs, reports, settings, or repository details automatically. GitHub sign-in is required to submit an issue. If clipboard access is unavailable in the desktop host, use **Download JSON**.
+
 ## Settings and default models
 
-Select **Settings** in the top-right corner of the canvas. Choose your defaults and select **Save settings**. They are saved on this computer and restored when you reopen the plugin, including when the canvas uses a different localhost port.
+Select **Settings** in the bottom toolbar. Choose your preferences and select **Save settings**. They are saved on this computer and restored when you reopen the plugin, including when the canvas uses a different localhost port.
 
 | Setting | Default | Applies to |
 | --- | --- | --- |
+| Text size | Standard | Small, Standard, Large, or Extra large text throughout the plugin and dialogs |
+| Default report view | Overview | Starting tab when opening a report or starting a new audit; also applied when saved |
+| Finding details | Expand the first two | Start findings collapsed, expand the first two, or expand all; individual findings can still be toggled |
+| Reduce motion | Off | Stops the progress animation; the system's reduced-motion preference is always respected |
 | Default Copilot model | Automatic | Readiness reviews and experiment actors |
 | Include Copilot review by default | On when Copilot models are available | Initial state of the audit's review checkbox |
 | Default judge model | Automatic | Independent experiment judging; must differ from the actor |
@@ -172,9 +214,9 @@ Select **Settings** in the top-right corner of the canvas. Choose your defaults 
 
 Model choices come from your current Copilot account. **Automatic** uses an available model and keeps the experiment actor and judge distinct. Selecting a named model keeps that choice across sessions. If it becomes unavailable, the saved choice is labeled **unavailable**; the plugin does not silently substitute another model. Choose an available per-run override or update Settings.
 
-The existing controls beside **Run audit** and in the experiment form remain per-run overrides. Changing them does not overwrite your saved defaults. Saving Settings updates the defaults shown in those controls and affects subsequent runs, not work already running. **Cancel**, the close button, and Escape discard unsaved edits. **Reset defaults** resets the form; select Save to persist the reset.
+The existing controls beside **Run audit** and in the experiment form remain per-run overrides. Changing them does not overwrite your saved defaults. Reading preferences apply immediately on Save. Saving Settings also updates the defaults shown in the run controls and affects subsequent runs; work already running keeps its original model and experiment options. **Cancel**, the close button, and Escape discard unsaved edits. **Reset defaults** resets the form; select Save to persist the reset.
 
-![Plugin settings dialog with a default Copilot model, independent judge, review toggle, and Docker image](docs/images/plugin-settings.png)
+![Plugin settings dialog with text size, report view, finding details, motion, model defaults, and Docker image](docs/images/plugin-settings.png)
 
 This is a capture of the implemented settings UI in Brave. The example model names are test fixtures; your installed plugin lists the models available through your Copilot account.
 
@@ -332,7 +374,7 @@ npm ci
 npm run screenshots
 ```
 
-Playwright is a development-only dependency. The screenshot script explicitly launches **headless Brave**, using the usual Windows executable path. On another machine, set `BRAVE_PATH` to the Brave executable. It fails if Brave is unavailable rather than silently selecting a different browser. It verifies report navigation, export, invalid input, browser errors, and the narrow layout before saving images under `docs/images/`.
+Playwright is a development-only dependency. The screenshot script explicitly launches **headless Brave**, using the usual Windows executable path. On another machine, set `BRAVE_PATH` to the Brave executable. It fails if Brave is unavailable rather than silently selecting a different browser. It verifies report navigation, exports, invalid input, toolbar links and dialogs, refresh, log copy/download/clear, saved settings, keyboard focus, and narrow layouts including extra-large text before saving images under `docs/images/`.
 
 | Location | Responsibility |
 | --- | --- |
@@ -343,13 +385,15 @@ Playwright is a development-only dependency. The screenshot script explicitly la
 | `src/inventory.mjs` | Agent-facing file inventory with byte sizes and read/excerpt/unavailable status |
 | `src/review.mjs` | Copilot evidence preparation, isolated inference, and citation validation |
 | `src/settings.mjs`, `src/preferences.mjs`, `panel/settings.js` | Validated local preferences, default model selection, and settings dialog |
+| `src/diagnostics.mjs`, `panel/toolbar.js` | Bounded session diagnostics and footer actions/dialogs |
+| `src/releases.mjs`, `CHANGELOG.md` | Installed version and release summaries |
 | `src/experiment*.mjs` | Complete snapshots, controlled SDK conversations, Docker probes, preregistration, blind scoring, and patch generation |
 | `src/server.mjs`, `src/canvas.mjs` | Local server, audit lifecycle, desktop canvas registration |
 | `panel/` | Shared report UI for desktop and standalone preview |
 | `src/demo.mjs`, `scripts/screenshots.mjs` | Synthetic report and reproducible screenshots |
 | `tests/` | Node unit and integration tests |
 
-There is no bundler or generated UI build. When releasing, keep the versions in `package.json`, `plugin.json`, and the marketplace entry aligned and regenerate screenshots after visible UI changes.
+There is no bundler or generated UI build. For every release, add a dated summary at the top of `src/releases.mjs` and copy it into `CHANGELOG.md`. Update `package.json`, its lockfile, `plugin.json`, and the marketplace entry to the same version. `npm run check` verifies that the displayed version matches the manifests and that every bundled release summary is recorded in the changelog. Regenerate screenshots after visible UI changes.
 
 ### Validation status for this implementation
 
