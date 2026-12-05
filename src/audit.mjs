@@ -1,8 +1,8 @@
 import { patterns, inspectableEntry } from './github.mjs';
-import { scoreSnapshot, inlineRustTests } from './score.mjs';
+import { scoreSnapshot, inlineRustTests, RUBRIC_VERSION } from './score.mjs';
 import { inventoryAgentText } from './inventory.mjs';
 import { inspectReadiness } from './readiness.mjs';
-export const CATEGORY_NAMES = { instructions: 'Agent instructions', context: 'Project context', setup: 'Development setup', validation: 'Tests & feedback', boundaries: 'Change guidance', copilot: 'Copilot readiness' };
+export const CATEGORY_NAMES = { instructions: 'Agent instructions', context: 'Project context', setup: 'Development setup', validation: 'Tests & feedback', boundaries: 'Change guidance' };
 export function fileEvidence(snapshot, path, line = 1) {
   return { path, line, url: `${snapshot.repository.url}/blob/${snapshot.repository.sha}/${path.split('/').map(encodeURIComponent).join('/')}#L${line}` };
 }
@@ -44,9 +44,6 @@ export function auditSnapshot(snapshot) {
   const boundaries = paths.filter(p => /(^|\/)(CONTRIBUTING[^/]*|CODEOWNERS|\.editorconfig)$|(^|\/)(eslint|biome|ruff|\.prettier)/i.test(p));
   category('boundaries', 'Unknown', `${boundaries.length} contribution or convention file(s) found; change constraints need content review.`);
   add('boundaries', 'Unknown', 'Make important change boundaries explicit', 'Generated files, migrations, compatibility requirements, and test conventions can require project-specific guidance.', 'Document applicable constraints and link existing formatting/lint checks instead of duplicating their rules.', boundaries);
-  const copilot = match(patterns.copilot);
-  category('copilot', copilot.length ? 'Ready' : complete ? 'Needs attention' : 'Unknown', copilot.length ? 'A recognized Copilot instruction entry point exists; runtime discovery and content quality are not verified.' : 'No AGENTS.md or recognized Copilot instruction entry point observed.');
-  add('copilot', copilot.length ? 'Ready' : complete ? 'Needs attention' : 'Unknown', copilot.length ? 'Copilot instruction entry points are present' : 'Provide instructions Copilot can discover', 'Instruction support and scope vary across Copilot clients and features. Specialized agents, skills, and MCP servers are optional, not requirements for readiness.', 'Use AGENTS.md or .github/copilot-instructions.md; use scoped instructions only where conventions differ.', copilot);
   const limitations = ['Read-only inspection: repository code, setup commands, and tests were not executed.', 'A bounded file sample cannot establish complete test coverage, instruction quality, or future agent success.', 'CI evidence includes GitHub Actions only, at the inspected commit. External CI and branch protections are not assessed.'];
   if (!complete) limitations.push('GitHub returned a partial tree. Absence findings are unknown.');
   if (snapshot.coverage.skipped.length) limitations.push(`${snapshot.coverage.skipped.length} selected file(s) could not be read.`);
@@ -54,5 +51,5 @@ export function auditSnapshot(snapshot) {
   if (!snapshot.ci.available) limitations.push(snapshot.ci.reason || 'CI evidence unavailable.');
   if (snapshot.ci.partial) limitations.push('Only the first 30 matching workflow runs were available; other workflows may be omitted.');
   limitations.push('The readiness checklist uses deterministic file/configuration cues, not proof of quality. Test declaration markers are not executed counts; CI step timing is not necessarily test runtime. Historical flakiness, CI test artifacts, and required branch rules were not collected.');
-  return { schemaVersion: 3, rubricVersion: '0.2.0', score: scoreSnapshot(snapshot), readiness: inspectReadiness(snapshot), contextInventory: inventoryAgentText(snapshot), repository: snapshot.repository, capturedAt: snapshot.capturedAt, categories, findings, coverage: { ...snapshot.coverage, filesRead: snapshot.files.length, treeEntries: snapshot.entries.length }, limitations, review: { state: 'not-run' } };
+  return { schemaVersion: 4, rubricVersion: RUBRIC_VERSION, score: scoreSnapshot(snapshot), readiness: inspectReadiness(snapshot), contextInventory: inventoryAgentText(snapshot), repository: snapshot.repository, capturedAt: snapshot.capturedAt, categories, findings, coverage: { ...snapshot.coverage, filesRead: snapshot.files.length, treeEntries: snapshot.entries.length }, limitations, review: { state: 'not-run' } };
 }

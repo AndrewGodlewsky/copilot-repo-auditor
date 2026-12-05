@@ -19,7 +19,7 @@ try {
   browser = await chromium.launch({ executablePath, headless: true });
   const page = await browser.newPage({ viewport: { width: 1440, height: 1180 }, deviceScaleFactor: 1, reducedMotion: 'reduce' });
   const errors = []; page.on('pageerror', e => errors.push(e.message));
-  await page.goto(server.url); await page.getByRole('heading', { name: 'Agent readiness', exact: true }).waitFor();
+  await page.goto(server.url); await page.getByRole('heading', { name: 'AI development readiness', exact: true }).waitFor();
   assert.equal(await page.locator('.score-number strong').textContent(), '88');
   await page.waitForFunction(() => !document.querySelector('#run').disabled);
   const originalFontSize = await page.locator('.overview-summary').evaluate(el => parseFloat(getComputedStyle(el).fontSize));
@@ -58,7 +58,7 @@ try {
   await page.getByLabel('GitHub repository URL').fill('https://evil.test/a/b'); await page.getByRole('button', { name: 'Run audit', exact: true }).click();
   await page.getByRole('alert').filter({ hasText: 'Use a repository root URL' }).waitFor();
   await page.getByRole('button', { name: 'Explore demo report' }).click();
-  await page.getByRole('heading', { name: 'Agent readiness', exact: true }).waitFor();
+  await page.getByRole('heading', { name: 'AI development readiness', exact: true }).waitFor();
   await page.getByLabel('GitHub repository URL').fill('');
   await page.locator('footer').screenshot({ path: fileURLToPath(new URL('../docs/images/plugin-toolbar.png', import.meta.url)) });
   await page.locator('#releases-open').click();
@@ -148,7 +148,7 @@ try {
   await dialog.getByLabel('Default report view', { exact: true }).selectOption('overview');
   await dialog.getByLabel('Finding details', { exact: true }).selectOption('collapsed');
   await dialog.getByRole('button', { name: 'Save settings', exact: true }).click();
-  await page.getByRole('heading', { name: 'Agent readiness', exact: true }).waitFor();
+  await page.getByRole('heading', { name: 'AI development readiness', exact: true }).waitFor();
   await page.getByRole('button', { name: /^Findings/ }).click();
   assert.equal(await page.locator('.finding[open]').count(), 0);
   await page.getByRole('button', { name: 'Settings', exact: true }).click();

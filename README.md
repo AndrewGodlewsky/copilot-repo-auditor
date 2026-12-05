@@ -1,12 +1,14 @@
-# Repository Auditor for GitHub Copilot
+# Repository Auditor for AI development
 
-Give Repository Auditor a GitHub repository URL and get an agent-readiness score from **0 to 100**, with an evidence-linked explanation of how prepared the project is for coding agents. Find unclear instructions, missing setup guidance, weak feedback loops, and useful improvements before delegating work.
+Give Repository Auditor a GitHub repository URL and get an **AI development readiness score from 0 to 100**. The central question is: **can an AI developer understand the intended outcome, make a maintainable change that fits the project, and verify it without unnecessary guessing, discovery, or retries?**
 
-The plugin opens inside **GitHub Copilot desktop**. It combines repeatable file and CI checks with an optional Copilot review of instruction quality and sampled tests. It reads public repositories and private repositories your GitHub account can access. **The ordinary readiness audit never executes repository code.** A separate, explicitly started **context experiment** runs code in offline Docker containers and returns a proposed patch.
+The audit assesses the repository's preparation for development by AI across coding agents. It looks for accessible product and domain context, accurate instructions, reproducible setup, meaningful validation, and explicit constraints for production work. Useful context should help agents build the right thing; executable checks should expose mistakes before they reach users. The goal is better aligned changes with less avoidable effort as AI takes on more development work.
+
+The plugin opens inside **GitHub Copilot desktop**, and the **Copilot SDK supplies its AI analysis**. Copilot compatibility is not the readiness standard. The audit combines repeatable file and CI checks with an optional qualitative review, and reads public repositories and private repositories your GitHub account can access. **The ordinary readiness audit never executes repository code.** A separate, explicitly started **context experiment** runs code in offline Docker containers and returns a proposed patch.
 
 ## What you get
 
-- Six areas: agent instructions, project context, development setup, tests and feedback, change guidance, and Copilot readiness.
+- Five areas: agent instructions, project context, development setup, tests and feedback, and change guidance.
 - A high-level Overview with one **0–100 score**, a readiness band, and the top recommended next steps.
 - A **Score breakdown** showing 18 weighted checks, earned points, explanations, and evidence. Detailed category observations remain available alongside the score.
 - Prioritized improvements, explanations, and source links pinned to the inspected commit.
@@ -138,6 +140,8 @@ Only `https://github.com/owner/repository` root URLs are accepted. `.git` and a 
 | 75–100 | Well prepared for agents | Strong guidance and feedback support effective agent work. |
 
 Boundary scores 25, 50, and 75 enter the next band. This is a preparation rubric, not a probability of agent success or approval to deploy to production.
+
+Read the score as evidence that the repository supports effective AI development: agents can find the right context, understand domain and architectural constraints, reproduce the environment, and get trustworthy feedback. Findings about redundant context, ambiguous commands, or slow/noisy validation identify possible wasted effort; this static audit does not measure token savings or predict how future models will perform. Production expectations are assessed where they apply—such as data integrity, compatibility, security boundaries, and migration behavior—and require validation of the actual resulting change.
 
 | Area | Maximum points | What contributes |
 | --- | ---: | --- |

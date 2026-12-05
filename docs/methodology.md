@@ -1,6 +1,8 @@
 # What the audit measures
 
-Version 0.2.0 adds a 0–100 agent-readiness score. It is a transparent product rubric, not an empirically calibrated prediction of how often an agent will solve tasks successfully. The weights and four readiness bands are product choices informed by the practices below; they are not thresholds established by the cited research.
+The score measures preparation for AI-led development across coding agents: enough accessible context, reproducible setup, and trustworthy feedback to make useful, maintainable changes aligned with project intent. GitHub Copilot supplies the qualitative analysis; its compatibility requirements do not define repository readiness. The score is a transparent product rubric, not an empirically calibrated prediction of how often an agent will solve tasks successfully. The weights and four readiness bands are product choices informed by the practices below.
+
+Rubric **0.3.0** retains the 18 checks, their weights, and the four bands from 0.2.0. It sharpens qualitative criteria around product/domain alignment, avoidable discovery and context cost, and applicable production constraints. Static inspection identifies possible friction; it does not measure token savings or prove future model performance. Report schema **4** removes the separate `copilot` category and its format-specific recommendation. Five general development areas remain; provider-specific file support is useful discovery information, not an extra readiness requirement.
 
 ## Score calculation
 

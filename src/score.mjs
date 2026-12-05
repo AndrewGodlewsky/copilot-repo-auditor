@@ -1,11 +1,12 @@
 import { patterns, inspectableEntry } from './github.mjs';
 
 // Weights describe product priorities, not empirically calibrated success probabilities.
+export const RUBRIC_VERSION = '0.3.0';
 export const RUBRIC = [
   { id: 'instruction-entry', category: 'instructions', label: 'Discoverable agent instructions', weight: 5 },
-  { id: 'instruction-quality', category: 'instructions', label: 'Accurate, scoped, actionable instructions', weight: 15, review: true, criterion: 'Instructions name real commands and paths, agree with sampled configuration, avoid conflicts and unnecessary rules, and scope special conventions appropriately.' },
+  { id: 'instruction-quality', category: 'instructions', label: 'Accurate, scoped, actionable instructions', weight: 15, review: true, criterion: 'Instructions give an AI developer accurate commands, paths, and non-obvious constraints, agree with sampled configuration, and scope rules appropriately. They reduce avoidable discovery and conflicting or redundant context. Judge usefulness to the intended agents, not adoption of a particular provider format or measured token savings.' },
   { id: 'readme', category: 'context', label: 'Project overview available', weight: 5 },
-  { id: 'context-quality', category: 'context', label: 'Useful architecture and domain context', weight: 10, review: true, criterion: 'Sampled documentation explains purpose, important architecture or domain decisions, and representative entry points without merely repeating directory listings.' },
+  { id: 'context-quality', category: 'context', label: 'Useful architecture and domain context', weight: 10, review: true, criterion: 'Sampled documentation explains intended product behavior, domain meaning, important architecture decisions and invariants, and representative entry points. An AI developer should be able to align a change with project intent and know what a correct result looks like without rediscovering undocumented assumptions.' },
   { id: 'build-manifest', category: 'setup', label: 'Build or dependency manifest present', weight: 3 },
   { id: 'runtime-version', category: 'setup', label: 'Runtime version declared', weight: 3 },
   { id: 'lockfile', category: 'setup', label: 'Dependency lockfile present', weight: 4 },
@@ -16,9 +17,9 @@ export const RUBRIC = [
   { id: 'static-checks', category: 'validation', label: 'Lint or type-check command available', weight: 3 },
   { id: 'ci-workflow', category: 'validation', label: 'GitHub Actions workflow configured', weight: 2 },
   { id: 'ci-health', category: 'validation', label: 'Available workflows pass at this commit', weight: 3 },
-  { id: 'test-quality', category: 'validation', label: 'Meaningful behavioral tests', weight: 15, review: true, criterion: 'Sampled tests assert actual behavior and important failure or boundary cases. Consider relevance to sampled source. Do not infer full coverage or execution from test filenames or unrelated CI success.' },
+  { id: 'test-quality', category: 'validation', label: 'Meaningful behavioral tests', weight: 15, review: true, criterion: 'Sampled tests give an AI developer trustworthy feedback on intended behavior, domain invariants, and important failure or boundary cases. Consider relevance to sampled source, brittle or redundant assertions, and the ability to validate a focused change. Do not infer full coverage, execution, runtime cost, or production fitness from counts or unrelated CI success.' },
   { id: 'conventions', category: 'boundaries', label: 'Clear coding and test conventions', weight: 5, review: true, criterion: 'Applicable coding/testing conventions or representative patterns are discoverable and consistent. Prefer existing enforced checks over duplicated prose.' },
-  { id: 'change-boundaries', category: 'boundaries', label: 'Important change constraints explained', weight: 5, review: true, criterion: 'Relevant constraints such as generated code, compatibility, migrations, or module boundaries are explained. Do not demand migration or generation guidance where those workflows do not exist.' },
+  { id: 'change-boundaries', category: 'boundaries', label: 'Important change constraints explained', weight: 5, review: true, criterion: 'Relevant production expectations and change constraints, such as public compatibility, data integrity, security boundaries, migrations, generated code, and module responsibilities, are discoverable and supported by checks where possible. Assess only applicable risks; do not invent requirements for workflows the project does not have.' },
   { id: 'contribution-guide', category: 'boundaries', label: 'Contribution workflow documented', weight: 5 },
 ];
 export const SCORE_BANDS = [
@@ -37,7 +38,7 @@ export function summarizeScore(checks) {
   });
   const earned = normalized.reduce((n, c) => n + c.earned, 0), unknownPoints = normalized.filter(c => c.status === 'unknown').reduce((n, c) => n + c.weight, 0);
   const value = Math.round(earned);
-  return { version: '0.2.0', value, earned, total: 100, band: scoreBand(value), bands: SCORE_BANDS, unknownPoints, assessedChecks: normalized.filter(c => c.status !== 'unknown').length, totalChecks: RUBRIC.length, provisional: unknownPoints > 0, hasFailingCI: normalized.some(c => c.id === 'ci-health' && c.status === 'fail'), checks: normalized };
+  return { version: RUBRIC_VERSION, value, earned, total: 100, band: scoreBand(value), bands: SCORE_BANDS, unknownPoints, assessedChecks: normalized.filter(c => c.status !== 'unknown').length, totalChecks: RUBRIC.length, provisional: unknownPoints > 0, hasFailingCI: normalized.some(c => c.id === 'ci-health' && c.status === 'fail'), checks: normalized };
 }
 export function scoreSnapshot(snapshot) {
   const entries = snapshot.entries.filter(inspectableEntry), paths = entries.map(e => e.path), complete = snapshot.coverage.treeComplete;

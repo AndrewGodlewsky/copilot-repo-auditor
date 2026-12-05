@@ -2,6 +2,12 @@
 
 These notes record versions published to the marketplace's `main` branch. The installed plugin displays the same summaries in its **Release history** popup. Version numbers do not imply a separate GitHub Release or tag.
 
+## 0.7.0 — 2026-12-05
+
+Clarified AI development readiness across coding agents. Removed the separate Copilot-format readiness category and focused qualitative review on project alignment, avoidable context cost, trustworthy feedback, and applicable production expectations.
+
+Report schema 4 drops the `copilot` category. Rubric 0.3.0 retains the existing weights and bands, with updated qualitative criteria.
+
 ## 0.6.0 — 2026-12-05
 
 Added a researched 62-item readiness checklist with separate file signals and cited Copilot assessments. Reports now include whole-file instruction measurements, honest test inventory metrics, CI job and step evidence, and expanded exports.
