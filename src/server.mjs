@@ -5,7 +5,9 @@ import { collectRepository, parseRepository } from './github.mjs';
 import { auditSnapshot } from './audit.mjs';
 import { listModels, prepareReview, applyReview, reviewWithCopilot } from './review.mjs';
 import { demoReport } from './demo.mjs';
-import { markdownReport } from './export.mjs';
+import { markdownReport, experimentMarkdown } from './export.mjs';
+import { runExperiment } from './experiment.mjs';
+import { demoExperiment } from './experiment-demo.mjs';
 
 async function body(req) {
   if (!req.headers['content-type']?.startsWith('application/json')) throw new Error('Send application/json.');
@@ -13,12 +15,20 @@ async function body(req) {
   for await (const part of req) { size += part.length; if (size > 4096) throw new Error('Request is too large.'); parts.push(part); }
   return JSON.parse(Buffer.concat(parts).toString('utf8'));
 }
-export async function startServer({ parent, demo = false, collect = collectRepository, review = reviewWithCopilot } = {}) {
+export async function startServer({ parent, demo = false, collect = collectRepository, review = reviewWithCopilot, experiment = runExperiment } = {}) {
   const token = randomBytes(32).toString('hex'), prefix = `/${token}/`;
   let active, closed = false;
-  const state = { phase: 'idle', message: 'Ready to inspect a repository', report: demo ? demoReport() : null, error: '', models: [], aiAvailable: !!parent, modelError: '', demo };
-  const assets = new Map(await Promise.all(['index.html', 'app.css', 'app.js'].map(async name => [name, await readFile(new URL(`../panel/${name}`, import.meta.url))])));
-  const publicState = () => ({ ...state });
+  const state = { phase: 'idle', message: 'Ready to inspect a repository', report: demo ? demoReport() : null, experiment: null, error: '', models: [], aiAvailable: !!parent, modelError: '', demo };
+  const assets = new Map(await Promise.all(['index.html', 'app.css', 'app.js', 'experiment.js', 'experiment.css'].map(async name => [name, await readFile(new URL(`../panel/${name}`, import.meta.url))])));
+  const publicState = () => ({ ...state, experiment: state.experiment ? { ...state.experiment, transcripts: undefined, registration: state.experiment.registration ? { ...state.experiment.registration, plan: undefined } : undefined, controls: undefined, patch: undefined, patchAvailable: state.experiment.state === 'complete' && state.experiment.patch !== null, transcriptCount: state.experiment.transcripts?.length || 0, trials: state.experiment.trials.map(({ diff, probes, ...trial }) => ({ ...trial, probesPassed: probes?.filter(p => p.passed).length, probeCount: probes?.length })) } : null });
+  async function experimentJob(input, signal) {
+    try {
+      state.experiment = await experiment(parent, input, { signal, progress: message => { state.message = message; }, update: report => { state.experiment = report; } });
+      state.phase = state.experiment.state === 'complete' ? 'complete' : signal.aborted ? 'cancelled' : 'error';
+      state.error = state.experiment.error || ''; state.message = state.phase === 'complete' ? 'Context experiment complete' : 'Context experiment stopped; partial evidence is available';
+    } catch (error) { state.phase = signal.aborted ? 'cancelled' : 'error'; state.error = error.message; }
+    finally { active = null; }
+  }
   async function audit(input, signal) {
     try {
       const snapshot = await collect(input.url, { signal, progress: message => { state.message = message; } }); signal.throwIfAborted();
@@ -53,12 +63,20 @@ export async function startServer({ parent, demo = false, collect = collectRepos
     const documentNavigation = req.method === 'GET' && ['', 'index.html'].includes(route) && (!req.headers['sec-fetch-mode'] || req.headers['sec-fetch-mode'] === 'navigate');
     if (!documentNavigation && (req.headers.origin && req.headers.origin !== origin || req.headers['sec-fetch-site'] === 'cross-site')) return send(403, { error: 'Cross-origin requests are not allowed.' });
     try {
-      if (req.method === 'GET' && ['', 'index.html', 'app.css', 'app.js'].includes(route)) { const file = route || 'index.html'; return send(200, assets.get(file), file.endsWith('.css') ? 'text/css' : file.endsWith('.js') ? 'text/javascript' : 'text/html'); }
+      if (req.method === 'GET' && (route === '' || assets.has(route))) { const file = route || 'index.html'; return send(200, assets.get(file), file.endsWith('.css') ? 'text/css' : file.endsWith('.js') ? 'text/javascript' : 'text/html'); }
       if (req.method === 'GET' && route === 'api/state') return send(200, publicState());
       if (req.method === 'GET' && route === 'api/models') {
         try { state.models = await Promise.race([listModels(parent), new Promise((_, reject) => { const timer = setTimeout(() => reject(new Error('Timed out')), 15000); timer.unref(); })]); state.modelError = ''; }
         catch { state.modelError = 'Copilot models could not be loaded. Check sign-in and reopen the canvas, or use file inspection only.'; }
         return send(200, { models: state.models, error: state.modelError });
+      }
+      if (req.method === 'GET' && ['api/experiment.json', 'api/experiment.md', 'api/experiment.patch'].includes(route)) {
+        const report = state.experiment;
+        if (!report) return send(404, { error: 'Run a context experiment first.' });
+        const format = route.split('.').at(-1);
+        if (format === 'patch' && (report.state !== 'complete' || report.patch === null)) return send(409, { error: 'No validated proposed patch is available.' });
+        res.setHeader('Content-Disposition', `attachment; filename="context-experiment.${format}"`);
+        return send(200, format === 'json' ? report : format === 'md' ? experimentMarkdown(report) : report.patch, format === 'json' ? 'application/json' : format === 'md' ? 'text/markdown' : 'text/plain');
       }
       if (req.method === 'GET' && ['api/export.json', 'api/export.md'].includes(route)) {
         if (!state.report) return send(404, { error: 'Run an audit first.' });
@@ -67,9 +85,20 @@ export async function startServer({ parent, demo = false, collect = collectRepos
       }
       if (req.method !== 'POST') return send(404, { error: 'Not found' });
       const input = await body(req);
-      if (route === 'api/cancel') { active?.controller.abort(); return send(200, { ok: true }); }
+      if (route === 'api/cancel') { if (active) state.message = 'Stopping active work and cleaning up'; active?.controller.abort(); return send(200, { ok: true }); }
       if (active) return send(409, { error: 'An audit is already running. Cancel it or wait for completion.' });
       if (route === 'api/demo') { Object.assign(state, { report: demoReport(), phase: 'complete', demo: true, error: '', message: 'Synthetic demo loaded' }); return send(200, publicState()); }
+      if (route === 'api/experiment-demo') { Object.assign(state, { experiment: demoExperiment(), phase: 'complete', error: '', message: 'Synthetic experiment loaded' }); return send(200, publicState()); }
+      if (route === 'api/experiment') {
+        parseRepository(input.url);
+        if (!parent || input.model === input.judgeModel || ![input.model, input.judgeModel].every(id => state.models.some(m => m.id === id))) return send(400, { error: 'Select two different available Copilot models for the actor and judge.' });
+        if (input.execute !== true) return send(400, { error: 'Use the separate experiment action to execute repository commands in Docker.' });
+        if (typeof input.image !== 'string' || !/^[a-zA-Z0-9][a-zA-Z0-9._/@:-]{0,200}$/.test(input.image)) return send(400, { error: 'Enter a local Docker image name.' });
+        if (closed) return send(503, { error: 'Canvas is closing.' });
+        Object.assign(state, { experiment: null, phase: 'experimenting', error: '', message: 'Starting isolated context experiment' });
+        const controller = new AbortController(); active = { controller };
+        active.promise = experimentJob(input, controller.signal); return send(202, { ok: true });
+      }
       if (route === 'api/audit') {
         parseRepository(input.url);
         if (input.ai && (!parent || !state.models.some(m => m.id === input.model))) return send(400, { error: 'Select an available Copilot model, or turn off AI review.' });

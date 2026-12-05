@@ -2,7 +2,7 @@
 
 Give Repository Auditor a GitHub repository URL and get an agent-readiness score from **0 to 100**, with an evidence-linked explanation of how prepared the project is for coding agents. Find unclear instructions, missing setup guidance, weak feedback loops, and useful improvements before delegating work.
 
-The plugin opens inside **GitHub Copilot desktop**. It combines repeatable file and CI checks with an optional Copilot review of instruction quality and sampled tests. It reads public repositories and private repositories your GitHub account can access. **It never installs dependencies or executes code from the audited repository.**
+The plugin opens inside **GitHub Copilot desktop**. It combines repeatable file and CI checks with an optional Copilot review of instruction quality and sampled tests. It reads public repositories and private repositories your GitHub account can access. **The ordinary readiness audit never executes repository code.** A separate, explicitly started **context experiment** runs code in offline Docker containers and returns a proposed patch.
 
 ## What you get
 
@@ -14,6 +14,7 @@ The plugin opens inside **GitHub Copilot desktop**. It combines repeatable file 
 - Inspection limits showing incomplete trees, unreadable files, sampling, and unavailable CI evidence.
 - An exported inventory of discovered agent-facing Markdown, instruction/rule files, and skills, with Git byte sizes and inspection status. Inventory presence is not evidence that an agent opened or used a file.
 - Downloadable Markdown and JSON reports. The working report stays in memory until you export it.
+- A separate SDK-powered context experiment: claim classification, executable rule replacements, three fresh trials per text condition, blinded judging, exposure logs, and a validated proposed patch.
 
 ## Screenshots
 
@@ -40,6 +41,12 @@ These are actual captures of the implemented report UI in headless Brave. They u
 ![Repository audit report at a 390-pixel viewport](docs/images/audit-mobile.png)
 
 </details>
+
+### Context experiment
+
+![Context experiment with a blinded scorecard, a minimal-guidance decision, claim classifications, and separate file-read and injected-context counts](docs/images/context-experiment.png)
+
+This screenshot uses the synthetic experiment demo. Its scores illustrate the report format; they are not measured outcomes for a real repository.
 
 ## Install in Copilot desktop
 
@@ -151,6 +158,77 @@ The audit looks for `AGENTS.md`, `.github/copilot-instructions.md`, scoped `.ins
 
 The research-informed rubric favors accurate, concise project guidance and useful validation. It does not reward more documentation or pretend that a score predicts agent success. See [methodology, sampling limits, and research sources](docs/methodology.md).
 
+## Run an isolated context experiment
+
+This is the separate workflow for the [full context-audit prompt](prompts/context-audit.md). It uses the **same GitHub Copilot SDK integration as the readiness review**, with fresh isolated sessions for planning, each trial, and each judge request. Copilot communicates through logged file-read/edit actions; the harness controls execution and scoring.
+
+### Prepare the execution image
+
+You need Git on the desktop process's `PATH`, a running **local Linux Docker engine**, and two different available Copilot models. On Windows, use Docker Desktop in Linux-container mode. Remote Docker contexts are rejected. Pull an image before starting:
+
+```sh
+docker pull node:24-bookworm-slim
+```
+
+That image works for Node projects with no external dependencies. For other repos, prepare a **credential-free image containing Node 24+, the project's runtime, and its dependencies**. The harness does not pull images or install packages. Network access is disabled during execution, and the image root filesystem is read-only.
+
+The repository is copied into `/work/repo`; `/work`, `/tmp`, and `/probes` are temporary filesystems. Do not put preinstalled dependencies under those paths. For Node, `/node_modules` is an ancestor module-resolution location. For example, build this image from a trusted project checkout with a package lock:
+
+```dockerfile
+FROM node:24-bookworm-slim
+WORKDIR /opt/deps
+COPY package.json package-lock.json ./
+RUN npm ci --ignore-scripts && mv node_modules /node_modules
+WORKDIR /
+```
+
+```sh
+docker build -t my-repo-experiment .
+```
+
+Adjust the image for packages that require installation scripts, native tools, or additional services. Such setup happens when **you build the image**, outside the experiment. Repos needing network services or writable system-level caches may not work in this first version. The reference-solution controls must pass before trials begin.
+
+### Start and inspect a run
+
+1. Enter the repository URL in the canvas.
+2. Expand **Test whether your instructions help**.
+3. Select an **actor model** and a **different judge model**. Enter the local image name.
+4. Select **Run isolated experiment**. This executes repository commands in disposable containers. It does not modify or push the target repository.
+5. Watch the inventory, planning, control, trial, judging, and validation stages. **Cancel** stops the current SDK/container work; partial evidence remains exportable.
+6. Download the **Report**, **Evidence & transcripts** JSON, and, after successful final validation, **Proposed patch**. Save exports before closing the canvas.
+
+The experiment inventories every eligible agent-facing text file and rejects uncovered nonblank lines in Copilot's classifications. Enforceable claims must map to changed executable files and a recognized normal validation entrypoint: npm test/check/lint scripts, Make validation targets, configured pytest discovery, Go tests, or Cargo checks. A standalone check that is not wired into a project entrypoint cannot justify deleting prose. The runner also corrupts each claimed enforcement file in a disposable copy: its normal check must then fail without timing out. Excluded tests and unreferenced source files cannot qualify merely because their filenames look right.
+
+The shared enforcement changes are applied to all three conditions. A retains full current text; B keeps domain guidance; C keeps only minimal root `AGENTS.md`. Non-text file fingerprints must match. The runner records clean Git commits and freezes the plan, task descriptions, objective probes, reference solutions, actor/judge models, image ID, and prune rule **before trials**. Each task must fail a probe on the unfinished baseline and pass all probes with its reference solution.
+
+There are **three fresh sessions per condition per task**: nine trials for one task or eighteen for two. The fixed score is **0–10**, separate from the repository's 0–100 readiness rating: half automated probe success and half the blinded judge score; any failed probe caps the total at four. Starting with the smallest condition, a larger text set is retained only if its pooled median is at least **two points higher**. Individual scores and per-task medians remain visible. Incomplete trials, invalid controls, detected exposure leaks, invalid judgments, or failed final checks withhold pruning and the patch.
+
+Only root `AGENTS.md` is injected into trial system context. Other docs and skill definitions are available through logged reads; automatic SDK discovery is disabled. Repository commands run with agent-facing text absent, so those commands cannot silently expose that text. The report distinguishes **file opens**, **injected context**, and text **never exposed in these trials**. A zero read count alone does not mean a document was unused.
+
+Hidden probes live outside the writable repo, in protected `/probes` files. The harness launches their Node entrypoint directly and requires a completion marker after module evaluation; a candidate exiting with code zero before assertions finish is a failure. The judge receives only task/rubric, a diff without Git index identifiers, built UTF-8 artifacts when requested, and probe outcomes. It receives no condition labels, branch names, transcripts, or implementation notes. Ordinary source code is preserved during blinding.
+
+Protected probes may import candidate code into the same interpreter. Completion markers detect early exits and direct tampering; they are **not a hostile-code grading boundary** against interpreter introspection or deliberately fabricated behavior. The container isolates execution from the host, but that does not make a model-generated test oracle infallible. Review suspicious implementation diffs and probe quality in the evidence export.
+
+The proposed patch includes enforcement changes, the selected text condition, and validated regression checks for recurring failures when the model can produce them. **Trial task implementations are excluded.** To review and apply it, use a clean checkout at the report's original commit:
+
+```sh
+git switch --detach <original-commit-from-report>
+git apply --check context-experiment.patch
+git apply context-experiment.patch
+```
+
+Review the diff and run your normal checks before committing. The experiment has limited statistical power, and its model-generated probes are not a proof of correctness. Comparing whole text sets cannot establish whether an individual document caused improvement. Empty regression proposals and their reasons are recorded; they are not presented as new tests.
+
+### Experiment limits
+
+- Complete snapshots only: at most **600 regular files / 10 MiB**, at most **1 MiB per file**, and **60 agent-facing text files / 24 KiB each**. Oversized/incomplete inputs, symlinks, submodules, recognized secret files, and vendor/build folders stop the experiment rather than silently narrowing its scope. Git LFS payloads are not downloaded.
+- At most **20 turns and 180,000 read characters per model session**, with bounded reads and responses. A model exhausting its budget stops the experiment; it cannot invent completion.
+- Containers have no host mounts, credentials passed from the desktop, or network. Repository commands run as UID/GID 65534, with a 1 GiB memory limit, two CPUs, 128 processes, and 60 seconds per command. A restricted bootstrap prepares files and protected probes before dropping command privileges.
+- Each command action starts from current tracked edits in a new container. Files changed by commands do not persist into the next action. Fixed validation commands and a final probe run sequentially inside one probe container.
+- Planning, nine/eighteen trials, judging, and possible regression work can take tens of minutes and make many model requests. Copilot credits apply; no cost estimate is available.
+
+See [experiment design](docs/experiments.md) for the isolation model and evaluation constraints.
+
 ## Data, privacy, and cost
 
 - File inspection reads GitHub API data. No repository is cloned, checked out, modified, or executed. No issues, commits, or pull requests are created.
@@ -160,6 +238,7 @@ The research-informed rubric favors accurate, concise project guidance and usefu
 - The report server listens on `127.0.0.1`, uses an unguessable URL token, rejects cross-origin API requests, and loads no remote fonts, scripts, or analytics. Treat its URL as sensitive while the canvas is open.
 - Reports are not written to disk automatically. The Copilot helper may create temporary session artifacts; successful cleanup removes its owned temporary directory. If stopping or cleanup fails, temporary artifacts may remain under the operating system's temp directory with a `copilot-repo-audit-` prefix. Normal Copilot service retention policies still apply.
 - Exports include paths and generated findings. Review them before sharing, especially for private repositories.
+- **Context experiments differ from file inspection:** they retrieve complete eligible blobs, create temporary local Git commits, execute code in local Docker, and send inspected text/code to the chosen actor and judge. Their JSON exports include prompts, source excerpts, generated edits, commands, outputs, and transcripts. Treat those exports as repository data. Owned temporary Git directories use the `copilot-context-experiment-` prefix and are removed after the run; cleanup failures are reported and withhold the patch.
 
 ## Troubleshooting
 
@@ -174,6 +253,9 @@ The research-informed rubric favors accurate, concise project guidance and usefu
 | CI is unknown | GitHub Actions may be unavailable to the token or have no run at the selected commit. External CI is not inspected. |
 | Many quality categories are unknown | This is expected for file-only inspection. Run Copilot review, inspect its labeled findings, or review the evidence yourself. |
 | Empty repository | There is no commit to inspect. Create the initial project commit before auditing. |
+| Docker/image preflight failed | Start a local Linux Docker engine, pull/build the image first, and ensure it contains Node 24+ with no declared Docker volumes. Remote contexts are unsupported. |
+| Reference controls or shared checks failed | Inspect the JSON control outputs. Prepare an offline image with missing dependencies/tools. The plugin does not run trials on a broken control. |
+| Experiment stopped without a patch | Export partial evidence. Invalid model plans, uncovered claims, unsupported validation wiring, failed probes, or exhausted budgets stop the run explicitly. |
 
 ## Try it locally
 
@@ -203,6 +285,14 @@ npm test
 npm run check
 ```
 
+For a real Docker/Git harness smoke test after pulling the image:
+
+```sh
+npm run test:experiment
+```
+
+This verifies protected probes, early-exit rejection, nine isolated fixture trials, and patch scope. **Model responses are deterministic fixtures, not live Copilot inference.** Set `EXPERIMENT_IMAGE` to use another compatible local image.
+
 Tests cover URL restrictions, pinned snapshot collection, exclusion rules, incomplete discovery, ratings, review citations and account isolation, server protections, cancellation, and canvas registration. The check command verifies entry points, manifest version alignment, JavaScript syntax, and README screenshot paths.
 
 To run the UI checks and regenerate screenshots:
@@ -222,6 +312,7 @@ Playwright is a development-only dependency. The screenshot script explicitly la
 | `src/audit.mjs`, `src/score.mjs` | Deterministic observations, fixed weighted rubric, score and bands |
 | `src/inventory.mjs` | Agent-facing file inventory with byte sizes and read/excerpt/unavailable status |
 | `src/review.mjs` | Copilot evidence preparation, isolated inference, and citation validation |
+| `src/experiment*.mjs` | Complete snapshots, controlled SDK conversations, Docker probes, preregistration, blind scoring, and patch generation |
 | `src/server.mjs`, `src/canvas.mjs` | Local server, audit lifecycle, desktop canvas registration |
 | `panel/` | Shared report UI for desktop and standalone preview |
 | `src/demo.mjs`, `scripts/screenshots.mjs` | Synthetic report and reproducible screenshots |
@@ -231,12 +322,14 @@ There is no bundler or generated UI build. When releasing, keep the versions in 
 
 ### Validation status for this implementation
 
-The automated suite, headless Brave report checks, and a live file-only audit of the public Copilot Usage Insights repository were exercised during development. **Marketplace installation, rendering inside the actual desktop host, and a real authenticated Copilot inference request still require a manual desktop smoke test.** Tests using a mock SDK verify the requested isolation contract, not the host's implementation of it.
+The automated suite, headless Brave report checks, real Git/Docker fixture experiments, and a live file-only audit of the public Copilot Usage Insights repository were exercised during development. **Marketplace installation, rendering inside the actual desktop host, and a real authenticated Copilot review/experiment still require a manual desktop smoke test.** Tests using a mock SDK verify the requested isolation contract, not the host's implementation of it.
 
-Manual smoke test: install from `main`, open the canvas, run a public file audit, run an authorized private file audit, select a model and complete AI review, export both formats, cancel a review, and close/reopen the canvas. Confirm that evidence links match the displayed commit and that the file report survives an AI failure.
+Manual smoke test: install from `main`, open the canvas, run a public file audit, run an authorized private file audit, select a model and complete AI review, export both formats, cancel a review, and close/reopen the canvas. Confirm that evidence links match the displayed commit and that the file report survives an AI failure. For experiments, use a small repo and a prepared offline image, select two models, inspect controls and nine trial records, download the patch, and verify `git apply --check` against its pinned original commit.
 
 ## References and credits
 
-The requested context-reduction and blinded-evaluation workflow is preserved in [the context audit prompt](prompts/context-audit.md). It is not automatically sent by the read-only readiness audit: executing that workflow requires a separate mode with repository edits, test execution, controlled trials, and a judge. The current SDK review only analyzes supplied evidence and must not claim those experiments were performed.
+The requested workflow is preserved verbatim in [the context audit prompt](prompts/context-audit.md) and sent through the SDK during experiment inventory and planning. The ordinary readiness review remains separate. The experiment harness controls actual execution and measurements; model text alone cannot establish that a trial ran.
+
+The container controls follow [Docker's run reference](https://docs.docker.com/reference/cli/docker/container/run). The explicit exposure ledger accounts for [SDK skills being injected into context](https://docs.github.com/en/copilot/how-tos/copilot-sdk/features/skills), which would otherwise be missed by counting file-open events alone.
 
 The desktop integration was guided by [Copilot Usage Insights](https://github.com/AndrewGodlewsky/copilot-usage-insights) and [GitHub's canvas documentation](https://docs.github.com/en/copilot/how-tos/github-copilot-app/working-with-canvas-extensions). See [methodology](docs/methodology.md) for the research basis and [third-party notices](THIRD_PARTY_NOTICES.md) for upstream integration attribution.

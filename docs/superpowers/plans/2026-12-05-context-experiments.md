@@ -29,25 +29,29 @@
 
 Files: `src/experiment-files.mjs`, `src/experiment-sandbox.mjs`, related tests.
 
-- [ ] Test path validation, complete text collection, immutable condition code, container flags, timeout and cleanup.
-- [ ] Implement pinned file loading and Git commits/diffs in owned temp dirs.
-- [ ] Implement bounded offline Docker command execution and artifact capture.
-- [ ] Verify and push the engine milestone.
+- [x] Test path validation, complete text collection, immutable condition code, container flags, timeout and cleanup.
+- [x] Implement pinned file loading and Git commits/diffs in owned temp dirs.
+- [x] Implement bounded offline Docker command execution and artifact capture.
+- [x] Verify and push the engine milestone.
 
 ### Task 2: SDK experiment protocol and evaluation
 
 Files: `src/review.mjs`, `src/experiment.mjs`, `src/experiment-protocol.mjs`, related tests.
 
-- [ ] Test full prompt forwarding, per-file claim coverage, fresh sessions, preregistration before trials, probe gating, blinding, median selection, and incomplete-run behavior.
-- [ ] Extend the isolated SDK callback without enabling built-in tools or discovery.
-- [ ] Implement inventory, enforcement preparation, fixed task/probe plan, bounded actor action loop, separate judging, and validated patch export.
-- [ ] Verify and push the workflow milestone.
+- [x] Test full prompt forwarding, per-file claim coverage, fresh sessions, preregistration before trials, probe gating, blinding, median selection, and incomplete-run behavior.
+- [x] Extend the isolated SDK callback without enabling built-in tools or discovery.
+- [x] Implement inventory, enforcement preparation, fixed task/probe plan, bounded actor action loop, separate judging, and validated patch export.
+- [x] Verify and push the workflow milestone.
 
 ### Task 3: Desktop workflow, reports, and documentation
 
 Files: `src/server.mjs`, `panel/`, `src/export.mjs`, `README.md`, screenshots, tests.
 
-- [ ] Test experiment endpoints, model constraints, cancellation, exports, and ordinary audit preservation.
-- [ ] Add separate experiment controls, scorecard, transcript export, and patch download.
-- [ ] Document setup, cost, limitations, interpretation, and screenshots.
-- [ ] Run suite, checks, headless Brave, local container smoke test if available, and independent code review; fix findings and push.
+- [x] Test experiment endpoints, model constraints, cancellation, exports, and ordinary audit preservation.
+- [x] Add separate experiment controls, scorecard, transcript export, and patch download.
+- [x] Document setup, cost, limitations, interpretation, and screenshots.
+- [x] Run suite, checks, headless Brave, local container smoke test if available, and independent code review; fix findings and push.
+
+## Verification
+
+The 58-test suite, manifest/syntax/link checks, headless Brave screenshots, and real Docker/Git nine-trial fixture smoke passed. Independent review fixes cover protected probes, early exits, argument-based marker spoofing, exact test selection, empirical enforcement-inclusion controls, pinned Docker endpoints, snapshot fidelity, and patch scope. Model responses in automated experiments were fixtures. Live authenticated Copilot desktop inference remains a manual smoke check; same-interpreter probes are not an adversarial grading boundary, as documented.

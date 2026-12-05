@@ -1,3 +1,4 @@
+import { setupExperiment } from './experiment.js';
 const $ = selector => document.querySelector(selector);
 const escape = value => String(value ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 const slug = status => status.toLowerCase().replaceAll(' ', '-');
@@ -34,9 +35,10 @@ function renderReport() {
 }
 async function refresh() {
   try {
-    state = await api('state'); const busy = ['inspecting', 'reviewing'].includes(state.phase);
+    state = await api('state'); const busy = ['inspecting', 'reviewing', 'experimenting'].includes(state.phase);
     $('#activity').textContent = state.message; $('#activity').classList.toggle('busy', busy);
     $('#run').disabled = busy; $('#cancel').hidden = !busy; $('#demo').disabled = busy;
+    experimentUI.render(state, busy);
     error(state.error);
     const key = JSON.stringify(state.report); if (key !== reportKey) { reportKey = key; renderReport(); }
     clearTimeout(polling); if (busy) polling = setTimeout(refresh, 700);
@@ -54,11 +56,13 @@ $('#report').addEventListener('click', event => {
   $('#report .report-content h2')?.setAttribute('tabindex', '-1'); $('#report .report-content h2')?.focus({ preventScroll: true });
 });
 $('#ai').addEventListener('change', () => { $('#model').disabled = !$('#ai').checked; });
+const experimentUI = setupExperiment({ api, refresh, error });
 await refresh();
 if (state?.aiAvailable) {
   const result = await api('models').catch(() => ({ models: [], error: 'Could not load Copilot models.' }));
   $('#model').innerHTML = result.models.map(m => `<option value="${escape(m.id)}">${escape(m.name)}</option>`).join('') || '<option value="">No models available</option>';
   $('#ai').checked = result.models.length > 0; $('#ai').disabled = !result.models.length; $('#model').disabled = !result.models.length;
+  experimentUI.setModels(result.models);
   if (result.error) $('#ai-help').textContent = result.error;
 } else {
   $('#ai').disabled = true; $('#model').innerHTML = '<option>Available in Copilot desktop</option>';

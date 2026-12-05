@@ -1,8 +1,8 @@
 <!doctype html>
 <html lang="en">
-<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Repository Auditor</title><link rel="stylesheet" href="app.css"><script type="module" src="app.js"></script></head>
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Repository Auditor</title><link rel="stylesheet" href="app.css"><link rel="stylesheet" href="experiment.css"><script type="module" src="app.js"></script></head>
 <body>
-  <header class="topbar"><a class="brand" href="./" aria-label="Repository Auditor home"><span class="brandmark" aria-hidden="true">✓</span><span>Repository Auditor<small>For GitHub Copilot</small></span></a><span class="read-only">Read-only inspection</span></header>
+  <header class="topbar"><a class="brand" href="./" aria-label="Repository Auditor home"><span class="brandmark" aria-hidden="true">✓</span><span>Repository Auditor<small>For GitHub Copilot</small></span></a><span class="read-only">Evidence before recommendations</span></header>
   <main>
     <section class="intro" aria-labelledby="intro-title"><div><h1 id="intro-title">Give your next agent a better starting point.</h1><p>Inspect the instructions, context, and feedback loops in your repository.</p></div><button class="text-button" id="demo">Explore demo report</button></section>
     <form id="audit-form" class="audit-form">
@@ -12,9 +12,20 @@
       <div class="review-options"><label class="check-label"><input type="checkbox" id="ai"> Include Copilot review</label><label class="model-label" for="model">Model <select id="model" disabled><option value="">Loading availability…</option></select></label></div>
       <p class="help" id="ai-help">Copilot review sends sampled file contents to your selected Copilot model and may use AI credits.</p>
     </form>
+    <details class="experiment-controls">
+      <summary>Test whether your instructions help</summary>
+      <form id="experiment-form">
+        <p>Run a separate context experiment on the repository URL above. Copilot prepares executable checks, then runs three fresh trials with full, domain-only, and minimal guidance. A different model grades the results blind.</p>
+        <div class="experiment-fields"><label>Actor model<select id="experiment-model" disabled><option value="">Available in Copilot desktop</option></select></label><label>Judge model<select id="judge-model" disabled><option value="">Choose a different model</option></select></label><label>Local Docker image<input id="experiment-image" value="node:24-bookworm-slim" required autocomplete="off"></label></div>
+        <p class="help">Requires a running Linux Docker engine and a preinstalled image with Node 24+ and your repo's dependencies. Commands run offline in disposable containers. No changes are pushed to the audited repo. Nine or eighteen trials plus planning and judging can take tens of minutes and use substantial Copilot credits.</p>
+        <div class="experiment-actions"><button class="primary" id="experiment-run" disabled>Run isolated experiment</button><button id="experiment-demo" type="button">Explore experiment demo</button></div>
+        <p class="help" id="experiment-help">Choose two available Copilot models. The result is a scorecard and a proposed patch for review.</p>
+      </form>
+    </details>
     <div id="activity" class="activity" role="status" aria-live="polite"></div><div id="error" class="error" role="alert" hidden></div>
+    <section id="experiment-report" aria-label="Context experiment report" hidden></section>
     <div id="empty" class="empty"><span class="empty-symbol" aria-hidden="true">⌕</span><h2>How ready is your repository for agents?</h2><p>Get a readiness score out of 100, see the checks behind it, and find the improvements that matter most.</p><p class="help">Clear evidence. Practical next steps.</p></div>
     <section id="report" aria-label="Repository audit report" hidden></section>
   </main>
-  <footer>Repository Auditor <span>v0.2.1</span><span>Evidence first. Ratings are observations, not guarantees.</span></footer>
+  <footer>Repository Auditor <span>v0.3.0</span><span>Evidence first. Ratings are observations, not guarantees.</span></footer>
 </body></html>

@@ -38,6 +38,17 @@ try {
   await page.setViewportSize({ width: 390, height: 844 });
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false, 'Narrow layout must not overflow');
   await page.screenshot({ path: fileURLToPath(new URL('../docs/images/audit-mobile.png', import.meta.url)), fullPage: true });
+  await page.setViewportSize({ width: 1440, height: 1180 });
+  await page.getByText('Test whether your instructions help', { exact: true }).click();
+  await page.getByRole('button', { name: 'Explore experiment demo', exact: true }).click();
+  await page.getByRole('heading', { name: 'Keep Minimal root only', exact: true }).waitFor();
+  assert.equal(await page.locator('.experiment-table tbody tr').count(), 3);
+  assert.ok(await page.getByText('Never exposed in these trials', { exact: true }).isVisible());
+  await page.locator('#experiment-report').screenshot({ path: fileURLToPath(new URL('../docs/images/context-experiment.png', import.meta.url)) });
+  const experimentDownload = page.waitForEvent('download'); await page.locator('#experiment-report').getByRole('link', { name: 'Report', exact: true }).click();
+  assert.equal((await experimentDownload).suggestedFilename(), 'context-experiment.md');
+  await page.setViewportSize({ width: 390, height: 844 });
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false, 'Experiment layout must not overflow');
   assert.deepEqual(errors, []);
-  console.log('Brave UI checks passed: score, 18-check breakdown, category navigation, limits, export, invalid input, 390px layout; four screenshots captured.');
+  console.log('Brave UI checks passed: readiness score, breakdown, findings, experiment scorecard/exposure, exports, invalid input, 390px layouts; five screenshots captured.');
 } finally { await browser?.close(); await server.close(); }

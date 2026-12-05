@@ -52,9 +52,9 @@ export async function loadExperimentRepository(url, { signal, progress = () => {
   if (!snapshot.coverage.treeComplete) throw new Error('Experiments require a complete repository tree.');
   const entries = snapshot.entries.filter(e => e.type !== 'tree');
   if (entries.length > EXPERIMENT_LIMITS.files || entries.some(e => !inspectableEntry(e) || !['100644', '100755'].includes(e.mode) || !Number.isSafeInteger(e.size) || e.size > EXPERIMENT_LIMITS.fileBytes) || entries.reduce((n, e) => n + e.size, 0) > EXPERIMENT_LIMITS.bytes) throw new Error('Experiment requires at most 600 regular files / 10 MiB, without symlinks, submodules, vendored/build folders, or secret files. No partial experiment was started.');
-  const files = []; let next = 0;
+  const files = []; let next = 0, failure;
   await Promise.all(Array.from({ length: Math.min(4, entries.length) }, async () => {
-    while (next < entries.length) {
+    while (next < entries.length && !failure) {
       signal?.throwIfAborted(); const entry = entries[next++]; safePath(entry.path);
       const blob = await request(`/repos/${snapshot.repository.fullName}/git/blobs/${entry.sha}`);
       if (blob.encoding !== 'base64' || typeof blob.content !== 'string') throw new Error('Full blob content unavailable.');
@@ -66,7 +66,8 @@ export async function loadExperimentRepository(url, { signal, progress = () => {
       files.push({ path: entry.path, content: utf8 ? content : bytes.toString('base64'), encoding: utf8 ? 'utf8' : 'base64', mode: entry.mode });
       progress(`Loading complete experiment files (${files.length}/${entries.length})`);
     }
-  }));
+  }).map(work => work.catch(error => { failure ??= error; })));
+  if (failure) throw failure;
   const identity = await request.getIdentity?.();
   if (snapshot.repository.private && (!identity || identity.login !== snapshot.authIdentity?.login || identity.host !== snapshot.authIdentity?.host)) throw new Error('GitHub account changed while collecting the private repository.');
   return { snapshot, files: validateFiles(files.sort((a, b) => a.path.localeCompare(b.path))) };
@@ -75,7 +76,10 @@ export async function createCommitStore() {
   const directory = await mkdtemp(join(tmpdir(), 'copilot-context-experiment-'));
   const env = { ...process.env, GIT_CONFIG_NOSYSTEM: '1', GIT_CONFIG_GLOBAL: process.platform === 'win32' ? 'NUL' : '/dev/null', GIT_TERMINAL_PROMPT: '0' };
   for (const key of Object.keys(env)) if (/^GIT_/i.test(key) && !['GIT_CONFIG_NOSYSTEM', 'GIT_CONFIG_GLOBAL', 'GIT_TERMINAL_PROMPT'].includes(key)) delete env[key];
-  const git = async args => (await exec('git', ['-c', 'core.hooksPath=/dev/null', '-c', 'core.autocrlf=false', '-c', 'core.fsmonitor=false', '-c', 'commit.gpgSign=false', '-c', 'user.name=Repository Auditor', '-c', 'user.email=auditor@localhost', ...args], { cwd: directory, env, windowsHide: true, timeout: 30000, maxBuffer: 25 * 1024 * 1024 })).stdout.trim();
+  const git = async (args, raw = false) => {
+    const { stdout } = await exec('git', ['-c', 'core.hooksPath=/dev/null', '-c', 'core.autocrlf=false', '-c', 'core.fsmonitor=false', '-c', 'commit.gpgSign=false', '-c', 'user.name=Repository Auditor', '-c', 'user.email=auditor@localhost', ...args], { cwd: directory, env, windowsHide: true, timeout: 30000, maxBuffer: 25 * 1024 * 1024 });
+    return raw ? stdout : stdout.trim();
+  };
   await git(['init', '--quiet']);
   let paths = [];
   return {
@@ -87,7 +91,7 @@ export async function createCommitStore() {
         await rm(target, { recursive: true, force: true });
       }
       for (const file of files) { const path = join(directory, safePath(file.path)); await mkdir(dirname(path), { recursive: true }); await writeFile(path, Buffer.from(file.content, file.encoding)); }
-      paths = files.map(f => f.path); await git(['add', '--all', '--', '.']);
+      paths = files.map(f => f.path); await git(['add', '--force', '--all', '--', '.']);
       for (const mode of ['100644', '100755']) {
         const names = files.filter(f => f.mode === mode).map(f => f.path);
         if (names.length) await git(['update-index', mode === '100755' ? '--chmod=+x' : '--chmod=-x', '--', ...names]);
@@ -97,8 +101,7 @@ export async function createCommitStore() {
     },
     async diff(from, to, paths) {
       if (![from, to].every(x => /^[a-f0-9]{40}$/.test(x))) throw new Error('Invalid internal commit.');
-      const diff = await git(['diff', '--no-ext-diff', '--no-textconv', '--binary', '--full-index', from, to, '--', ...(paths || []).map(safePath)]);
-      return diff ? `${diff}\n` : '';
+      return git(['diff', '--no-ext-diff', '--no-textconv', '--binary', '--full-index', from, to, '--', ...(paths || []).map(safePath)], true);
     },
     async close() {
       const resolved = await realpath(directory), base = await realpath(tmpdir()), inside = relative(base, resolved);
