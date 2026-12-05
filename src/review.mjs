@@ -73,7 +73,7 @@ function bounded(work, signal, ms = 25000) {
   });
 }
 // SDK isolation follows the public Copilot Usage Insights integration; see docs/methodology.md.
-export async function reviewWithCopilot(parent, model, prompt, { signal, runtime = desktopRuntime, privateRepository = false, sourceIdentity } = {}) {
+export async function reviewWithCopilot(parent, model, prompt, { signal, runtime = desktopRuntime, privateRepository = false, sourceIdentity, systemMessage = REVIEW_SYSTEM, conversation } = {}) {
   if (!parent || typeof model !== 'string' || !/^[a-z0-9][a-z0-9._:+/-]{0,127}$/i.test(model) || typeof prompt !== 'string' || prompt.length > 100000) throw new Error('Choose an available Copilot model before starting AI review.');
   let client, directory, stopping;
   const stop = () => client ? stopping ??= bounded(client.forceStop(), undefined, 10000) : Promise.resolve();
@@ -92,7 +92,7 @@ export async function reviewWithCopilot(parent, model, prompt, { signal, runtime
     await bounded(client.start(), signal);
     const sessionId = randomUUID();
     const session = await bounded(client.createSession({ sessionId, model, workingDirectory: workspace, configDirectory: home,
-      systemMessage: { mode: 'replace', content: REVIEW_SYSTEM }, availableTools: [], onPermissionRequest: () => ({ kind: 'denied-by-rules', rules: [] }),
+      systemMessage: { mode: 'replace', content: systemMessage }, availableTools: [], onPermissionRequest: () => ({ kind: 'denied-by-rules', rules: [] }),
       requestExtensions: false, requestCanvasRenderer: false, pluginDirectories: [], mcpServers: {}, enableConfigDiscovery: false, skipCustomInstructions: true,
       enableSkills: false, enableFileHooks: false, enableOnDemandInstructionDiscovery: false, enableSessionStore: false, enableHostGitOperations: false,
       skipEmbeddingRetrieval: true, embeddingCacheStorage: 'in-memory', enableSessionTelemetry: false, memory: { enabled: false },
@@ -107,6 +107,10 @@ export async function reviewWithCopilot(parent, model, prompt, { signal, runtime
     if (!Array.isArray(tools.tools) || tools.tools.length || current.modelId !== model) throw new Error('Could not verify a tool-free review session. No evidence was sent.');
     const [currentHost, currentHelper] = await bounded(Promise.all([parent.rpc.gitHubAuth.getStatus(), session.rpc.gitHubAuth.getStatus()]), signal);
     if (!sameAccount(auth, currentHost) || !sameAccount(auth, currentHelper)) throw new Error('Sign in to Copilot desktop and GitHub CLI with the same GitHub account before AI review.');
+    if (conversation) return await conversation({ sendAndWait: async message => {
+      if (typeof message?.prompt !== 'string' || message.prompt.length > 100000) throw new Error('Experiment message exceeds the SDK evidence budget.');
+      return bounded(session.sendAndWait(message, 180000), signal, 180000);
+    } });
     const result = await bounded(session.sendAndWait({ prompt }, 180000), signal, 180000);
     signal?.throwIfAborted();
     return result?.data?.content;

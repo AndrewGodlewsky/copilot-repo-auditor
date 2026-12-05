@@ -1,0 +1,13 @@
+# Context experiments
+
+The owner has selected a separate workflow that edits isolated repository copies, runs A/B/C trials, and returns a proposed patch. The ordinary readiness audit stays read-only.
+
+The experiment pins a GitHub commit, inventories complete agent-facing text, and uses the desktop Copilot SDK to classify claims and propose executable enforcement. The exact owner prompt lives in `prompts/context-audit.md`. All conditions share the enforcement changes. A retains current text, B retains domain guidance, and C retains only minimal root instructions. The runner verifies that non-text files are identical before trials and records clean commit IDs privately.
+
+Before trials, the runner records immutable task descriptions, objective probes, rubric, model IDs, image ID, and the prune rule: starting with the smallest condition, retain a larger condition only if its median score exceeds the current choice by at least two points. Three fresh sessions per condition per task are mandatory. Incomplete trials or suspected context leaks prevent automatic pruning.
+
+Commands execute only in disposable, offline Linux Docker containers without host mounts or credentials. The owner chooses a preinstalled image containing the repo's runtime and dependencies. Each command starts from the current tracked file edits; package installation and command side effects do not persist between commands. No command from the target executes on the host. Copilot uses a bounded JSON action protocol over the same tool-free SDK session used by the readiness review. The harness records every action, response, file exposure, and injected instruction. Model selection and account isolation retain the existing checks.
+
+One or two concrete tasks have fixed probes and a rubric before any trial. The judge uses a different Copilot model and receives anonymized diffs, selected build artifacts, and probe outcomes; it receives no condition text, trial conversation, branch name, or SHA. Failed objective probes cap the task score. The report includes medians, individual scores, exposure ledgers, unused text, and limitations. The proposed patch contains enforcement changes and the selected text condition, never trial task implementations. A final validation run must pass before a patch is offered. No target repository is pushed or changed remotely.
+
+Limits fail explicitly rather than sampling silently. Large repos, non-UTF-8 source, symlinks, submodules, missing offline dependencies, invalid plans, and incomplete trials may prevent an experiment. A three-replicate result is local evidence about the selected tasks and models, not proof that each retained document helps. Package-level ablation cannot establish individual document causality.
