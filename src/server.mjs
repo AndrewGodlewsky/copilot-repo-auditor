@@ -8,6 +8,8 @@ import { demoReport } from './demo.mjs';
 import { markdownReport, experimentMarkdown } from './export.mjs';
 import { runExperiment } from './experiment.mjs';
 import { demoExperiment } from './experiment-demo.mjs';
+import { createSettingsStore } from './settings.mjs';
+import { DEFAULT_PREFERENCES, preferredModels } from './preferences.mjs';
 
 async function body(req) {
   if (!req.headers['content-type']?.startsWith('application/json')) throw new Error('Send application/json.');
@@ -15,11 +17,13 @@ async function body(req) {
   for await (const part of req) { size += part.length; if (size > 4096) throw new Error('Request is too large.'); parts.push(part); }
   return JSON.parse(Buffer.concat(parts).toString('utf8'));
 }
-export async function startServer({ parent, demo = false, collect = collectRepository, review = reviewWithCopilot, experiment = runExperiment } = {}) {
+export async function startServer({ parent, demo = false, collect = collectRepository, review = reviewWithCopilot, experiment = runExperiment, settingsStore = createSettingsStore() } = {}) {
   const token = randomBytes(32).toString('hex'), prefix = `/${token}/`;
-  let active, closed = false;
-  const state = { phase: 'idle', message: 'Ready to inspect a repository', report: demo ? demoReport() : null, experiment: null, error: '', models: [], aiAvailable: !!parent, modelError: '', demo };
-  const assets = new Map(await Promise.all(['index.html', 'app.css', 'app.js', 'experiment.js', 'experiment.css'].map(async name => [name, await readFile(new URL(`../panel/${name}`, import.meta.url))])));
+  let active, closed = false, settingsRevision = 0; const settingsWrites = new Set();
+  const saved = await settingsStore.load();
+  const state = { phase: 'idle', message: 'Ready to inspect a repository', report: demo ? demoReport() : null, experiment: null, error: '', models: [], aiAvailable: !!parent, modelError: '', demo, settings: saved.settings, settingsWarning: saved.warning };
+  const assets = new Map(await Promise.all(['index.html', 'app.css', 'app.js', 'experiment.js', 'experiment.css', 'settings.js', 'settings.css'].map(async name => [name, await readFile(new URL(`../panel/${name}`, import.meta.url))])));
+  assets.set('preferences.mjs', await readFile(new URL('./preferences.mjs', import.meta.url)));
   const publicState = () => ({ ...state, experiment: state.experiment ? { ...state.experiment, transcripts: undefined, registration: state.experiment.registration ? { ...state.experiment.registration, plan: undefined } : undefined, controls: undefined, patch: undefined, patchAvailable: state.experiment.state === 'complete' && state.experiment.patch !== null, transcriptCount: state.experiment.transcripts?.length || 0, trials: state.experiment.trials.map(({ diff, probes, ...trial }) => ({ ...trial, probesPassed: probes?.filter(p => p.passed).length, probeCount: probes?.length })) } : null });
   async function experimentJob(input, signal) {
     try {
@@ -63,11 +67,16 @@ export async function startServer({ parent, demo = false, collect = collectRepos
     const documentNavigation = req.method === 'GET' && ['', 'index.html'].includes(route) && (!req.headers['sec-fetch-mode'] || req.headers['sec-fetch-mode'] === 'navigate');
     if (!documentNavigation && (req.headers.origin && req.headers.origin !== origin || req.headers['sec-fetch-site'] === 'cross-site')) return send(403, { error: 'Cross-origin requests are not allowed.' });
     try {
-      if (req.method === 'GET' && (route === '' || assets.has(route))) { const file = route || 'index.html'; return send(200, assets.get(file), file.endsWith('.css') ? 'text/css' : file.endsWith('.js') ? 'text/javascript' : 'text/html'); }
+      if (req.method === 'GET' && (route === '' || assets.has(route))) { const file = route || 'index.html'; return send(200, assets.get(file), file.endsWith('.css') ? 'text/css' : /\.m?js$/.test(file) ? 'text/javascript' : 'text/html'); }
       if (req.method === 'GET' && route === 'api/state') return send(200, publicState());
+      if (req.method === 'GET' && route === 'api/settings') {
+        const revision = settingsRevision, saved = await settingsStore.load();
+        if (revision === settingsRevision) { state.settings = saved.settings; state.settingsWarning = saved.warning; }
+        return send(200, { settings: state.settings, warning: state.settingsWarning, defaults: DEFAULT_PREFERENCES });
+      }
       if (req.method === 'GET' && route === 'api/models') {
         try { state.models = await Promise.race([listModels(parent), new Promise((_, reject) => { const timer = setTimeout(() => reject(new Error('Timed out')), 15000); timer.unref(); })]); state.modelError = ''; }
-        catch { state.modelError = 'Copilot models could not be loaded. Check sign-in and reopen the canvas, or use file inspection only.'; }
+        catch { state.models = []; state.modelError = 'Copilot models could not be loaded. Check sign-in and reopen the canvas, or use file inspection only.'; }
         return send(200, { models: state.models, error: state.modelError });
       }
       if (req.method === 'GET' && ['api/experiment.json', 'api/experiment.md', 'api/experiment.patch'].includes(route)) {
@@ -85,11 +94,19 @@ export async function startServer({ parent, demo = false, collect = collectRepos
       }
       if (req.method !== 'POST') return send(404, { error: 'Not found' });
       const input = await body(req);
+      if (route === 'api/settings') {
+        if (closed) return send(503, { error: 'Canvas is closing.' });
+        const write = settingsStore.save(input); settingsRevision++; settingsWrites.add(write);
+        try { state.settings = await write; state.settingsWarning = ''; return send(200, { settings: state.settings }); }
+        finally { settingsRevision++; settingsWrites.delete(write); }
+      }
       if (route === 'api/cancel') { if (active) state.message = 'Stopping active work and cleaning up'; active?.controller.abort(); return send(200, { ok: true }); }
       if (active) return send(409, { error: 'An audit is already running. Cancel it or wait for completion.' });
       if (route === 'api/demo') { Object.assign(state, { report: demoReport(), phase: 'complete', demo: true, error: '', message: 'Synthetic demo loaded' }); return send(200, publicState()); }
       if (route === 'api/experiment-demo') { Object.assign(state, { experiment: demoExperiment(), phase: 'complete', error: '', message: 'Synthetic experiment loaded' }); return send(200, publicState()); }
       if (route === 'api/experiment') {
+        const defaults = preferredModels(state.settings, state.models);
+        input.model ??= defaults.actor; input.judgeModel ??= state.settings.judgeModel || state.models.find(m => m.id !== input.model)?.id || ''; input.image ??= state.settings.dockerImage;
         parseRepository(input.url);
         if (!parent || input.model === input.judgeModel || ![input.model, input.judgeModel].every(id => state.models.some(m => m.id === id))) return send(400, { error: 'Select two different available Copilot models for the actor and judge.' });
         if (input.execute !== true) return send(400, { error: 'Use the separate experiment action to execute repository commands in Docker.' });
@@ -100,6 +117,8 @@ export async function startServer({ parent, demo = false, collect = collectRepos
         active.promise = experimentJob(input, controller.signal); return send(202, { ok: true });
       }
       if (route === 'api/audit') {
+        input.ai ??= state.settings.includeCopilot && !!parent;
+        input.model ??= preferredModels(state.settings, state.models).audit;
         parseRepository(input.url);
         if (input.ai && (!parent || !state.models.some(m => m.id === input.model))) return send(400, { error: 'Select an available Copilot model, or turn off AI review.' });
         if (closed) return send(503, { error: 'Canvas is closing.' });
@@ -115,6 +134,6 @@ export async function startServer({ parent, demo = false, collect = collectRepos
   await new Promise((resolve, reject) => { server.once('error', reject); server.listen(0, '127.0.0.1', resolve); });
   return { url: `http://127.0.0.1:${server.address().port}${prefix}`, close: async () => {
     closed = true; const job = active; job?.controller.abort(); server.closeAllConnections();
-    await Promise.all([job?.promise, new Promise(resolve => server.close(resolve))]);
+    await Promise.all([job?.promise, ...settingsWrites, new Promise(resolve => server.close(resolve))]);
   } };
 }

@@ -1,10 +1,11 @@
 <!doctype html>
 <html lang="en">
-<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Repository Auditor</title><link rel="stylesheet" href="app.css"><link rel="stylesheet" href="experiment.css"><script type="module" src="app.js"></script></head>
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Repository Auditor</title><link rel="stylesheet" href="app.css"><link rel="stylesheet" href="experiment.css"><link rel="stylesheet" href="settings.css"><script type="module" src="app.js"></script></head>
 <body>
-  <header class="topbar"><a class="brand" href="./" aria-label="Repository Auditor home"><span class="brandmark" aria-hidden="true">✓</span><span>Repository Auditor<small>For GitHub Copilot</small></span></a><span class="read-only">Evidence before recommendations</span></header>
+  <header class="topbar"><a class="brand" href="./" aria-label="Repository Auditor home"><span class="brandmark" aria-hidden="true">✓</span><span>Repository Auditor<small>For GitHub Copilot</small></span></a><div class="header-actions"><span class="read-only">Evidence before recommendations</span><button id="settings-open" type="button" aria-haspopup="dialog"><span aria-hidden="true">⚙</span> Settings</button></div></header>
   <main>
     <section class="intro" aria-labelledby="intro-title"><div><h1 id="intro-title">Give your next agent a better starting point.</h1><p>Inspect the instructions, context, and feedback loops in your repository.</p></div><button class="text-button" id="demo">Explore demo report</button></section>
+    <p id="settings-status" class="settings-status" role="status" hidden></p>
     <form id="audit-form" class="audit-form">
       <label for="repo-url">GitHub repository URL</label>
       <div class="input-row"><input id="repo-url" name="url" type="url" placeholder="https://github.com/owner/repository" autocomplete="off" required aria-describedby="repo-help"><button class="primary" id="run" type="submit">Run audit</button><button id="cancel" type="button" hidden>Cancel</button></div>
@@ -27,5 +28,26 @@
     <div id="empty" class="empty"><span class="empty-symbol" aria-hidden="true">⌕</span><h2>How ready is your repository for agents?</h2><p>Get a readiness score out of 100, see the checks behind it, and find the improvements that matter most.</p><p class="help">Clear evidence. Practical next steps.</p></div>
     <section id="report" aria-label="Repository audit report" hidden></section>
   </main>
-  <footer>Repository Auditor <span>v0.3.0</span><span>Evidence first. Ratings are observations, not guarantees.</span></footer>
+  <footer>Repository Auditor <span>v0.4.0</span><span>Evidence first. Ratings are observations, not guarantees.</span></footer>
+  <dialog id="settings-dialog" aria-labelledby="settings-title" aria-describedby="settings-intro">
+    <form id="settings-form">
+      <div class="settings-heading"><div><h2 id="settings-title">Plugin settings</h2><p id="settings-intro">Defaults for new audits and experiments.</p></div><button id="settings-close" type="button" aria-label="Close settings">×</button></div>
+      <p id="settings-error" class="error" role="alert" hidden></p>
+      <p id="settings-note" class="help" role="status"></p>
+      <fieldset id="settings-fields">
+        <legend class="visually-hidden">Default preferences</legend>
+        <label for="settings-model">Default Copilot model</label><select id="settings-model" aria-describedby="settings-model-help"></select>
+        <p id="settings-model-help" class="help">Used for readiness reviews and experiment actors. Automatic chooses an available model.</p>
+        <label class="check-label settings-check"><input id="settings-ai" type="checkbox"> Include Copilot review by default</label>
+        <p class="help">Turn this off to start with file and CI inspection only.</p>
+        <div class="settings-divider"></div><h3>Context experiments</h3>
+        <label for="settings-judge">Default judge model</label><select id="settings-judge" aria-describedby="settings-judge-help"></select>
+        <p id="settings-judge-help" class="help">The judge must differ from the actor. Automatic picks a different available model.</p>
+        <label for="settings-image">Default Docker image</label><input id="settings-image" type="text" maxlength="201" required autocomplete="off" aria-describedby="settings-image-help">
+        <p id="settings-image-help" class="help">Use a locally installed image with Node 24+ and the repository's dependencies.</p>
+      </fieldset>
+      <p class="settings-footnote">Saved on this computer across canvas sessions. Per-run overrides remain available. Changes do not affect work already running.</p>
+      <div class="settings-actions"><button id="settings-reset" type="button">Reset defaults</button><div><button id="settings-cancel" type="button">Cancel</button><button id="settings-save" class="primary" type="submit">Save settings</button></div></div>
+    </form>
+  </dialog>
 </body></html>

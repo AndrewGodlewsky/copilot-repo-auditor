@@ -1,9 +1,11 @@
 import { setupExperiment } from './experiment.js';
+import { setupSettings, modelOptions } from './settings.js';
+import { preferredModels } from './preferences.mjs';
 const $ = selector => document.querySelector(selector);
 const escape = value => String(value ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 const slug = status => status.toLowerCase().replaceAll(' ', '-');
 const badge = status => `<span class="badge ${slug(status)}">${escape(status)}</span>`;
-let state, tab = 'overview', category = '', reportKey = '', polling;
+let state, tab = 'overview', category = '', reportKey = '', polling, models = [], initialized = false;
 async function api(path, data) {
   const response = await fetch(`api/${path}`, data === undefined ? {} : { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(data) });
   const result = await response.json(); if (!response.ok) throw new Error(result.error || 'Request failed.'); return result;
@@ -37,7 +39,7 @@ async function refresh() {
   try {
     state = await api('state'); const busy = ['inspecting', 'reviewing', 'experimenting'].includes(state.phase);
     $('#activity').textContent = state.message; $('#activity').classList.toggle('busy', busy);
-    $('#run').disabled = busy; $('#cancel').hidden = !busy; $('#demo').disabled = busy;
+    $('#run').disabled = busy || !initialized; $('#cancel').hidden = !busy; $('#demo').disabled = busy;
     experimentUI.render(state, busy);
     error(state.error);
     const key = JSON.stringify(state.report); if (key !== reportKey) { reportKey = key; renderReport(); }
@@ -57,14 +59,26 @@ $('#report').addEventListener('click', event => {
 });
 $('#ai').addEventListener('change', () => { $('#model').disabled = !$('#ai').checked; });
 const experimentUI = setupExperiment({ api, refresh, error });
+function applyPreferences(preferences) {
+  state.settings = preferences;
+  const selected = preferredModels(preferences, models);
+  modelOptions($('#model'), models, selected.audit);
+  $('#ai').checked = preferences.includeCopilot && state.aiAvailable && models.length > 0;
+  $('#ai').disabled = !models.length; $('#model').disabled = !$('#ai').checked;
+  experimentUI.setModels(models, preferences);
+  $('#ai-help').textContent = !state.aiAvailable ? 'Standalone preview supports file inspection. Open this plugin in Copilot desktop to include AI review.' : state.modelError || (selected.audit && !models.some(m => m.id === selected.audit) ? 'Your saved default model is unavailable. Choose an available model for this run or update Settings.' : 'Copilot review sends sampled file contents to your selected Copilot model and may use AI credits.');
+  if (['inspecting', 'reviewing', 'experimenting'].includes(state.phase)) $('#experiment-run').disabled = true;
+}
+const settingsUI = setupSettings({ api, onSaved: applyPreferences });
 await refresh();
-if (state?.aiAvailable) {
-  const result = await api('models').catch(() => ({ models: [], error: 'Could not load Copilot models.' }));
-  $('#model').innerHTML = result.models.map(m => `<option value="${escape(m.id)}">${escape(m.name)}</option>`).join('') || '<option value="">No models available</option>';
-  $('#ai').checked = result.models.length > 0; $('#ai').disabled = !result.models.length; $('#model').disabled = !result.models.length;
-  experimentUI.setModels(result.models);
-  if (result.error) $('#ai-help').textContent = result.error;
-} else {
-  $('#ai').disabled = true; $('#model').innerHTML = '<option>Available in Copilot desktop</option>';
-  $('#ai-help').textContent = 'Standalone preview supports file inspection. Open this plugin in Copilot desktop to include AI review.';
+if (state) {
+  const initialPreferences = state.settings;
+  try { const saved = await api('settings'); if (state.settings === initialPreferences) { state.settings = saved.settings; state.settingsWarning = saved.warning; } } catch { /* Initial state still contains validated preferences. */ }
+  if (state.aiAvailable) {
+    const result = await api('models').catch(() => ({ models: [], error: 'Could not load Copilot models.' }));
+    models = result.models; state.modelError = result.error;
+  }
+  settingsUI.setModels(models); applyPreferences(state.settings);
+  initialized = true; $('#run').disabled = ['inspecting', 'reviewing', 'experimenting'].includes(state.phase);
+  if (state.settingsWarning) { $('#settings-status').textContent = state.settingsWarning; $('#settings-status').hidden = false; }
 }

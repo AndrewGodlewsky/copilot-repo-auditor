@@ -1,14 +1,19 @@
 import { chromium } from 'playwright';
-import { access, mkdir } from 'node:fs/promises';
+import { access, mkdir, mkdtemp, rm } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
+import { join, relative } from 'node:path';
+import { tmpdir } from 'node:os';
 import assert from 'node:assert/strict';
 import { startServer } from '../src/server.mjs';
+import { createSettingsStore } from '../src/settings.mjs';
 
 const executablePath = process.env.BRAVE_PATH || 'C:\\Program Files\\BraveSoftware\\Brave-Browser\\Application\\brave.exe';
 await access(executablePath).catch(() => { throw new Error('Brave was not found. Set BRAVE_PATH to its executable; this script does not fall back to another browser.'); });
 await mkdir(new URL('../docs/images/', import.meta.url), { recursive: true });
-const server = await startServer({ demo: true });
-let browser;
+const settingsDirectory = await mkdtemp(join(tmpdir(), 'repo-auditor-ui-'));
+assert.ok(relative(tmpdir(), settingsDirectory).startsWith('repo-auditor-ui-'));
+const server = await startServer({ demo: true, settingsStore: createSettingsStore(join(settingsDirectory, 'preview.json')) });
+let browser, settingsServer;
 try {
   browser = await chromium.launch({ executablePath, headless: true });
   const page = await browser.newPage({ viewport: { width: 1440, height: 1180 }, deviceScaleFactor: 1, reducedMotion: 'reduce' });
@@ -49,6 +54,38 @@ try {
   assert.equal((await experimentDownload).suggestedFilename(), 'context-experiment.md');
   await page.setViewportSize({ width: 390, height: 844 });
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false, 'Experiment layout must not overflow');
+  let models = [{ id: 'example-a', name: 'Example model A' }, { id: 'example-b', name: 'Example model B' }];
+  settingsServer = await startServer({ demo: true, settingsStore: createSettingsStore(join(settingsDirectory, 'settings.json')), parent: { rpc: { model: { list: async () => ({ list: models.map(model => ({ ...model, provider: { kind: 'copilot' } })) }) } } } });
+  await page.setViewportSize({ width: 1440, height: 1180 }); await page.goto(settingsServer.url);
+  await page.waitForFunction(() => document.querySelector('#model')?.value === 'example-a');
+  await page.getByRole('button', { name: 'Settings', exact: true }).click();
+  const dialog = page.getByRole('dialog', { name: 'Plugin settings', exact: true });
+  await dialog.getByLabel('Default Copilot model', { exact: true }).selectOption('example-b');
+  await dialog.getByLabel('Default judge model', { exact: true }).selectOption('example-a');
+  await dialog.getByLabel('Include Copilot review by default', { exact: true }).uncheck();
+  await dialog.getByLabel('Default Docker image', { exact: true }).fill('my-repo-experiment:latest');
+  await dialog.getByRole('button', { name: 'Save settings', exact: true }).click();
+  await page.getByText('Settings saved. Defaults apply to your next run.', { exact: true }).waitFor();
+  assert.equal(await page.locator('#model').inputValue(), 'example-b'); assert.equal(await page.locator('#ai').isChecked(), false);
+  assert.equal(await page.locator('#experiment-model').inputValue(), 'example-b'); assert.equal(await page.locator('#judge-model').inputValue(), 'example-a');
+  await page.reload(); await page.waitForFunction(() => document.querySelector('#model')?.value === 'example-b');
+  assert.equal(await page.locator('#experiment-image').inputValue(), 'my-repo-experiment:latest');
+  assert.equal(await page.locator('#ai').isChecked(), false);
+  await page.getByRole('button', { name: 'Settings', exact: true }).click();
+  await dialog.getByRole('button', { name: 'Reset defaults', exact: true }).click();
+  assert.equal(await dialog.getByLabel('Default Copilot model', { exact: true }).inputValue(), '');
+  await dialog.getByRole('button', { name: 'Cancel', exact: true }).click();
+  await page.getByRole('button', { name: 'Settings', exact: true }).click();
+  await page.waitForFunction(() => document.querySelector('#settings-model')?.value === 'example-b');
+  await dialog.screenshot({ path: fileURLToPath(new URL('../docs/images/plugin-settings.png', import.meta.url)) });
+  await page.setViewportSize({ width: 390, height: 844 });
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false, 'Settings layout must not overflow');
+  await page.keyboard.press('Escape'); assert.equal(await dialog.isVisible(), false);
+  assert.equal(await page.evaluate(() => document.activeElement.id), 'settings-open');
+  models = [models[0]]; await page.reload();
+  await page.waitForFunction(() => document.querySelector('#model')?.value === 'example-b' && !document.querySelector('#run').disabled);
+  assert.ok(await page.getByText('Your saved default model is unavailable. Choose an available model for this run or update Settings.', { exact: true }).isVisible());
+  assert.equal(await page.locator('#model').inputValue(), 'example-b');
   assert.deepEqual(errors, []);
-  console.log('Brave UI checks passed: readiness score, breakdown, findings, experiment scorecard/exposure, exports, invalid input, 390px layouts; five screenshots captured.');
-} finally { await browser?.close(); await server.close(); }
+  console.log('Brave UI checks passed: audit/experiment reports, exports, settings persistence/defaults/cancel/reset, unavailable model handling, keyboard focus, and narrow layouts; six screenshots captured. Model choices are fixtures.');
+} finally { await browser?.close(); await settingsServer?.close(); await server.close(); await rm(settingsDirectory, { recursive: true, force: true }); }

@@ -15,6 +15,7 @@ The plugin opens inside **GitHub Copilot desktop**. It combines repeatable file 
 - An exported inventory of discovered agent-facing Markdown, instruction/rule files, and skills, with Git byte sizes and inspection status. Inventory presence is not evidence that an agent opened or used a file.
 - Downloadable Markdown and JSON reports. The working report stays in memory until you export it.
 - A separate SDK-powered context experiment: claim classification, executable rule replacements, three fresh trials per text condition, blinded judging, exposure logs, and a validated proposed patch.
+- A **Settings** button for saved model, Copilot-review, and Docker-image defaults, with per-run overrides.
 
 ## Screenshots
 
@@ -158,6 +159,33 @@ The audit looks for `AGENTS.md`, `.github/copilot-instructions.md`, scoped `.ins
 
 The research-informed rubric favors accurate, concise project guidance and useful validation. It does not reward more documentation or pretend that a score predicts agent success. See [methodology, sampling limits, and research sources](docs/methodology.md).
 
+## Settings and default models
+
+Select **Settings** in the top-right corner of the canvas. Choose your defaults and select **Save settings**. They are saved on this computer and restored when you reopen the plugin, including when the canvas uses a different localhost port.
+
+| Setting | Default | Applies to |
+| --- | --- | --- |
+| Default Copilot model | Automatic | Readiness reviews and experiment actors |
+| Include Copilot review by default | On when Copilot models are available | Initial state of the audit's review checkbox |
+| Default judge model | Automatic | Independent experiment judging; must differ from the actor |
+| Default Docker image | `node:24-bookworm-slim` | The image field for new context experiments |
+
+Model choices come from your current Copilot account. **Automatic** uses an available model and keeps the experiment actor and judge distinct. Selecting a named model keeps that choice across sessions. If it becomes unavailable, the saved choice is labeled **unavailable**; the plugin does not silently substitute another model. Choose an available per-run override or update Settings.
+
+The existing controls beside **Run audit** and in the experiment form remain per-run overrides. Changing them does not overwrite your saved defaults. Saving Settings updates the defaults shown in those controls and affects subsequent runs, not work already running. **Cancel**, the close button, and Escape discard unsaved edits. **Reset defaults** resets the form; select Save to persist the reset.
+
+![Plugin settings dialog with a default Copilot model, independent judge, review toggle, and Docker image](docs/images/plugin-settings.png)
+
+This is a capture of the implemented settings UI in Brave. The example model names are test fixtures; your installed plugin lists the models available through your Copilot account.
+
+Preferences are stored separately from audited repositories and reports:
+
+- Windows: `%LOCALAPPDATA%\copilot-repo-auditor\settings.json`
+- macOS: `~/Library/Application Support/copilot-repo-auditor/settings.json`
+- Linux: `$XDG_CONFIG_HOME/copilot-repo-auditor/settings.json`, or `~/.config/copilot-repo-auditor/settings.json` when that variable is unset.
+
+No credentials, repository contents, or audit history are stored in that settings file. If it cannot be read, the plugin shows a warning and built-in defaults; it does not replace the file until you save. A failed save leaves the dialog open with an error.
+
 ## Run an isolated context experiment
 
 This is the separate workflow for the [full context-audit prompt](prompts/context-audit.md). It uses the **same GitHub Copilot SDK integration as the readiness review**, with fresh isolated sessions for planning, each trial, and each judge request. Copilot communicates through logged file-read/edit actions; the harness controls execution and scoring.
@@ -249,6 +277,8 @@ See [experiment design](docs/experiments.md) for the isolation model and evaluat
 | Repository not found | Check spelling and use the repository root URL. For private repos, check `gh auth status --hostname github.com`, repository permissions, and organization SSO. GitHub can return 404 for inaccessible private repos. |
 | API rate limit or access denied | Authenticate GitHub CLI for higher public limits, verify account access, and retry after the limit resets. |
 | No models available | Check Copilot sign-in and model policy/access, then reopen the canvas. File inspection remains available. |
+| Saved default model is unavailable | Choose a supported model for this run, or open Settings and save a different default or Automatic. The old named default is retained until you change it. |
+| Settings could not be saved | Check write access to the settings folder listed above. The dialog retains your edits so you can retry. |
 | AI review failed | Check matching desktop/GitHub CLI accounts, available model, and current desktop version. Invalid citations or unsupported response shapes are also rejected. Keep the preserved file report or rerun. |
 | CI is unknown | GitHub Actions may be unavailable to the token or have no run at the selected commit. External CI is not inspected. |
 | Many quality categories are unknown | This is expected for file-only inspection. Run Copilot review, inspect its labeled findings, or review the evidence yourself. |
@@ -312,6 +342,7 @@ Playwright is a development-only dependency. The screenshot script explicitly la
 | `src/audit.mjs`, `src/score.mjs` | Deterministic observations, fixed weighted rubric, score and bands |
 | `src/inventory.mjs` | Agent-facing file inventory with byte sizes and read/excerpt/unavailable status |
 | `src/review.mjs` | Copilot evidence preparation, isolated inference, and citation validation |
+| `src/settings.mjs`, `src/preferences.mjs`, `panel/settings.js` | Validated local preferences, default model selection, and settings dialog |
 | `src/experiment*.mjs` | Complete snapshots, controlled SDK conversations, Docker probes, preregistration, blind scoring, and patch generation |
 | `src/server.mjs`, `src/canvas.mjs` | Local server, audit lifecycle, desktop canvas registration |
 | `panel/` | Shared report UI for desktop and standalone preview |

@@ -1,3 +1,5 @@
+import { preferredModels } from './preferences.mjs';
+import { modelOptions } from './settings.js';
 const $ = selector => document.querySelector(selector);
 const escape = value => String(value ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 const labels = { A: 'Full current guidance', B: 'Domain guidance', C: 'Minimal root only' };
@@ -9,12 +11,14 @@ export function setupExperiment({ api, refresh, error }) {
   });
   $('#experiment-demo').addEventListener('click', async () => { try { await api('experiment-demo', {}); await refresh(); $('#experiment-report').scrollIntoView({ block: 'start' }); } catch (e) { error(e.message); } });
   return {
-    setModels(models) {
+    setModels(models, preferences) {
       modelsAvailable = models.length > 1;
-      for (const id of ['experiment-model', 'judge-model']) { $(`#${id}`).innerHTML = models.map(m => `<option value="${escape(m.id)}">${escape(m.name)}</option>`).join('') || '<option>No models available</option>'; $(`#${id}`).disabled = !modelsAvailable; }
-      if (modelsAvailable) $('#judge-model').selectedIndex = 1;
+      const selected = preferredModels(preferences, models);
+      modelOptions($('#experiment-model'), models, selected.actor); modelOptions($('#judge-model'), models, selected.judge);
+      for (const id of ['experiment-model', 'judge-model']) $(`#${id}`).disabled = !modelsAvailable;
+      $('#experiment-image').value = preferences.dockerImage;
       $('#experiment-run').disabled = !modelsAvailable;
-      if (!modelsAvailable) $('#experiment-help').textContent = 'Two different available Copilot models are required for independent judging.';
+      $('#experiment-help').textContent = !modelsAvailable ? 'Two different available Copilot models are required for independent judging.' : [selected.actor, selected.judge].some(id => !models.some(m => m.id === id)) ? 'A saved model is unavailable. Select an available model for this run or update Settings.' : 'Saved defaults are selected. You can override them for this experiment.';
     },
     render(state, busy) {
       $('#experiment-run').disabled = busy || !modelsAvailable; $('#experiment-demo').disabled = busy;
