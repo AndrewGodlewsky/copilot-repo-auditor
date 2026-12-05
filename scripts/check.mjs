@@ -1,0 +1,22 @@
+import { readFile, readdir, access } from 'node:fs/promises';
+import { execFileSync } from 'node:child_process';
+import { join } from 'node:path';
+import assert from 'node:assert/strict';
+const pkg = JSON.parse(await readFile('package.json', 'utf8'));
+const plugin = JSON.parse(await readFile('plugin.json', 'utf8'));
+const marketplace = JSON.parse(await readFile('.github/plugin/marketplace.json', 'utf8'));
+assert.equal(plugin.version, pkg.version); assert.equal(marketplace.plugins[0].version, pkg.version);
+assert.equal(plugin.name, pkg.name); assert.equal(marketplace.plugins[0].name, pkg.name);
+assert.equal(plugin.$schema, 'https://agent-plugins.org/schemas/1.0.0/plugin.schema.json');
+for (const file of ['com.github.copilot/extensions/repo-auditor/extension.mjs', plugin.extensions['com.github.copilot'].logo, 'panel/index.html', 'README.md']) await access(file);
+async function check(directory) {
+  for (const entry of await readdir(directory, { withFileTypes: true })) {
+    const path = join(directory, entry.name);
+    if (entry.isDirectory()) await check(path);
+    else if (/\.(mjs|js)$/.test(path)) execFileSync(process.execPath, ['--check', path], { stdio: 'pipe', windowsHide: true });
+  }
+}
+for (const directory of ['src', 'scripts', 'tests', 'panel', 'com.github.copilot']) await check(directory);
+const readme = await readFile('README.md', 'utf8');
+for (const match of readme.matchAll(/!\[[^\]]*\]\(([^)]+)\)/g)) if (!match[1].startsWith('https://')) await access(match[1]);
+console.log('Manifest versions, entry points, JavaScript syntax, and README screenshot paths are valid.');

@@ -1,0 +1,43 @@
+import { chromium } from 'playwright';
+import { access, mkdir } from 'node:fs/promises';
+import { fileURLToPath } from 'node:url';
+import assert from 'node:assert/strict';
+import { startServer } from '../src/server.mjs';
+
+const executablePath = process.env.BRAVE_PATH || 'C:\\Program Files\\BraveSoftware\\Brave-Browser\\Application\\brave.exe';
+await access(executablePath).catch(() => { throw new Error('Brave was not found. Set BRAVE_PATH to its executable; this script does not fall back to another browser.'); });
+await mkdir(new URL('../docs/images/', import.meta.url), { recursive: true });
+const server = await startServer({ demo: true });
+let browser;
+try {
+  browser = await chromium.launch({ executablePath, headless: true });
+  const page = await browser.newPage({ viewport: { width: 1440, height: 1180 }, deviceScaleFactor: 1, reducedMotion: 'reduce' });
+  const errors = []; page.on('pageerror', e => errors.push(e.message));
+  await page.goto(server.url); await page.getByRole('heading', { name: 'Agent readiness', exact: true }).waitFor();
+  assert.equal(await page.locator('.score-number strong').textContent(), '88');
+  assert.equal(await page.getByRole('heading', { name: 'Category observations', exact: true }).count(), 0);
+  await page.screenshot({ path: fileURLToPath(new URL('../docs/images/audit-overview.png', import.meta.url)), fullPage: true });
+  await page.getByRole('button', { name: 'How this score is calculated', exact: true }).click();
+  await page.getByRole('heading', { name: 'Score breakdown', exact: true }).waitFor();
+  assert.equal(await page.locator('.score-check').count(), 18);
+  await page.locator('.score-check').filter({ hasText: 'Accurate, scoped, actionable instructions' }).locator('summary').click();
+  await page.screenshot({ path: fileURLToPath(new URL('../docs/images/audit-score.png', import.meta.url)), fullPage: true });
+  await page.getByRole('button', { name: 'Tests & feedback', exact: true }).first().click();
+  await page.getByRole('heading', { name: 'Cover the failure paths, not just a successful save', exact: true }).waitFor();
+  await page.screenshot({ path: fileURLToPath(new URL('../docs/images/audit-findings.png', import.meta.url)), fullPage: true });
+  const download = page.waitForEvent('download'); await page.getByRole('link', { name: 'Export Markdown' }).click();
+  assert.equal((await download).suggestedFilename(), 'repo-audit.md');
+  await page.getByRole('button', { name: 'Inspection limits', exact: true }).click();
+  await page.getByRole('heading', { name: 'What this audit can tell you' }).waitFor();
+  assert.ok(await page.getByText('Read-only inspection: repository code, setup commands, and tests were not executed.', { exact: true }).isVisible());
+  await page.getByLabel('GitHub repository URL').fill('https://evil.test/a/b'); await page.getByRole('button', { name: 'Run audit', exact: true }).click();
+  await page.getByRole('alert').filter({ hasText: 'Use a repository root URL' }).waitFor();
+  await page.getByRole('button', { name: 'Explore demo report' }).click();
+  await page.getByRole('heading', { name: 'Agent readiness', exact: true }).waitFor();
+  await page.getByLabel('GitHub repository URL').fill('');
+  await page.setViewportSize({ width: 390, height: 844 });
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false, 'Narrow layout must not overflow');
+  await page.screenshot({ path: fileURLToPath(new URL('../docs/images/audit-mobile.png', import.meta.url)), fullPage: true });
+  assert.deepEqual(errors, []);
+  console.log('Brave UI checks passed: score, 18-check breakdown, category navigation, limits, export, invalid input, 390px layout; four screenshots captured.');
+} finally { await browser?.close(); await server.close(); }

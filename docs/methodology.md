@@ -1,0 +1,82 @@
+# What the audit measures
+
+Version 0.2.0 adds a 0–100 agent-readiness score. It is a transparent product rubric, not an empirically calibrated prediction of how often an agent will solve tasks successfully. The weights and four readiness bands are product choices informed by the practices below; they are not thresholds established by the cited research.
+
+## Score calculation
+
+Overview shows one rounded total: 0–24 **Poorly prepared**, 25–49 **Basics in place**, 50–74 **Prepared for non-production work**, and 75–100 **Well prepared for agents**. These bands describe preparation, not production safety certification.
+
+There are 18 fixed checks, worth 100 points in total. A met check earns its weight, partially met earns half, not met earns zero. Unknown also earns zero but remains **not assessed**, and makes the score provisional. Unknown weights are shown beside the score; the denominator is never reduced to inflate a partially assessed repository's result. Sum exact points before rounding once. Each ID can contribute only once.
+
+| Area | Check | Points | Evidence layer |
+| --- | --- | ---: | --- |
+| Instructions | Discoverable agent instructions | 5 | File inspection |
+| Instructions | Accurate, scoped, actionable instructions | 15 | Copilot assessment |
+| Context | Project overview available | 5 | File inspection |
+| Context | Useful architecture and domain context | 10 | Copilot assessment |
+| Setup | Build/dependency manifest present | 3 | File inspection |
+| Setup | Runtime version declared | 3 | File inspection |
+| Setup | Dependency lockfile present | 4 | File inspection |
+| Setup | Setup command documented | 5 | File inspection |
+| Setup | Environment/service requirements explained | 5 | Copilot assessment |
+| Validation | Project test files present | 3 | File inspection |
+| Validation | Discoverable test command | 4 | File inspection |
+| Validation | Lint/type-check command available | 3 | File inspection |
+| Validation | GitHub Actions workflow configured | 2 | File inspection |
+| Validation | Available workflows pass at the commit | 3 | File inspection |
+| Validation | Meaningful behavioral tests | 15 | Copilot assessment |
+| Change guidance | Clear coding/test conventions | 5 | Copilot assessment |
+| Change guidance | Important change constraints explained | 5 | Copilot assessment |
+| Change guidance | Contribution workflow documented | 5 | File inspection |
+
+The structural checks account for 45 points; content quality accounts for 55. Presence checks do not establish correct content, and command discovery does not establish execution. Common placeholder npm scripts do not pass command checks. The runtime and command checks use supported manifest fields and command conventions; unfamiliar ecosystems or custom commands may need interpretation of the underlying evidence.
+
+Copilot returns pass/partial/fail/unknown for the six named content checks, with a reason and citations. The application validates IDs, uniqueness, statuses and citation provenance, and owns the weights and arithmetic. Findings are a separate output: adding or repeating findings cannot increase the score. Missing model judgments stay unknown, and invalid responses leave the static score intact.
+
+The rubric targets software repositories. Documentation-only repositories, workflows without lockfiles, unusual layouts, and CI outside GitHub Actions can be underrepresented by these checks. Do not compare unlike repositories or different rubric versions as if scores were standardized benchmarks. Incomplete discovery and unreviewed content remain visible; low provisional scores must not be read as confirmed poor quality.
+
+## Two evidence layers
+
+File inspection records reproducible observations: recognized instruction filenames, sampled documents and manifests, test-like paths, package check scripts, and GitHub Actions results at the same commit. Copilot then reviews a bounded set of excerpts for instruction accuracy, contradictions, test relevance, domain context, setup gaps, and change constraints. Its findings and scoring judgments are labeled **Copilot assessment** and do not rewrite deterministic category observations.
+
+Every AI finding must cite a supplied file and an in-range line. This verifies citation provenance, not whether the model's interpretation is correct. Owners should inspect the evidence before acting. Unsupported or malformed responses are rejected; the file inspection report remains available.
+
+## Ratings
+
+| Rating | Meaning |
+| --- | --- |
+| Ready | Evidence supports the specific stated criterion. It does not establish overall quality. |
+| Needs attention | An observed gap or a clearly labeled AI judgment suggests an improvement. |
+| Blocked | A GitHub Actions workflow failed, timed out, requires action, or failed to start at this commit. It is not necessarily a failing test. |
+| Unknown | Available evidence does not support a conclusion. Includes unavailable CI, incomplete discovery, and unreviewed instruction quality. |
+| Not applicable | A criterion does not appear relevant, such as a build environment when no supported manifest is observed. Owner confirmation is needed. |
+
+The report overview leads with the score and band, followed by blocked findings and improvement recommendations. Category observations stay separate from content judgments in the detailed views. A repository does not earn extra credit for accumulating instructions, agent formats, skills, MCP servers, or test files.
+
+## Sampling and scope
+
+- GitHub.com repository-root URLs only. Inspect the default branch resolved to a 40-character commit SHA. Private access uses the GitHub CLI's existing authentication for github.com.
+- Read up to 60,000 tree entries. Mark truncated trees explicitly and avoid conclusions about missing instruction files from partial trees.
+- Select up to 40 text files, each at most 128 KiB, with up to 8,000 characters retained. Category caps reserve room for instructions, README files, manifests, workflows, other context, tests, configuration examples, and representative source files.
+- Skip symlinks, common build/vendor directories, secret/credential directories, private key extensions, and real `.env` files. Example environment files are eligible. This is **not secret detection**: selected documents or code can contain sensitive text.
+- Send at most 60,000 content characters to Copilot, up to 5,000 characters per file, with path and CI metadata. Share the remaining budget across remaining files so test/source samples are not crowded out by long documents. Sampling is disclosed and may omit relevant evidence.
+- Read up to 30 GitHub Actions runs at the same SHA and keep the latest returned run per workflow. External CI, required-check settings, historical flakiness, actual test coverage, and environment execution are outside this version's scope.
+- Tests are identified through common path conventions. npm scripts receive deterministic parsing; other ecosystems receive manifest discovery and optional content review. No language-independent test coverage measurement is implied.
+- Validation remains unknown even when workflows succeed: without job/step execution evidence, a successful deployment cannot prove tests ran. Any inspected failing workflow yields a blocked finding linked to its run.
+- Vendored and generated paths excluded from collection cannot provide instruction/test readiness credit. Private AI review additionally requires a verified match between the collection account and both Copilot sessions.
+
+## Research basis
+
+Sources consulted December 5, 2026:
+
+- [GitHub: get the best results from Copilot](https://docs.github.com/en/copilot/tutorials/cloud-agent/get-the-best-results): project instructions, build/test validation, and reproducible setup are useful preparation.
+- [GitHub: custom instructions](https://docs.github.com/en/copilot/concepts/prompting-and-context/custom-instructions): instruction formats and scope differ by client and feature. AGENTS.md and custom agent definitions are distinct.
+- [VS Code: configure AI for your codebase](https://code.visualstudio.com/docs/agents/guides/customize-copilot-guide): use real paths and commands, document non-obvious decisions, remove duplication/conflicts, and add customizations only for a concrete need.
+- [Gloaguen et al., Evaluating AGENTS.md, version 3](https://arxiv.org/abs/2602.11988v3): in the evaluated settings, context files did not generally improve task success and increased average inference cost. This motivates avoiding filename counts and verbosity as proxies for quality; it is not proof that all instructions are harmful.
+- [Shanto et al., instruction adoption, consistency, and maintenance](https://arxiv.org/abs/2611.02383v2): observational evidence about divergence among instruction formats motivates consistency checks. Structural completeness is not proof of task performance.
+
+## Desktop integration reference
+
+The canvas/session integration follows the public API usage demonstrated by [Copilot Usage Insights](https://github.com/AndrewGodlewsky/copilot-usage-insights/tree/2203811115f5d2092a29f4ea3c8344a7c8c49f2d), including `createCanvas`, `joinSession`, and its isolated Copilot helper pattern. This plugin contains its own collector, rubric, report, and review lifecycle; it does not import the Insights application.
+
+Official references: [plugin format](https://docs.github.com/en/copilot/concepts/customizations/plugins), [plugin and marketplace reference](https://docs.github.com/en/copilot/reference/plugin-and-marketplace-reference), and [desktop canvas extensions](https://docs.github.com/en/copilot/how-tos/github-copilot-app/working-with-canvas-extensions).
