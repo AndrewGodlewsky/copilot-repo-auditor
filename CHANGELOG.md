@@ -2,6 +2,10 @@
 
 These notes record versions published to the marketplace's `main` branch. The installed plugin displays the same summaries in its **Release history** popup. Version numbers do not imply a separate GitHub Release or tag.
 
+## 0.5.1 — 2026-12-05
+
+Centered the bottom toolbar, including wrapped controls on narrow screens.
+
 ## 0.5.0 — 2026-12-05
 
 A new bottom toolbar brings settings, release notes, refresh, diagnostic logs, feedback, and a plain-language guide together. Customize text size, the starting report view, expanded findings, and motion.
