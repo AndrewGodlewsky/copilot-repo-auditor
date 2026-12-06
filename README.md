@@ -185,13 +185,17 @@ If enabled, **Copilot assessment** then reviews the sampled content for instruct
 
 The initial score is provisional: file checks can earn up to 45 points, while qualitative checks account for 55. Even after AI review finishes, the score remains provisional if evidence is still insufficient for any scoring check. Cancelling or failing AI review preserves the file findings and any validated AI assessments already received.
 
-The plugin checks that Copilot answered **all six scoring criteria and all 62 checklist items**. If it omits items, one automatic follow-up requests only those missing assessments using the same repository snapshot and selected model. This can add time and use additional AI credits. Valid answers are preserved and cannot be overwritten by the follow-up. If answers are still missing, the report says **AI review incomplete** and shows response counts instead of claiming success. Rerun with an available model to try again.
+The plugin checks that Copilot answered **all six scoring criteria and all 62 checklist items**. If it omits items or returns invalid assessments, one automatic follow-up requests only those missing valid answers using the same repository snapshot and selected model. Rejected criteria include specific correction guidance. This can add time and use additional AI credits. Valid answers are preserved and cannot be overwritten by the follow-up. If answers are still missing, the report says **AI review incomplete** and shows response counts instead of claiming success. Rerun with an available model to try again.
+
+Individual invalid findings and assessments are excluded without discarding valid items in the same response. Every supported judgment still needs valid evidence; finding and scoring citations must name supplied files and in-range lines, with at most five citations per item. Conflicting duplicate criterion IDs are all rejected rather than choosing one answer. An invalid optional finding alone does not require another model call when all 68 required assessments are valid.
+
+The report displays **Some AI output was excluded** whenever items were rejected. **Show Logs**, JSON, and the Markdown **Excluded AI output** section retain the attempt, section, item index, known criterion, and rejection reason. This history remains visible even after a successful repair. Malformed JSON, oversized responses, and invalid top-level response structures still fail the response; prior validated results remain available.
 
 | Assessment label | Meaning |
 | --- | --- |
 | AI review not run | Enable **Include Copilot review** and run the audit. |
 | Awaiting AI review / Follow-up pending | The model request is still running. |
-| Assessment missing | Copilot omitted this answer, including after the automatic follow-up. |
+| Assessment missing | Copilot omitted this answer or it failed validation, including after the automatic follow-up. |
 | Insufficient evidence | Copilot answered but could not reach a supported judgment. The explanation identifies the evidence needed. |
 | Review failed / Review cancelled | The review stopped before returning this item's assessment. Validated answers for other items remain available. |
 
@@ -413,7 +417,8 @@ See [experiment design](docs/experiments.md) for the isolation model and evaluat
 | No models available | Check Copilot sign-in and model policy/access, then reopen the canvas. File inspection remains available. |
 | Saved default model is unavailable | Choose a supported model for this run, or open Settings and save a different default or Automatic. The old named default is retained until you change it. |
 | Settings could not be saved | Check write access to the settings folder listed above. The dialog retains your edits so you can retry. |
-| AI review failed | Check matching desktop/GitHub CLI accounts, available model, and current desktop version. Invalid citations or unsupported response shapes are also rejected. Keep the preserved file report or rerun. |
+| AI review failed | Open Show Logs for the specific SDK or response-parsing failure. Check accounts/model access for SDK failures; malformed JSON or invalid top-level structures require a fresh run. Individual invalid items are excluded while other valid results remain available. |
+| Some AI output was excluded | One or more findings or assessments failed validation. Inspect Show Logs or the exported rejection history. Valid items remain usable; missing required assessments receive one follow-up. |
 | CI is unknown | GitHub Actions may be unavailable to the token or have no run at the selected commit. External CI is not inspected. |
 | Many quality categories are unknown | This is expected for file-only inspection. Run Copilot review, inspect its labeled findings, or review the evidence yourself. |
 | Empty repository | There is no commit to inspect. Create the initial project commit before auditing. |

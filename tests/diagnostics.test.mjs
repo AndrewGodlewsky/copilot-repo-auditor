@@ -90,14 +90,12 @@ test('AI response failures identify validation, model, attempt, response size, a
 test('validation diagnostics identify the criterion and rejected fields without copying model content', () => {
   const snapshot = { repository: { fullName: 'a/b', url: 'https://github.com/a/b', sha: 'a'.repeat(40) }, entries: [], files: [], coverage: { treeComplete: true, skipped: [] }, ci: { available: false, runs: [] } };
   const raw = JSON.stringify({ summary: 'Example', findings: [], scoreChecks: [{ id: 'instruction-quality', status: 'PRIVATE-INVALID-STATUS', reason: 'Example', citations: [] }] });
-  try { applyReview(auditSnapshot(snapshot), prepareReview(snapshot), raw, 'test-model'); assert.fail('Expected validation failure'); }
-  catch (error) {
-    const logs = createDiagnostics(); logs.record('review.failed', { error: diagnosticError(error) });
-    const entry = logs.snapshot().entries[0];
-    assert.deepEqual(entry.error.validation, { section: 'scoreChecks', index: 0, criterion: 'instruction-quality', invalidFields: ['status'] });
-    assert.equal(JSON.stringify(entry).includes('PRIVATE-INVALID-STATUS'), false);
-    entry.error.validation.invalidFields.push('tampered'); assert.deepEqual(logs.snapshot().entries[0].error.validation.invalidFields, ['status']);
-  }
+  const result = applyReview(auditSnapshot(snapshot), prepareReview(snapshot), raw, 'test-model');
+  const logs = createDiagnostics(); logs.record('review.item-rejected', { error: result.review.rejectedItems[0] });
+  const entry = logs.snapshot().entries[0];
+  assert.deepEqual(entry.error.validation, { section: 'scoreChecks', index: 0, criterion: 'instruction-quality', invalidFields: ['status'] });
+  assert.equal(JSON.stringify(entry).includes('PRIVATE-INVALID-STATUS'), false);
+  entry.error.validation.invalidFields.push('tampered'); assert.deepEqual(logs.snapshot().entries[0].error.validation.invalidFields, ['status']);
 });
 
 test('diagnostic error text redacts credentials, locations, structured payloads, and bounded causes', () => {

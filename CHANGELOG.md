@@ -2,6 +2,12 @@
 
 These notes record versions published to the marketplace's `main` branch. The installed plugin displays the same summaries in its **Release history** popup. Version numbers do not imply a separate GitHub Release or tag.
 
+## 0.9.2 — 2026-12-06
+
+Invalid AI findings no longer discard valid findings and assessments in the same response. Rejected scoring and checklist items receive a targeted follow-up; reports, exports, and logs disclose excluded output while keeping citation requirements strict.
+
+Fixes the reported `REVIEW_FINDING` failure on the twelfth finding's citation list. The prompt now states the existing five-citation limit explicitly. Duplicate criterion IDs are all rejected; previously validated answers cannot be overwritten by a follow-up. Invalid optional findings do not trigger another model call when required assessments are complete. Report schema 6 adds cumulative rejection history. Malformed JSON and invalid top-level structures still fail the response.
+
 ## 0.9.1 — 2026-12-06
 
 Expanded AI review logs with SDK operation timings, model and attempt metadata, response sizes, exact validation sections and rejected fields, and redacted provider errors. The log viewer now displays all exported diagnostic details.

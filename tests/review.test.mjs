@@ -13,10 +13,14 @@ test('review evidence is bounded and excludes files not sent from accepted citat
   assert.ok(report.findings.at(-1).evidence[0].url.endsWith('#L1'));
 });
 test('rejects hallucinated citations and invalid model response', () => {
-  for (const citations of [[{ path: '../../secret', line: 1 }], [{ path: 'AGENTS.md', line: 999 }], []]) {
-    assert.throws(() => applyReview(auditSnapshot(snapshot), prepareReview(snapshot), JSON.stringify({ ...valid, findings: [{ ...valid.findings[0], citations }] }), 'test'));
+  const initial = auditSnapshot(snapshot);
+  for (const citations of [[{ path: '../../secret', line: 1 }], [{ path: 'AGENTS.md', line: 999 }], [null], []]) {
+    const report = applyReview(initial, prepareReview(snapshot), JSON.stringify({ ...valid, findings: [{ ...valid.findings[0], citations }] }), 'test');
+    assert.deepEqual(report.findings, initial.findings); assert.equal(report.review.rejectedItems.length, 1);
   }
-  assert.throws(() => applyReview(auditSnapshot(snapshot), prepareReview(snapshot), '{"summary":"ok","findings":[{"status":"Perfect"}]}', 'test'));
+  const report = applyReview(initial, prepareReview(snapshot), '{"summary":"ok","findings":[{"status":"Perfect"}]}', 'test');
+  assert.deepEqual(report.findings, initial.findings); assert.equal(report.review.rejectedItems.length, 1);
+  for (const raw of ['{invalid', 'null', '[]', JSON.stringify({ summary: '', findings: [] }), 'x'.repeat(120001)]) assert.throws(() => applyReview(initial, prepareReview(snapshot), raw, 'test'));
 });
 test('grounded rubric judgments update only fixed semantic checks, independently of findings', () => {
   const scoreChecks = [{ id: 'instruction-quality', status: 'partial', reason: 'A concrete test command is given but no scope or conventions are shown.', citations: [{ path: 'AGENTS.md', line: 1 }] }];
@@ -29,8 +33,11 @@ test('grounded rubric judgments update only fixed semantic checks, independently
 });
 test('rejects invented scoring checks, duplicate judgments, bad citations and arbitrary numbers', () => {
   const check = { id: 'instruction-quality', status: 'pass', reason: 'Accurate instructions.', citations: [{ path: 'AGENTS.md', line: 1 }] };
-  for (const scoreChecks of [[{ ...check, id: 'ci-health' }], [check, check], [{ ...check, citations: [{ path: 'missing.md', line: 1 }] }], [{ ...check, status: 100 }]]) {
-    assert.throws(() => applyReview(auditSnapshot(snapshot), prepareReview(snapshot), JSON.stringify({ ...valid, scoreChecks }), 'test'));
+  const initial = auditSnapshot(snapshot);
+  for (const scoreChecks of [[{ ...check, id: 'ci-health' }], [check, { ...check, status: 'fail' }], [{ ...check, citations: [{ path: 'missing.md', line: 1 }] }], [{ ...check, status: 100 }], [null]]) {
+    const report = applyReview(initial, prepareReview(snapshot), JSON.stringify({ ...valid, scoreChecks }), 'test');
+    assert.equal(report.score.value, initial.score.value); assert.equal(report.review.scoreReturned, 0);
+    assert.equal(report.review.rejectedItems.length, scoreChecks.length);
   }
 });
 function runtimeFixture({ mismatch = false, stopFails = false, generateError, startWait = false } = {}) {

@@ -75,15 +75,19 @@ export async function startServer({ parent, demo = false, collect = collectRepos
             logs.record('review.response', { run, stage, model: input.model, attempt, responseChars: typeof raw === 'string' ? raw.length : 0, elapsedMs: Math.round(performance.now() - requestStarted) });
             stage = 'review-validation';
             const validationStarted = performance.now();
+            const previousRejections = state.report.review.rejectedItems?.length || 0;
             state.report = applyReview(state.report, prepared, raw, input.model);
-            logs.record('review.validated', { run, stage, model: input.model, attempt, elapsedMs: Math.round(performance.now() - validationStarted), scoreReturned: state.report.review.scoreReturned, checklistReturned: state.report.review.checklistReturned, reviewState: state.report.review.state });
+            for (const rejection of state.report.review.rejectedItems.slice(previousRejections)) logs.record('review.item-rejected', { run, stage, model: input.model, attempt, code: rejection.code, error: rejection });
+            logs.record('review.validated', { run, stage, model: input.model, attempt, elapsedMs: Math.round(performance.now() - validationStarted), scoreReturned: state.report.review.scoreReturned, checklistReturned: state.report.review.checklistReturned, reviewState: state.report.review.state, rejectedCount: state.report.review.rejectedItems.length });
             state.report.review.attempts = attempt;
             if (state.report.review.state === 'complete') break;
             if (attempt === 1) {
               logs.record('review.followup', { run, stage, model: input.model, attempt, scoreRequested: state.report.review.missingScoreChecks.length, checklistRequested: state.report.review.missingChecklistChecks.length });
               state.message = 'Copilot is completing missing assessments; validated findings are available';
               stage = 'review-preparation';
-              prepared = prepareReview(snapshot, { scoreIds: state.report.review.missingScoreChecks, checklistIds: state.report.review.missingChecklistChecks, followup: true });
+              const missing = [...state.report.review.missingScoreChecks, ...state.report.review.missingChecklistChecks];
+              const corrections = state.report.review.rejectedItems.filter(item => missing.includes(item.validation?.criterion)).map(item => ({ id: item.validation.criterion, problem: item.message, invalidFields: item.validation.invalidFields }));
+              prepared = prepareReview(snapshot, { scoreIds: state.report.review.missingScoreChecks, checklistIds: state.report.review.missingChecklistChecks, followup: true, corrections });
             } else logs.record('review.incomplete', { run, stage, model: input.model, attempt, scoreReturned: state.report.review.scoreReturned, checklistReturned: state.report.review.checklistReturned });
           }
         } catch (error) {
@@ -94,7 +98,7 @@ export async function startServer({ parent, demo = false, collect = collectRepos
           if (signal.aborted) throw error;
         }
       }
-      state.phase = 'complete'; state.message = state.report.review.state === 'incomplete' ? 'Audit finished with missing AI assessments' : state.report.review.state === 'failed' ? 'Audit finished; AI review could not complete' : 'Audit complete';
+      state.phase = 'complete'; state.message = state.report.review.state === 'incomplete' ? 'Audit finished with missing AI assessments' : state.report.review.state === 'failed' ? 'Audit finished; AI review could not complete' : state.report.review.rejectedItems?.length ? 'Audit complete; invalid AI items were excluded' : 'Audit complete';
       logs.record('audit.complete', { run, elapsedMs: Date.now() - state.runStartedAt, reviewState: state.report.review.state });
     } catch (error) {
       state.phase = signal.aborted ? 'cancelled' : 'error';

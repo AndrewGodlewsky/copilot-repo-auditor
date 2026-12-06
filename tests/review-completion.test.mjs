@@ -11,6 +11,33 @@ const response = { summary: 'Review of the supplied instructions.', findings: []
 const scoreAnswer = { id: 'instruction-quality', status: 'partial', reason: 'A command is supplied but its manifest is not included.', citations: [{ path: 'AGENTS.md', line: 1 }] };
 const unknownScores = RUBRIC.filter(c => c.review).map(c => ({ id: c.id, status: 'unknown', reason: 'The single instruction excerpt does not include the source or configuration needed for this criterion.', citations: [] }));
 const unknownChecklist = READINESS_CHECKLIST.map(c => ({ id: c.id, status: 'unknown', reason: 'The required source, configuration, or execution evidence is not in the supplied excerpt.', action: 'Collect the relevant evidence before deciding.', citations: [] }));
+const finding = { category: 'instructions', status: 'Needs attention', title: 'Explain the test prerequisites', detail: 'The command lacks its required environment.', action: 'Document the prerequisites.', citations: [{ path: 'AGENTS.md', line: 1 }] };
+
+test('a bad citation list on the twelfth finding cannot discard valid scoring, checklist answers, or earlier findings', () => {
+  for (const citations of [undefined, [], 'AGENTS.md', Array(6).fill({ path: 'AGENTS.md', line: 1 })]) {
+    const findings = Array.from({ length: 12 }, (_, index) => ({ ...finding, title: `Finding ${index + 1}`, ...(index === 11 ? { citations } : {}) }));
+    const initial = auditSnapshot(snapshot);
+    const report = applyReview(initial, prepareReview(snapshot), JSON.stringify({ ...response, findings, scoreChecks: unknownScores, readinessChecks: unknownChecklist }), 'fixture');
+    assert.equal(report.review.state, 'complete');
+    assert.equal(report.review.scoreReturned, 6); assert.equal(report.review.checklistReturned, 62);
+    assert.equal(report.findings.length, initial.findings.length + 11);
+    assert.equal(report.review.rejectedItems.length, 1);
+    assert.equal(report.review.rejectedItems[0].validation.section, 'findings');
+    assert.equal(report.review.rejectedItems[0].validation.index, 11);
+    assert.deepEqual(report.review.rejectedItems[0].validation.invalidFields, ['citations']);
+    assert.match(markdownReport(report), /Excluded AI output/);
+  }
+});
+
+test('malformed finding fields remain item rejections without losing neighboring valid answers', () => {
+  const initial = auditSnapshot(snapshot);
+  for (const bad of [null, { ...finding, category: { toString: null } }, { ...finding, citations: [null] }, { ...finding, citations: [{ path: { toString: null }, line: 1 }] }]) {
+    const report = applyReview(initial, prepareReview(snapshot), JSON.stringify({ ...response, findings: [finding, bad], scoreChecks: [scoreAnswer] }), 'fixture');
+    assert.equal(report.review.rejectedItems.length, 1); assert.equal(report.review.rejectedItems[0].validation.index, 1);
+    assert.equal(report.findings.length, initial.findings.length + 1);
+    assert.equal(report.score.checks.find(c => c.id === scoreAnswer.id).earned, 7.5);
+  }
+});
 
 test('an omitted scoring array cannot produce a completed AI review', () => {
   const report = applyReview(auditSnapshot(snapshot), prepareReview(snapshot), JSON.stringify(response), 'fixture');
@@ -38,8 +65,11 @@ test('follow-up requests only missing IDs and preserves validated findings and a
   assert.equal(final.review.state, 'complete'); assert.deepEqual(final.findings, initial.findings);
   assert.deepEqual(final.score.checks.find(c => c.id === scoreAnswer.id), initial.score.checks.find(c => c.id === scoreAnswer.id));
   assert.equal(final.review.summary, initial.review.summary);
-  assert.throws(() => applyReview(initial, prepared, JSON.stringify({ ...response, scoreChecks: [scoreAnswer] }), 'fixture'));
-  assert.throws(() => applyReview(initial, prepared, JSON.stringify({ ...response, readinessChecks: [unknownChecklist[0]] }), 'fixture'));
+  for (const extra of [{ scoreChecks: [{ ...scoreAnswer, status: 'pass' }] }, { readinessChecks: [unknownChecklist[0]] }, { findings: [finding] }]) {
+    const result = applyReview(initial, prepared, JSON.stringify({ ...response, ...extra }), 'fixture');
+    assert.deepEqual(result.score, initial.score); assert.deepEqual(result.readiness, initial.readiness); assert.deepEqual(result.findings, initial.findings);
+    assert.equal(result.review.rejectedItems.length, 1);
+  }
 });
 
 const parent = { rpc: { model: { list: async () => ({ list: [{ id: 'fixture', provider: { kind: 'copilot' } }] }) } } };
@@ -64,6 +94,41 @@ test('server repairs missing assessments once with the same identity and preserv
   assert.equal(state.report.review.scoreReturned, 6); assert.equal(state.report.review.checklistReturned, 62);
   assert.equal(state.report.score.checks.find(c => c.id === scoreAnswer.id).earned, 7.5);
   const logs = await (await fetch(`${server.url}api/logs`)).json(); assert.ok(logs.entries.some(e => e.event === 'review.followup'));
+});
+
+test('server completes a fully assessed response with an invalid finding without another model call', async t => {
+  let calls = 0;
+  const server = await startServer({ parent, collect: async () => snapshot, review: async () => {
+    calls++; return JSON.stringify({ ...response, findings: [finding, { ...finding, citations: [] }], scoreChecks: unknownScores, readinessChecks: unknownChecklist });
+  } }); t.after(() => server.close());
+  await run(server); const state = await poll(server, s => s.phase === 'complete');
+  assert.equal(calls, 1); assert.equal(state.report.review.state, 'complete');
+  assert.equal(state.report.review.scoreReturned, 6); assert.equal(state.report.review.checklistReturned, 62);
+  assert.equal(state.report.findings.filter(f => f.source === 'Copilot assessment').length, 1);
+  assert.match(state.message, /invalid AI items were excluded/);
+  const logs = await (await fetch(`${server.url}api/logs`)).json();
+  assert.equal(logs.entries.filter(e => e.event === 'review.item-rejected').length, 1);
+  assert.equal(logs.entries.some(e => e.event === 'review.failed'), false);
+});
+
+test('server requests only rejected scoring and checklist criteria and retains valid answers across repair', async t => {
+  let calls = 0;
+  const server = await startServer({ parent, collect: async () => snapshot, review: async (_host, _model, prompt) => {
+    if (++calls === 1) return JSON.stringify({ ...response, findings: [finding], scoreChecks: [scoreAnswer, ...unknownScores.filter(c => c.id !== scoreAnswer.id).map(c => c.id === 'context-quality' ? { ...c, status: 'pass', citations: [] } : c)], readinessChecks: unknownChecklist.map((c, i) => i ? c : { ...c, status: 'strong', citations: [] }) });
+    assert.match(prompt, /Previous answers for the requested criteria failed validation/);
+    assert.match(prompt, /context-quality/); assert.ok(prompt.includes(unknownChecklist[0].id));
+    assert.ok(!prompt.includes('"id":"instruction-quality"'));
+    return JSON.stringify({ scoreChecks: [unknownScores.find(c => c.id === 'context-quality')], readinessChecks: [unknownChecklist[0]] });
+  } }); t.after(() => server.close());
+  await run(server); const state = await poll(server, s => s.phase === 'complete');
+  assert.equal(calls, 2); assert.equal(state.report.review.state, 'complete');
+  assert.equal(state.report.review.rejectedItems.length, 2);
+  assert.equal(state.report.score.checks.find(c => c.id === scoreAnswer.id).earned, 7.5);
+  assert.equal(state.report.findings.filter(f => f.source === 'Copilot assessment').length, 1);
+  const logs = await (await fetch(`${server.url}api/logs`)).json();
+  assert.equal(logs.entries.filter(e => e.event === 'review.item-rejected').length, 2, 'Do not repeat earlier warnings when applying the follow-up');
+  const first = logs.entries.find(e => e.event === 'review.validated');
+  assert.equal(first.scoreReturned, 5); assert.equal(first.checklistReturned, 61);
 });
 test('persistent omissions stop after two attempts and never report a complete review', async t => {
   let calls = 0;

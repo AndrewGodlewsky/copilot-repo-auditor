@@ -57,7 +57,9 @@ test('SDK rejects invented/duplicate checklist IDs, false execution claims, and 
   const s = snapshot({ 'AGENTS.md': 'Run npm test.' }), prepared = prepareReview(s), report = auditSnapshot(s);
   const item = { id: 'instruction-size', status: 'strong', reason: 'Useful guidance.', action: '', citations: [{ path: 'AGENTS.md', line: 1 }] };
   for (const readinessChecks of [[{ ...item, id: 'fake' }], [item, item], [{ ...item, id: 'executed-test-count' }], [{ ...item, citations: [] }], [{ ...item, citations: [{ path: 'AGENTS.md', line: 999 }] }], [{ ...item, citations: [{ runId: 1 }] }]]) {
-    assert.throws(() => applyReview(report, prepared, JSON.stringify({ summary: 'Review', findings: [], readinessChecks }), 'model'));
+    const result = applyReview(report, prepared, JSON.stringify({ summary: 'Review', findings: [], readinessChecks }), 'model');
+    assert.equal(result.review.checklistReturned, 0); assert.equal(result.review.rejectedItems.length, readinessChecks.length);
+    assert.ok(result.readiness.checks.every(c => c.assessment.status === 'unknown' && !c.assessment.reviewed));
   }
 });
 test('CI citations must address a supplied run, job, and step, not omitted metadata', () => {
@@ -67,7 +69,10 @@ test('CI citations must address a supplied run, job, and step, not omitted metad
   const response = citation => JSON.stringify({ summary: 'Review', findings: [], readinessChecks: [{ id: 'ci-step-evidence', status: 'strong', reason: 'The supplied named step completed successfully; this does not count executed tests.', action: '', citations: [citation] }] });
   const result = applyReview(report, prepared, response({ runId: 7, jobIndex: 0, stepIndex: 0 }), 'model');
   assert.match(result.readiness.checks.find(c => c.id === 'ci-step-evidence').assessment.evidence[0].url, /job\/9$/);
-  for (const citation of [{ runId: 8 }, { runId: 7, jobIndex: -1 }, { runId: 7, jobIndex: 0, stepIndex: 99 }, { runId: 7, stepIndex: 0 }]) assert.throws(() => applyReview(report, prepared, response(citation), 'model'));
+  for (const citation of [{ runId: 8 }, { runId: 7, jobIndex: -1 }, { runId: 7, jobIndex: 0, stepIndex: 99 }, { runId: 7, stepIndex: 0 }, null]) {
+    const rejected = applyReview(report, prepared, response(citation), 'model');
+    assert.equal(rejected.review.checklistReturned, 0); assert.equal(rejected.review.rejectedItems.length, 1);
+  }
 });
 test('large quoted evidence stays within the SDK budget and marks shortened content', () => {
   const s = snapshot(Object.fromEntries(Array.from({ length: 60 }, (_, i) => [`src/${i}.test.js`, ('"\\\n').repeat(2600)])));
