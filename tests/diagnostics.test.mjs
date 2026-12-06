@@ -42,8 +42,9 @@ test('failure logs include stages and codes, exclude private errors, survive ref
   await fetch(server.url);
   const data = await logsFor(server), text = JSON.stringify(data);
   assert.equal(data.version, VERSION);
-  assert.deepEqual(data.entries.map(e => e.event), ['session.started', 'audit.started', 'audit.progress', 'audit.failed']);
-  assert.equal(data.entries.at(-1).stage, 'tree'); assert.equal(data.entries.at(-1).code, 'ENOTFOUND');
+  assert.deepEqual(data.entries.map(e => e.event), ['session.started', 'audit.started', 'audit.progress', 'audit.failed', 'page.loaded']);
+  const failure = data.entries.find(entry => entry.event === 'audit.failed');
+  assert.equal(failure.stage, 'tree'); assert.equal(failure.code, 'ENOTFOUND');
   for (const secret of ['PRIVATE-SOURCE', 'ghp_secret', 'private-owner', 'private-repo', 'C:/private']) assert.equal(text.includes(secret), false);
   const exported = await fetch(`${server.url}api/logs.json`); assert.match(exported.headers.get('content-disposition'), /attachment/);
   assert.deepEqual(await exported.json(), data);

@@ -24,7 +24,7 @@
       <div class="review-options"><label class="check-label"><input type="checkbox" id="ai"> Include Copilot review</label><label class="model-label" for="model">Model <select id="model" disabled><option value="">Loading availability…</option></select></label></div>
       <p class="help" id="ai-help">Copilot review sends sampled file contents to your selected Copilot model and may use AI credits.</p>
     </form>
-    <details class="experiment-controls">
+    <details class="experiment-controls" data-view-key="experiment-controls">
       <summary>Test whether your instructions help</summary>
       <form id="experiment-form">
         <p>Run a separate context experiment on the repository URL above. Copilot prepares executable checks, then runs three fresh trials with full, domain-only, and minimal guidance. A different model grades the results blind.</p>
@@ -50,12 +50,12 @@
   <footer class="plugin-footer"><nav aria-label="Plugin tools">
     <a href="https://github.com/AndrewGodlewsky/copilot-repo-auditor" target="_blank" rel="noopener noreferrer">Repository Auditor</a>
     <button id="releases-open" type="button" aria-haspopup="dialog" aria-label="Release history">Version</button>
-    <button id="page-refresh" type="button"><span aria-hidden="true">↻</span> Refresh</button>
+    <button id="page-refresh" type="button" title="Reload the plugin page and reconnect, keeping your place"><span aria-hidden="true">↻</span> Refresh</button>
     <button id="settings-open" type="button" aria-haspopup="dialog">Settings</button>
     <button id="logs-open" type="button" aria-haspopup="dialog">Show Logs</button>
     <a id="feedback-link" href="https://github.com/AndrewGodlewsky/copilot-repo-auditor/issues/new" target="_blank" rel="noopener noreferrer">Feedback</a>
     <button id="how-open" type="button" aria-haspopup="dialog">How It Works</button>
-  </nav></footer>
+  </nav><p id="refresh-status" role="status" aria-live="polite"></p></footer>
   <dialog id="settings-dialog" aria-labelledby="settings-title" aria-describedby="settings-intro">
     <form id="settings-form">
       <div class="settings-heading"><div><h2 id="settings-title">Plugin settings</h2><p id="settings-intro">Reading preferences and defaults for new runs.</p></div><button id="settings-close" type="button" aria-label="Close settings">×</button></div>

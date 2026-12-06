@@ -253,13 +253,15 @@ The toolbar sits below the plugin content and wraps on narrow screens.
 | --- | --- |
 | Repository Auditor | Opens this plugin's GitHub repository |
 | Version number | Opens release history with short summaries, including the installed version; available offline |
-| Refresh | Reloads the page and reconnects to the current canvas server; does not start another audit or cancel active work |
+| Refresh | Reloads the plugin page and reconnects, keeping your report view and position; shows a confirmation when connected |
 | Settings | Opens your saved reading preferences and run defaults |
 | Show Logs | Opens live session diagnostics, with Copy logs, Download JSON, and Clear logs |
 | Feedback | Opens a prefilled new issue in this repository on GitHub; review the details and select **Submit new issue** to send it |
 | How It Works | Opens a high-level explanation of the audit, score, recommendations, and separate experiment workflow |
 
-Refresh preserves reports and logs held by the running server. Unsaved form edits and per-run overrides are reset to saved defaults. Closing and reopening the canvas starts a new server session.
+Refresh fetches the installed page, current session state, saved preferences, and model availability again. It preserves your current report tab or category, expanded and collapsed sections, repository URL, per-run model choices, and experiment image. The footer stays in the same place in the viewport, including when new evidence changes the report above it. Reading preferences and your report view return before model discovery finishes. A short footer message confirms **Plugin reloaded and reconnected**, and **Show Logs** records a `page.loaded` event.
+
+Refresh keeps reports, logs, and active work in the current server session. It does not start another audit or experiment. Use **Run audit** to collect fresh repository evidence. View restoration uses a one-use entry in the page's browser history; it does not change your saved defaults. Refresh is not a plugin update or backend restart: after installing a new plugin version, close and reopen it. Closing and reopening the canvas starts a new server session.
 
 <details>
 <summary>Release history and How It Works</summary>
@@ -471,7 +473,7 @@ npm ci
 npm run screenshots
 ```
 
-Playwright is a development-only dependency. The screenshot script explicitly launches **headless Brave**, using the usual Windows executable path. On another machine, set `BRAVE_PATH` to the Brave executable. It fails if Brave is unavailable rather than silently selecting a different browser. It verifies report navigation, exports, invalid input, toolbar links and dialogs, refresh, log copy/download/clear, saved settings, keyboard focus, and narrow layouts including extra-large text before saving images under `docs/images/`.
+Playwright is a development-only dependency. The screenshot script explicitly launches **headless Brave**, using the usual Windows executable path. On another machine, set `BRAVE_PATH` to the Brave executable. It fails if Brave is unavailable rather than silently selecting a different browser. It verifies report navigation, exports, invalid input, toolbar links and dialogs, log copy/download/clear, saved settings, keyboard focus, and narrow layouts including extra-large text before saving images under `docs/images/`. Refresh checks verify document and API requests, retained tabs and nested details, per-run choices, viewport position, and reconnection to an active AI review without submitting another run.
 
 | Location | Responsibility |
 | --- | --- |

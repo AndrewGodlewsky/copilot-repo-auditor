@@ -1,5 +1,6 @@
 const EVENTS = {
   'session.started': ['info', 'Canvas session started.'],
+  'page.loaded': ['info', 'Plugin page loaded; reconnecting to the current canvas session.'],
   'settings.warning': ['warn', 'Saved settings could not be read. Defaults are in use; check the settings folder.'],
   'settings.saved': ['info', 'Plugin settings saved.'],
   'models.loaded': ['info', 'Available Copilot models loaded.'],

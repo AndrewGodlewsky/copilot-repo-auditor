@@ -2,6 +2,12 @@
 
 These notes record versions published to the marketplace's `main` branch. The installed plugin displays the same summaries in its **Release history** popup. Version numbers do not imply a separate GitHub Release or tag.
 
+## 0.9.3 — 2026-12-06
+
+Refresh now reloads the plugin page and reconnects while keeping your report tab, expanded sections, form choices, and position. A footer confirmation and page-load log make the reload visible; active audits continue without starting another run.
+
+The selected category, nested checklist details, experiment controls, repository URL, and per-run model choices survive the footer refresh. View restoration happens before model discovery finishes. Refresh reloads the installed page and fetches current session state, saved preferences, and model availability; it does not install updates or restart the backend. Close and reopen the plugin after installing an update.
+
 ## 0.9.2 — 2026-12-06
 
 Invalid AI findings no longer discard valid findings and assessments in the same response. Rejected scoring and checklist items receive a targeted follow-up; reports, exports, and logs disclose excluded output while keeping citation requirements strict.

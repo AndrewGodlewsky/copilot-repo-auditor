@@ -1,5 +1,6 @@
 export const REPOSITORY_URL = 'https://github.com/AndrewGodlewsky/copilot-repo-auditor';
 export const RELEASES = [
+  { version: '0.9.3', date: '2026-12-06', summary: 'Refresh now reloads the plugin page and reconnects while keeping your report tab, expanded sections, form choices, and position. A footer confirmation and page-load log make the reload visible; active audits continue without starting another run.' },
   { version: '0.9.2', date: '2026-12-06', summary: 'Invalid AI findings no longer discard valid findings and assessments in the same response. Rejected scoring and checklist items receive a targeted follow-up; reports, exports, and logs disclose excluded output while keeping citation requirements strict.' },
   { version: '0.9.1', date: '2026-12-06', summary: 'Expanded AI review logs with SDK operation timings, model and attempt metadata, response sizes, exact validation sections and rejected fields, and redacted provider errors. The log viewer now displays all exported diagnostic details.' },
   { version: '0.9.0', date: '2026-12-05', summary: 'Added a distinct checkmark header, saved light/dark/system themes, and an animated activity panel with real audit stages and elapsed time. Initial findings remain usable during AI review; reduced motion and interrupted connections are handled explicitly.' },

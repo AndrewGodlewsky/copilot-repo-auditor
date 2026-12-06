@@ -1,6 +1,6 @@
 import { REPOSITORY_URL, RELEASES, VERSION } from './releases.mjs';
 const $ = selector => document.querySelector(selector);
-export function setupToolbar({ api }) {
+export function setupToolbar({ api, reload }) {
   $('#releases-open').textContent = `v${VERSION}`;
   $('#releases-open').setAttribute('aria-label', `Version ${VERSION}, release history`);
   const feedback = new URL(`${REPOSITORY_URL}/issues/new`);
@@ -15,7 +15,12 @@ export function setupToolbar({ api }) {
   }
   for (const id of ['releases', 'how']) $(`#${id}-open`).addEventListener('click', () => $(`#${id}-dialog`).showModal());
   for (const button of document.querySelectorAll('[data-close-dialog]')) button.addEventListener('click', () => button.closest('dialog').close());
-  $('#page-refresh').addEventListener('click', () => location.reload());
+  $('#page-refresh').addEventListener('click', () => {
+    const button = $('#page-refresh'); button.disabled = true;
+    $('#refresh-status').textContent = 'Reloading plugin…';
+    try { reload(); }
+    catch { button.disabled = false; $('#refresh-status').textContent = 'Could not reload while preserving your place. Try again or close and reopen the plugin.'; }
+  });
   let timer, copyText = '', generation = 0;
   const logError = message => { $('#logs-error').textContent = message; $('#logs-error').hidden = !message; };
   async function loadLogs() {
