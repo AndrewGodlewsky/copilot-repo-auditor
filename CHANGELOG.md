@@ -2,6 +2,12 @@
 
 These notes record versions published to the marketplace's `main` branch. The installed plugin displays the same summaries in its **Release history** popup. Version numbers do not imply a separate GitHub Release or tag.
 
+## 0.11.0 — 2026-12-06
+
+Rebuilt History as a full-width screen with scan and repository totals, repository search, review-status filters, date and score sorting, and detailed scan cards. Back to audit preserves the current report, and Refresh retains the History view and filters while audits continue in the background.
+
+Each card includes its score, readiness band, scan date, commit, review status, and saved HTML download. Search and review filters can be combined; no-match and load-error states give recovery actions. Removing a saved report still requires explicit confirmation. README screenshots show the History screen on desktop and mobile.
+
 ## 0.10.5 — 2026-12-06
 
 Added a prominent History button beside the repository field and clarified that audits save automatically. Removed the repeated introduction, tucked review and model controls into compact Audit options, and removed the context-experiment interface, launch routes, and settings.

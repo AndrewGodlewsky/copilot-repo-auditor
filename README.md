@@ -18,7 +18,7 @@ The plugin opens inside **GitHub Copilot desktop**, and the **Copilot SDK suppli
 - Inspection limits showing incomplete trees, unreadable files, sampling, and unavailable CI evidence.
 - An exported inventory of discovered agent-facing Markdown, instruction/rule files, and skills, with Git byte sizes and inspection status. Inventory presence is not evidence that an agent opened or used a file.
 - Downloadable standalone HTML, Markdown, and JSON reports, including the full findings, score breakdown, checklist, and limitations.
-- Local **History** with past repositories, scores, scan dates, and saved HTML downloads. Repeated scans are kept separately and survive closing the plugin.
+- A full-width **History** screen with saved-scan totals, repository search, review-status filters, date/score sorting, and scan cards with HTML downloads. Repeated scans are kept separately and survive closing the plugin.
 - A bottom toolbar with saved settings, audit history, release notes, diagnostic logs, GitHub feedback, and a **How It Works** guide.
 - A blue header with green checkmarks and a glowing pulse along the Guide, Build, and Verify connectors. Saved light, dark, or system appearance, adjustable text size, report views, finding details, motion, and model defaults.
 - An animated activity panel with the actual stage and elapsed time while inspection or AI review runs.
@@ -145,13 +145,17 @@ Only `https://github.com/owner/repository` root URLs are accepted. `.git` and a 
 
 ## Audit history and HTML downloads
 
-![Saved audit history showing example repositories, scores, scan dates, review status, and HTML downloads](docs/images/audit-history.png)
+![History screen with a scan summary, repository search, review filters, sorting, and saved report cards](docs/images/audit-history.png)
 
 Each real audit that produces a report gets its own history entry. Running the same repository again adds another entry; it does not replace the previous score. History shows the repository and commit, 0–100 score and band, scan date in your local time zone, provisional status, and AI review status. Entries appear newest first. **Refresh history** reads the latest saved entries, including scans from another open canvas.
 
+History opens in the main plugin screen, below the shared header. The summary shows total saved scans, distinct repositories, and the latest scan date. Search by owner or repository name, combine it with a review-status filter, and sort by newest, oldest, highest score, or lowest score. Summary totals describe all saved scans; the result count describes the filtered cards. **Clear filters** restores the full set when no scans match.
+
+Select **Back to audit** to return to the current report and its reading position. Opening History does not start or cancel an audit; an active audit continues in the background and appears in History after it saves. The footer's **Refresh** keeps History open with the same search, filter, sort order, and position. HTML downloads and confirmed removals work directly from each scan card.
+
 **No Save button is needed.** History saves automatically after the audit finishes. A failed or cancelled AI review still saves the validated partial report and labels it accordingly. A failure before repository inspection produces a report does not create a scored entry. Demo reports are not added to audit history. History starts with scans made using version 0.10.0 or later; closed sessions from older versions cannot be recovered.
 
-Choose **Download HTML** from a history row to get the exact report saved for that scan. The file is self-contained: no plugin session, sign-in, server, scripts, or network connection is needed to read it. GitHub evidence links still require network access and permission to the repository. You can use your browser's Print command. The current audit also offers HTML while AI review is running; that download is explicitly labeled as a snapshot in progress. The saved history copy contains the terminal result rather than that earlier snapshot.
+Choose **Download HTML** from a scan card to get the exact report saved for that scan. The file is self-contained: no plugin session, sign-in, server, scripts, or network connection is needed to read it. GitHub evidence links still require network access and permission to the repository. You can use your browser's Print command. The current audit also offers HTML while AI review is running; that download is explicitly labeled as a snapshot in progress. The saved history copy contains the terminal result rather than that earlier snapshot.
 
 ![Standalone HTML readiness report opened offline, showing its score, navigation, and recommendations](docs/images/html-report.png)
 
@@ -292,7 +296,7 @@ The toolbar sits below the plugin content and wraps on narrow screens.
 | Repository Auditor | Opens this plugin's GitHub repository |
 | Version number | Opens release history with short summaries, including the version running in this session; available offline |
 | Refresh | Reloads and reconnects in place; checks and installs plugin updates through Copilot when idle, with a spinning activity icon |
-| History | Lists saved repository scans, scores, dates, review status, and HTML downloads; lets you remove saved entries |
+| History | Opens the full-width saved-audits screen with search, filters, sorting, report downloads, and confirmed removal |
 | Settings | Opens your saved reading preferences and run defaults |
 | Show Logs | Opens live session diagnostics, with Copy logs, Download JSON, and Clear logs |
 | Feedback | Opens a prefilled new issue in this repository on GitHub; review the details and select **Submit new issue** to send it |

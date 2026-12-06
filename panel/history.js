@@ -1,58 +1,97 @@
 const $ = selector => document.querySelector(selector);
 const escape = value => String(value ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
-const labels = { complete: 'Complete', incomplete: 'Incomplete', failed: 'Failed', cancelled: 'Cancelled', 'not-run': 'Not run' };
+const labels = { complete: 'AI review complete', incomplete: 'AI review incomplete', failed: 'AI review failed', cancelled: 'AI review cancelled', 'not-run': 'File inspection only' };
+const scanTime = value => new Date(value).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' });
 function repoLink(value) { try { const u = new URL(value); return u.protocol === 'https:' && u.hostname === 'github.com' && !u.username && !u.password ? u.href : ''; } catch { return ''; } }
 
-export function setupHistory({ api, onChange }) {
-  const dialog = $('#history-dialog'); let entries = [], pending = '', deleting = false, generation = 0, revision = '';
+export function historyView(entries, { query = '', review = 'all', sort = 'newest' } = {}) {
+  const newest = (a, b) => Date.parse(b.scannedAt) - Date.parse(a.scannedAt) || Date.parse(b.savedAt) - Date.parse(a.savedAt) || a.id.localeCompare(b.id);
+  const ordered = [...entries].sort(newest), search = query.trim().toLowerCase();
+  const matches = ordered.filter(entry => entry.repository.fullName.toLowerCase().includes(search) && (review === 'all' || entry.reviewState === review));
+  if (sort === 'oldest') matches.sort((a, b) => -newest(a, b));
+  if (sort === 'highest') matches.sort((a, b) => b.score - a.score || newest(a, b));
+  if (sort === 'lowest') matches.sort((a, b) => a.score - b.score || newest(a, b));
+  return { matches, scans: entries.length, repositories: new Set(entries.map(entry => entry.repository.fullName.toLowerCase())).size, latest: ordered[0]?.scannedAt };
+}
+
+export function setupHistory({ api, onChange, initialView }) {
+  const screen = $('#history-view'); let visible = false, loaded = false, entries = [], pending = '', deleting = false, generation = 0, revision = '';
+  let auditScroll = initialView?.auditScroll || { x: 0, y: 0 }, returnFocus = initialView?.returnFocus || 'history-open';
+  const filters = () => ({ query: $('#history-search').value, review: $('#history-review').value, sort: $('#history-sort').value });
+  $('#history-search').value = typeof initialView?.query === 'string' ? initialView.query.slice(0, 256) : '';
+  $('#history-review').value = initialView?.review || 'all'; if (!$('#history-review').value) $('#history-review').value = 'all';
+  $('#history-sort').value = initialView?.sort || 'newest'; if (!$('#history-sort').value) $('#history-sort').value = 'newest';
   const error = message => { $('#history-error').textContent = message; $('#history-error').hidden = !message; };
+  const controls = loading => { $('#history-reload').disabled = loading || deleting; for (const id of ['history-search', 'history-review', 'history-sort', 'history-clear']) $(`#${id}`).disabled = deleting; $('#history-list').setAttribute('aria-busy', String(loading || deleting)); };
   function render() {
-    $('#history-empty').hidden = entries.length > 0;
-    $('#history-table-wrap').hidden = entries.length === 0;
-    $('#history-list').innerHTML = entries.map(entry => {
-      const href = repoLink(entry.repository.url);
-      return `<tr data-history-id="${escape(entry.id)}"><td class="history-repo">${href ? `<a href="${escape(href)}" target="_blank" rel="noopener noreferrer">${escape(entry.repository.fullName)}</a>` : `<strong>${escape(entry.repository.fullName)}</strong>`}<small>${escape(entry.repository.branch)} · <code>${escape(entry.repository.sha.slice(0, 7))}</code></small><small>${entry.repository.private ? 'Private' : 'Public'} repository</small></td><td class="history-score"><strong>${escape(entry.score)}<span>/100</span></strong><small>${escape(entry.band)}</small>${entry.provisional ? '<small class="history-provisional">Provisional</small>' : ''}</td><td><time datetime="${escape(entry.scannedAt)}" title="${escape(entry.scannedAt)}">${escape(new Date(entry.scannedAt).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' }))}</time><small>AI review: ${escape(labels[entry.reviewState] || entry.reviewState)}</small></td><td class="history-actions"><a href="api/history/${encodeURIComponent(entry.id)}.html" download>Download HTML</a>${pending === entry.id ? `<div class="history-confirm"><span>Remove this saved report?</span><button type="button" data-history-confirm="${escape(entry.id)}" ${deleting ? 'disabled' : ''}>${deleting ? 'Removing…' : 'Remove report'}</button><button type="button" data-history-cancel ${deleting ? 'disabled' : ''}>Keep report</button></div>` : `<button type="button" class="text-button" data-history-remove="${escape(entry.id)}">Remove</button>`}</td></tr>`;
+    const view = historyView(entries, filters());
+    $('#history-overview').hidden = !loaded;
+    $('#history-total').textContent = view.scans; $('#history-repos').textContent = view.repositories;
+    $('#history-latest').textContent = view.latest ? scanTime(view.latest) : 'No scans yet';
+    $('#history-empty').hidden = !loaded || entries.length > 0;
+    $('#history-no-results').hidden = !loaded || entries.length === 0 || view.matches.length > 0;
+    if (loaded) $('#history-load-status').textContent = `Showing ${view.matches.length} of ${entries.length} saved scans`;
+    $('#history-list').innerHTML = view.matches.map(entry => {
+      const href = repoLink(entry.repository.url), band = entry.score >= 75 ? 'strong' : entry.score >= 50 ? 'reasonable' : entry.score >= 25 ? 'limited' : 'unprepared';
+      return `<article class="history-card" data-history-id="${escape(entry.id)}"><div class="history-card-heading"><div class="history-repo"><span class="history-visibility">${entry.repository.private ? 'Private' : 'Public'} repository</span><h3>${href ? `<a href="${escape(href)}" target="_blank" rel="noopener noreferrer">${escape(entry.repository.fullName)}</a>` : escape(entry.repository.fullName)}</h3><p>${escape(entry.repository.branch)} · <code>${escape(entry.repository.sha.slice(0, 7))}</code></p></div><div class="history-score ${band}"><strong aria-label="${entry.score} out of 100">${entry.score}<span>/100</span></strong><span>${escape(entry.band)}</span>${entry.provisional ? '<small>Provisional</small>' : ''}</div></div><div class="history-card-meta"><time datetime="${escape(entry.scannedAt)}">${escape(scanTime(entry.scannedAt))}</time><span class="history-review ${escape(entry.reviewState)}">${escape(labels[entry.reviewState] || entry.reviewState)}</span></div><div class="history-actions"><a href="api/history/${encodeURIComponent(entry.id)}.html" download>Download HTML</a>${pending === entry.id ? `<div class="history-confirm"><span>Remove this saved report?</span><button type="button" data-history-confirm="${escape(entry.id)}" ${deleting ? 'disabled' : ''}>${deleting ? 'Removing…' : 'Remove report'}</button><button type="button" data-history-cancel ${deleting ? 'disabled' : ''}>Keep report</button></div>` : `<button type="button" class="text-button" data-history-remove="${escape(entry.id)}" ${deleting ? 'disabled' : ''}>Remove</button>`}</div></article>`;
     }).join('');
   }
   async function load() {
-    const current = ++generation; $('#history-reload').disabled = true; $('#history-load-status').textContent = 'Loading saved reports…'; error('');
+    const current = ++generation; controls(true); $('#history-load-status').textContent = 'Loading saved reports…'; error('');
     try {
       const result = await api('history');
-      if (current !== generation || !dialog.open) return;
-      entries = result.entries;
+      if (current !== generation || !visible) return;
+      entries = result.entries; loaded = true;
       $('#history-warning').textContent = result.skipped ? `${result.skipped} saved report(s) could not be read. Other history remains available. Check the local history folder for damaged or incomplete files.` : '';
       $('#history-warning').hidden = !result.skipped;
-      $('#history-load-status').textContent = `${entries.length} saved ${entries.length === 1 ? 'scan' : 'scans'} · Newest first`;
       if (!entries.some(entry => entry.id === pending)) pending = '';
       render();
     } catch (e) {
-      if (current === generation && dialog.open) { error(e.message); $('#history-load-status').textContent = 'History is unavailable. Your current report is still available.'; $('#history-empty').hidden = true; }
-    } finally { if (current === generation) $('#history-reload').disabled = deleting; }
+      if (current === generation && visible) { error(e.message); $('#history-load-status').textContent = loaded ? 'Could not refresh history. Previously loaded scans are shown.' : 'History is unavailable. Select Refresh history to try again.'; }
+    } finally { if (current === generation) controls(false); }
   }
-  for (const button of document.querySelectorAll('[data-history-open]')) button.addEventListener('click', () => { pending = ''; dialog.showModal(); load(); });
+  function setVisible(value) {
+    visible = value; screen.hidden = !value; $('#audit-view').hidden = value;
+    for (const button of document.querySelectorAll('[data-history-open]')) button.setAttribute('aria-pressed', String(value));
+  }
+  for (const button of document.querySelectorAll('[data-history-open]')) button.addEventListener('click', () => {
+    if (!visible) { auditScroll = { x: scrollX, y: scrollY }; returnFocus = button.id; }
+    pending = ''; setVisible(true); $('#history-title').focus({ preventScroll: true }); screen.scrollIntoView({ block: 'start', behavior: 'instant' }); load();
+  });
+  $('#history-back').addEventListener('click', () => {
+    setVisible(false); generation++; pending = ''; controls(false);
+    document.getElementById(returnFocus)?.focus({ preventScroll: true });
+    scrollTo({ left: auditScroll.x, top: auditScroll.y, behavior: 'instant' });
+  });
   $('#history-reload').addEventListener('click', load);
-  dialog.addEventListener('close', () => { generation++; });
+  for (const id of ['history-search', 'history-review', 'history-sort']) $(`#${id}`).addEventListener(id === 'history-search' ? 'input' : 'change', () => { pending = ''; render(); });
+  $('#history-clear').addEventListener('click', () => { $('#history-search').value = ''; $('#history-review').value = 'all'; pending = ''; render(); $('#history-search').focus({ preventScroll: true }); });
   $('#history-list').addEventListener('click', async event => {
     if (deleting) return;
     const button = event.target.closest('button'); if (!button) return;
     if (button.hasAttribute('data-history-remove')) { pending = button.dataset.historyRemove; render(); $('[data-history-confirm]')?.focus({ preventScroll: true }); return; }
     if (button.hasAttribute('data-history-cancel')) { const id = pending; pending = ''; render(); [...document.querySelectorAll('[data-history-remove]')].find(el => el.dataset.historyRemove === id)?.focus({ preventScroll: true }); return; }
     if (!button.hasAttribute('data-history-confirm')) return;
-    deleting = true; $('#history-reload').disabled = true; render(); error('');
+    deleting = true; generation++; controls(false); render(); error('');
     try {
-      await api('history/remove', { id: button.dataset.historyConfirm }); pending = '';
-      await onChange();
-      if (dialog.open) { await load(); $('#history-reload').focus({ preventScroll: true }); }
-    } catch (e) { if (dialog.open) error(e.message); }
-    finally { deleting = false; $('#history-reload').disabled = false; if (dialog.open) render(); }
+      const id = button.dataset.historyConfirm;
+      await api('history/remove', { id }); entries = entries.filter(entry => entry.id !== id); pending = '';
+      render(); await onChange(); if (visible) await load();
+    } catch (e) { error(e.message); }
+    finally { deleting = false; controls(false); if (visible) { render(); $('#history-reload').focus({ preventScroll: true }); } }
   });
   return {
+    snapshot: () => ({ visible, ...filters(), auditScroll, returnFocus }),
+    async restore() { if (initialView?.visible) { setVisible(true); await load(); } },
     update(state) {
       const item = state.history || { state: 'idle' }, key = JSON.stringify(item);
       const message = item.state === 'saving' ? 'Saving this report to History…' : item.state === 'saved' ? 'Saved to History on this device.' : item.state === 'failed' ? item.error : item.state === 'removed' ? 'Saved copy removed from History. You can still download the current report.' : '';
       $('#history-save-status').textContent = message; $('#history-save-status').hidden = !message;
       $('#history-save-status').classList.toggle('history-save-failed', item.state === 'failed');
-      if (key !== revision) { revision = key; if (dialog.open && !deleting) load(); }
+      const busy = ['inspecting', 'reviewing'].includes(state.phase) || item.state === 'saving';
+      $('#history-active').hidden = !busy && item.state !== 'failed';
+      $('#history-active').textContent = item.state === 'failed' ? item.error : item.state === 'saving' ? 'Saving the current audit. It will appear here shortly.' : state.phase === 'reviewing' ? 'Your current audit is being reviewed by AI. It will save here when finished.' : 'Your current audit is inspecting the repository. You can browse saved reports while it runs.';
+      if (key !== revision) { revision = key; if (visible && !deleting) load(); }
     },
   };
 }

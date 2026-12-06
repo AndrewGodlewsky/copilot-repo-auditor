@@ -18,9 +18,11 @@
   </header>
   <main>
     <p id="settings-status" class="settings-status" role="status" hidden></p>
+    <div id="error" class="error" role="alert" hidden></div>
+    <div id="audit-view">
     <form id="audit-form" class="audit-form">
-      <div class="audit-form-heading"><label for="repo-url">GitHub repository URL</label><div class="audit-history"><span>Audits save automatically</span><button id="history-open" data-history-open type="button" aria-haspopup="dialog" aria-controls="history-dialog">History</button></div></div>
-      <div class="input-row"><input id="repo-url" name="url" type="url" placeholder="https://github.com/owner/repository" autocomplete="off" required aria-describedby="repo-help"><button class="primary" id="run" type="submit">Run audit</button><button id="cancel" type="button" hidden>Cancel</button></div>
+      <div class="audit-form-heading"><label for="repo-url">GitHub repository URL</label><div class="audit-history"><span>Audits save automatically</span><button id="history-open" data-history-open type="button" aria-controls="history-view" aria-pressed="false">History</button></div></div>
+      <div class="input-row"><input id="repo-url" name="url" type="url" placeholder="https://github.com/owner/repository" autocomplete="off" required aria-describedby="repo-help"><button class="primary" id="run" type="submit" disabled>Run audit</button><button id="cancel" type="button" hidden>Cancel</button></div>
       <p class="help" id="repo-help">Public repositories, or private repositories your GitHub CLI account can read. No code is run.</p>
       <details id="audit-options" class="audit-options" data-view-key="audit-options"><summary>Audit options <span id="audit-option-summary">File inspection only</span></summary>
       <div class="review-options"><label class="check-label"><input type="checkbox" id="ai"> Include Copilot review</label><label class="model-label" for="model">Model <select id="model" disabled><option value="">Loading availability…</option></select></label></div>
@@ -34,29 +36,34 @@
       <ol id="work-steps" class="work-steps" aria-label="Audit stages"><li id="step-inspect"></li><li id="step-review"></li></ol>
       <p id="work-message"></p><p id="work-coverage" hidden></p>
     </section>
-    <div id="error" class="error" role="alert" hidden></div>
+
     <div id="empty" class="empty"><span class="empty-symbol" aria-hidden="true">⌕</span><h2>Can AI make reliable changes to your repository?</h2><p>Get a readiness score out of 100. Assess the context that guides decisions, reproducible setup, and checks that protect important behavior.</p><p class="help">Clear evidence. Practical next steps.</p></div>
     <p id="history-save-status" role="status" hidden></p>
     <section id="report" aria-label="Repository audit report" hidden></section>
+    </div>
+    <section id="history-view" aria-labelledby="history-title" hidden>
+      <div class="history-heading"><div><button id="history-back" class="text-button" type="button">Back to audit</button><h2 id="history-title" tabindex="-1">Audit history</h2><p>Revisit a repository, find a past score, or download its report. Audits save automatically on this device.</p></div><button id="history-reload" type="button">Refresh history</button></div>
+      <p id="history-active" class="history-active" role="status" hidden></p>
+      <div id="history-overview" class="history-overview" hidden><div><strong id="history-total">0</strong><span>Saved scans</span></div><div><strong id="history-repos">0</strong><span>Repositories</span></div><div class="history-latest"><strong id="history-latest">—</strong><span>Latest scan · local time</span></div></div>
+      <div class="history-filters"><div><label for="history-search">Find a repository</label><input id="history-search" type="search" placeholder="Search owner or repository" maxlength="256" autocomplete="off"></div><div><label for="history-review">Review status</label><select id="history-review"><option value="all">All reviews</option><option value="complete">AI review complete</option><option value="incomplete">AI review incomplete</option><option value="failed">AI review failed</option><option value="cancelled">AI review cancelled</option><option value="not-run">File inspection only</option></select></div><div><label for="history-sort">Sort scans</label><select id="history-sort"><option value="newest">Newest first</option><option value="oldest">Oldest first</option><option value="highest">Highest score</option><option value="lowest">Lowest score</option></select></div></div>
+      <p id="history-load-status" class="history-load-status" role="status" aria-live="polite"></p>
+      <p id="history-error" class="error" role="alert" hidden></p><p id="history-warning" class="history-warning" hidden></p>
+      <div id="history-empty" class="history-empty" hidden><h3>No saved audits yet</h3><p>Run an audit to save its score, date, and full HTML report here.</p></div>
+      <div id="history-no-results" class="history-empty" hidden><h3>No matching scans</h3><p>Try another repository name or review status.</p><button id="history-clear" type="button">Clear filters</button></div>
+      <div id="history-list" class="history-grid" aria-label="Saved audit scans"></div>
+      <p class="history-footnote">Repeat scans are kept separately. HTML reports open offline. Removing a scan deletes its saved report from this device; downloaded copies are unaffected.</p>
+    </section>
   </main>
   <footer class="plugin-footer"><nav aria-label="Plugin tools">
     <a href="https://github.com/AndrewGodlewsky/copilot-repo-auditor" target="_blank" rel="noopener noreferrer">Repository Auditor</a>
     <button id="releases-open" type="button" aria-haspopup="dialog" aria-label="Release history">Version</button>
     <button id="page-refresh" type="button" title="Reload and reconnect, keeping your place; check for plugin updates when idle"><span class="refresh-icon" aria-hidden="true">↻</span> Refresh</button>
     <button id="settings-open" type="button" aria-haspopup="dialog">Settings</button>
-    <button id="history-footer-open" data-history-open type="button" aria-haspopup="dialog">History</button>
+    <button id="history-footer-open" data-history-open type="button" aria-controls="history-view" aria-pressed="false">History</button>
     <button id="logs-open" type="button" aria-haspopup="dialog">Show Logs</button>
     <a id="feedback-link" href="https://github.com/AndrewGodlewsky/copilot-repo-auditor/issues/new" target="_blank" rel="noopener noreferrer">Feedback</a>
     <button id="how-open" type="button" aria-haspopup="dialog">How It Works</button>
   </nav><p id="refresh-status" role="status" aria-live="polite"></p></footer>
-  <dialog id="history-dialog" class="utility-dialog history-dialog" aria-labelledby="history-title" aria-describedby="history-intro">
-    <div class="utility-heading"><div><h2 id="history-title">Audit history</h2><p id="history-intro">Saved automatically on this device after each audit. No Save button is needed. Repeat scans are kept separately. Dates use your local time zone.</p></div><button type="button" data-close-dialog aria-label="Close history">×</button></div>
-    <div class="history-tools"><p id="history-load-status" role="status"></p><button id="history-reload" type="button">Refresh history</button></div>
-    <p id="history-error" class="error" role="alert" hidden></p><p id="history-warning" class="history-warning" hidden></p>
-    <div id="history-empty" class="history-empty" hidden><strong>No saved audits yet</strong><p>Run an audit to save its score, date, and full HTML report here. Demo reports are not saved.</p></div>
-    <div id="history-table-wrap" hidden><table class="history-table"><caption class="visually-hidden">Saved repository audits</caption><thead><tr><th scope="col">Repository</th><th scope="col">Readiness</th><th scope="col">Scanned</th><th scope="col">Report</th></tr></thead><tbody id="history-list"></tbody></table></div>
-    <p class="help">HTML reports open offline. Removing an entry deletes its saved report from this device; downloaded copies are unaffected.</p>
-  </dialog>
   <dialog id="settings-dialog" aria-labelledby="settings-title" aria-describedby="settings-intro">
     <form id="settings-form">
       <div class="settings-heading"><div><h2 id="settings-title">Plugin settings</h2><p id="settings-intro">Reading preferences and defaults for new runs.</p></div><button id="settings-close" type="button" aria-label="Close settings">×</button></div>

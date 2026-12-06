@@ -102,7 +102,7 @@ function applyPreferences(preferences, reading = true) {
   $('#ai-help').textContent = !state.aiAvailable ? 'Standalone preview supports file inspection. Open this plugin in Copilot desktop to include AI review.' : state.modelError || (selected.audit && !models.some(m => m.id === selected.audit) ? 'Your saved default model is unavailable. Choose an available model for this run or update Settings.' : 'Copilot review sends sampled file contents to your selected Copilot model and may use AI credits.');
 }
 const settingsUI = setupSettings({ api, onSaved: applyPreferences });
-const historyUI = setupHistory({ api, onChange: refresh });
+const historyUI = setupHistory({ api, onChange: refresh, initialView: refreshView?.history });
 const themeUI = setupTheme({ api, onSaved: preferences => { state.settings = preferences; }, onError: error });
 function showRefreshStatus() {
   const update = state?.pluginUpdate;
@@ -111,19 +111,20 @@ function showRefreshStatus() {
   else if (update?.state && update.state !== 'idle') refreshStatus([update.message, ...(update.warnings || [])].join(' '), pending);
   else if (refreshView) refreshStatus('Page reloaded and reconnected.');
 }
-setupToolbar({ api, reload: details => reloadPage({ tab, ...details }, { pending: initialized ? null : refreshView, restored: viewRestored, refresh: () => api('plugin-refresh', {}) }) });
+setupToolbar({ api, reload: details => reloadPage({ tab, history: historyUI.snapshot(), ...details }, { pending: initialized ? null : refreshView, restored: viewRestored, refresh: () => api('plugin-refresh', {}) }) });
 await refresh();
 if (state) {
   applyReadingPreferences(state.settings, refreshView);
   const initialPreferences = state.settings;
   try { const saved = await api('settings'); if (state.settings === initialPreferences) { state.settings = saved.settings; state.settingsWarning = saved.warning; } } catch { /* Initial state still contains validated preferences. */ }
   applyReadingPreferences(state.settings, refreshView);
-  await new Promise(requestAnimationFrame);
-  restorePosition(refreshView);
-  viewRestored = true;
   let interacted = false;
   const reconnectEvents = new AbortController();
   for (const event of ['pointerdown', 'wheel', 'touchstart', 'keydown']) window.addEventListener(event, () => { interacted = true; }, { passive: true, signal: reconnectEvents.signal });
+  await historyUI.restore();
+  await new Promise(requestAnimationFrame);
+  if (!interacted) restorePosition(refreshView);
+  viewRestored = true;
   if (state.aiAvailable) {
     const result = await api('models').catch(() => ({ models: [], error: 'Could not load Copilot models.' }));
     models = result.models; state.modelError = result.error;
@@ -140,3 +141,4 @@ if (state) {
   initialized = true; $('#run').disabled = busy;
   if (state.settingsWarning) { $('#settings-status').textContent = state.settingsWarning; $('#settings-status').hidden = false; }
 } else if (refreshView) refreshStatus('Could not reconnect. Try Refresh again or close and reopen the plugin.');
+history.scrollRestoration = 'auto';
