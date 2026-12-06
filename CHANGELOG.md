@@ -2,6 +2,12 @@
 
 These notes record versions published to the marketplace's `main` branch. The installed plugin displays the same summaries in its **Release history** popup. Version numbers do not imply a separate GitHub Release or tag.
 
+## 0.10.1 ? 2026-12-06
+
+AI response validation now preserves valid assessments across malformed or excessive sections. Added SDK structured output, one bounded repair attempt for unreadable responses, and precise section type/count diagnostics without weakening evidence requirements.
+
+The reported findings-structure failure happened after successful model generation. Optional findings and summary problems no longer discard valid scoring or checklist answers; malformed required sections receive the existing targeted follow-up. Explicit unsupported-format errors can fall back to prompted JSON once within the generation deadline. Reports preserve exclusions, and logs distinguish type errors from excess entries. See [the failure analysis](docs/ai-review-reliability.md) for confirmed evidence, recovery limits, and verification.
+
 ## 0.10.0 — 2026-12-06
 
 Added local audit history with repository names, scores, scan dates, and saved HTML downloads. Standalone HTML reports open offline and include the full findings, score breakdown, checklist, and limitations. Repeat scans and partial AI reviews remain distinct; saved entries can be removed explicitly.

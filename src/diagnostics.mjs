@@ -18,7 +18,8 @@ const EVENTS = {
   'review.prepared': ['info', 'Bounded evidence and requested assessments prepared.'],
   'review.response': ['info', 'Copilot request returned; response has not yet passed validation.'],
   'review.validated': ['info', 'Validated AI items applied; rejectedCount identifies excluded output.'],
-  'review.item-rejected': ['warn', 'An invalid AI item was excluded; other validated results are preserved.'],
+  'review.item-rejected': ['warn', 'Invalid AI output was excluded; other validated results are preserved.'],
+  'review.response-rejected': ['warn', 'The AI response could not be read; validated results are preserved.'],
   'review.followup': ['info', 'Requesting missing AI assessments once; validated results are preserved.'],
   'review.incomplete': ['warn', 'AI assessments are still missing after the follow-up. Rerun with an available model; do not treat the report as a complete AI review.'],
   'review.failed': ['error', 'Copilot review failed; inspect the stage and diagnostic error below. File inspection and validated assessments are preserved.'],
@@ -37,7 +38,7 @@ const EVENTS = {
 };
 const STAGES = new Set(['resolve', 'tree', 'files', 'ci', 'inspection', 'review', 'review-preparation', 'review-request', 'review-validation', 'sdk-runtime', 'sdk-auth', 'sdk-models', 'sdk-workspace', 'sdk-start', 'sdk-session', 'sdk-identity', 'sdk-tools', 'sdk-generate', 'sdk-cleanup', 'preflight', 'inventory', 'planning', 'controls', 'trials', 'judging', 'regressions', 'validation', 'complete']);
 const CODES = new Set(['REVIEW_CLEANUP', 'REVIEW_IDENTITY', 'REVIEW_TIMEOUT', 'REVIEW_CANCELLED', 'REVIEW_BUDGET', 'REVIEW_RESPONSE', 'REVIEW_JSON', 'REVIEW_STRUCTURE', 'REVIEW_FINDING', 'REVIEW_SCORE', 'REVIEW_CHECKLIST', 'REVIEW_CITATION', 'REVIEW_CI_CITATION', 'ENOENT', 'EACCES', 'EPERM', 'ETIMEDOUT', 'ECONNREFUSED', 'ENOTFOUND', 'ABORT_ERR']);
-const NUMBERS = ['attempt', 'elapsedMs', 'timeoutMs', 'promptChars', 'responseChars', 'filesSent', 'scoreRequested', 'checklistRequested', 'scoreReturned', 'checklistReturned', 'modelCount', 'rejectedCount'];
+const NUMBERS = ['attempt', 'elapsedMs', 'timeoutMs', 'promptChars', 'responseChars', 'schemaChars', 'filesSent', 'scoreRequested', 'checklistRequested', 'scoreReturned', 'checklistReturned', 'modelCount', 'rejectedCount'];
 
 function redact(text, sensitive = []) {
   let result = String(text || '');
@@ -63,11 +64,14 @@ export function diagnosticError(error, sensitive = [], depth = 0) {
   const position = responseJSON ? error.position ?? Number(/position (\d+)/.exec(error.message)?.[1]) : NaN;
   const status = error?.statusCode ?? error?.status ?? error?.response?.status;
   const validation = {};
-  if (['response', 'json', 'structure', 'findings', 'scoreChecks', 'readinessChecks'].includes(error?.validation?.section)) {
+  if (['response', 'json', 'structure', 'summary', 'findings', 'scoreChecks', 'readinessChecks'].includes(error?.validation?.section)) {
     validation.section = error.validation.section;
     if (Number.isSafeInteger(error.validation.index) && error.validation.index >= 0) validation.index = error.validation.index;
     if (typeof error.validation.criterion === 'string' && /^[a-z][a-z-]{1,80}$/.test(error.validation.criterion)) validation.criterion = error.validation.criterion;
     if (Array.isArray(error.validation.invalidFields)) validation.invalidFields = error.validation.invalidFields.filter(field => ['id', 'duplicate', 'status', 'reason', 'action', 'citations', 'externalEvidence', 'category', 'title', 'detail', 'summary', 'findings'].includes(field));
+    if (['undefined', 'null', 'string', 'number', 'boolean', 'array', 'object'].includes(error.validation.actualType)) validation.actualType = error.validation.actualType;
+    if (['wrong-type', 'too-many', 'too-long', 'empty'].includes(error.validation.reason)) validation.reason = error.validation.reason;
+    for (const key of ['actualCount', 'actualChars', 'limit']) if (Number.isSafeInteger(error.validation[key]) && error.validation[key] >= 0) validation[key] = error.validation[key];
   }
   return { name, ...(code !== undefined ? { code } : {}), message, ...(Number.isSafeInteger(position) ? { position } : {}), ...(Object.keys(validation).length ? { validation } : {}), ...(Number.isInteger(status) && status >= 400 && status <= 599 ? { status } : {}), ...(error?.cause && depth < 2 ? { cause: diagnosticError(error.cause, sensitive, depth + 1) } : {}) };
 }
@@ -97,17 +101,19 @@ export function createDiagnostics(limit = 500) {
       const entry = { time: new Date().toISOString(), level, event, message };
       if (Number.isSafeInteger(run) && run > 0) entry.run = run;
       if (STAGES.has(stage)) entry.stage = stage;
-      if (CODES.has(code)) entry.code = code;
+      if (CODES.has(code) || code === 'REVIEW_FORMAT_UNSUPPORTED') entry.code = code;
       if (Number.isInteger(status) && status >= 400 && status <= 599) entry.status = status;
       for (const key of NUMBERS) if (Number.isSafeInteger(metadata[key]) && metadata[key] >= 0) entry[key] = metadata[key];
-      if (['started', 'complete', 'failed', 'cancelled'].includes(metadata.outcome)) entry.outcome = metadata.outcome;
+      if (['started', 'complete', 'failed', 'cancelled', 'fallback'].includes(metadata.outcome)) entry.outcome = metadata.outcome;
       if (['not-run', 'running', 'complete', 'incomplete', 'failed', 'cancelled'].includes(metadata.reviewState)) entry.reviewState = metadata.reviewState;
+      if (['json-schema', 'prompt-json'].includes(metadata.responseFormat)) entry.responseFormat = metadata.responseFormat;
       if (typeof metadata.model === 'string' && /^[a-z0-9][a-z0-9._:+/-]{0,127}$/i.test(metadata.model)) entry.model = metadata.model;
       if (['win32', 'darwin', 'linux'].includes(metadata.platform)) entry.platform = metadata.platform;
       if (['x64', 'arm64', 'ia32'].includes(metadata.arch)) entry.arch = metadata.arch;
       if (typeof metadata.nodeVersion === 'string' && /^\d+\.\d+\.\d+$/.test(metadata.nodeVersion)) entry.nodeVersion = metadata.nodeVersion;
       if (error) entry.error = diagnosticError(error);
       if (entry.outcome === 'failed') entry.level = 'error';
+      if (entry.outcome === 'fallback') entry.level = 'warn';
       entries.push(entry); if (entries.length > limit) { entries.shift(); dropped++; }
     },
     snapshot: () => ({ entries: structuredClone(entries), dropped, limit }),

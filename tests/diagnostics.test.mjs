@@ -81,7 +81,7 @@ test('AI response failures identify validation, model, attempt, response size, a
   assert.equal((await settle(server)).report.review.state, 'failed');
   const data = await logsFor(server), failure = data.entries.find(e => e.event === 'review.failed');
   assert.equal(failure.stage, 'review-validation');
-  assert.equal(failure.model, 'test-model'); assert.equal(failure.attempt, 1);
+  assert.equal(failure.model, 'test-model'); assert.equal(failure.attempt, 2);
   assert.equal(failure.code, 'REVIEW_JSON'); assert.match(failure.error.message, /JSON/);
   assert.ok(data.entries.some(e => e.event === 'review.response' && e.responseChars === response.length));
   assert.equal(data.entries.at(-1).reviewState, 'failed');
@@ -108,6 +108,19 @@ test('diagnostic error text redacts credentials, locations, structured payloads,
   assert.match(entry.error.message, /Provider request failed/);
   for (const secret of ['secret-value', 'secret-header', 'private.example', 'private quoted data', 'source.js', 'private model text']) assert.equal(text.includes(secret), false);
   assert.ok(text.length < 2000);
+});
+
+test('section diagnostics distinguish wrong types from excessive counts without copying values', () => {
+  const snapshot = { repository: { fullName: 'a/b', url: 'https://github.com/a/b', sha: 'a'.repeat(40) }, entries: [], files: [], coverage: { treeComplete: true, skipped: [] }, ci: { available: false, runs: [] } };
+  for (const [findings, expected] of [
+    ['PRIVATE-MODEL-CONTENT', { section: 'findings', actualType: 'string', reason: 'wrong-type', actualChars: 21 }],
+    [Array(13).fill(null), { section: 'findings', actualType: 'array', reason: 'too-many', actualCount: 13, limit: 12 }],
+  ]) {
+    const report = applyReview(auditSnapshot(snapshot), prepareReview(snapshot), JSON.stringify({ summary: 'Example', findings }), 'test-model');
+    const logs = createDiagnostics(); logs.record('review.item-rejected', { error: report.review.rejectedItems[0] });
+    assert.deepEqual(logs.snapshot().entries[0].error.validation, expected);
+    assert.equal(JSON.stringify(logs.snapshot()).includes('PRIVATE-MODEL-CONTENT'), false);
+  }
 });
 
 test('provider failures retain numeric RPC codes and the SDK stage after successful cleanup', async t => {

@@ -417,6 +417,8 @@ try {
   await page.getByRole('button', { name: 'Run audit', exact: true }).click();
   await page.getByRole('heading', { name: 'AI review is in progress', exact: true }).waitFor();
   finishReview('{"summary":"Private response fragment",');
+  await page.getByText('Completing missing AI assessments', { exact: false }).waitFor();
+  finishReview('{"summary":"Private response fragment",');
   await page.getByText('AI review failed.', { exact: true }).waitFor();
   await page.getByRole('button', { name: 'Show Logs', exact: true }).click();
   await page.waitForFunction(() => document.querySelector('#log-entries').textContent.includes('REVIEW_JSON'));

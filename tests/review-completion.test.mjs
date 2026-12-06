@@ -6,12 +6,64 @@ import { RUBRIC } from '../src/score.mjs';
 import { READINESS_CHECKLIST } from '../src/readiness.mjs';
 import { startServer } from './helpers/server.mjs';
 import { markdownReport } from '../src/export.mjs';
+import { htmlReport } from '../src/html-report.mjs';
 const snapshot = { repository: { fullName: 'a/b', url: 'https://github.com/a/b', sha: 'a'.repeat(40) }, entries: [{ path: 'AGENTS.md', type: 'blob' }], files: [{ path: 'AGENTS.md', content: 'Run npm test.', truncated: false }], coverage: { treeComplete: true, skipped: [] }, ci: { available: false, runs: [] } };
 const response = { summary: 'Review of the supplied instructions.', findings: [] };
 const scoreAnswer = { id: 'instruction-quality', status: 'partial', reason: 'A command is supplied but its manifest is not included.', citations: [{ path: 'AGENTS.md', line: 1 }] };
 const unknownScores = RUBRIC.filter(c => c.review).map(c => ({ id: c.id, status: 'unknown', reason: 'The single instruction excerpt does not include the source or configuration needed for this criterion.', citations: [] }));
 const unknownChecklist = READINESS_CHECKLIST.map(c => ({ id: c.id, status: 'unknown', reason: 'The required source, configuration, or execution evidence is not in the supplied excerpt.', action: 'Collect the relevant evidence before deciding.', citations: [] }));
 const finding = { category: 'instructions', status: 'Needs attention', title: 'Explain the test prerequisites', detail: 'The command lacks its required environment.', action: 'Document the prerequisites.', citations: [{ path: 'AGENTS.md', line: 1 }] };
+
+test('a malformed findings section cannot discard the six valid scoring and 62 checklist answers', () => {
+  for (const findings of [undefined, null, {}, 'No findings', Array.from({ length: 13 }, (_, i) => ({ ...finding, title: `Finding ${i + 1}` }))]) {
+    const initial = auditSnapshot(snapshot);
+    const report = applyReview(initial, prepareReview(snapshot), JSON.stringify({ ...response, findings, scoreChecks: [scoreAnswer, ...unknownScores.filter(c => c.id !== scoreAnswer.id)], readinessChecks: unknownChecklist }), 'fixture');
+    assert.equal(report.review.state, 'complete');
+    assert.equal(report.review.scoreReturned, 6); assert.equal(report.review.checklistReturned, 62);
+    assert.equal(report.score.checks.find(c => c.id === scoreAnswer.id).earned, 7.5);
+    assert.ok(report.findings.length <= initial.findings.length + 12);
+  }
+});
+
+test('optional summary problems and overlong findings disclose precise section diagnostics in reports', () => {
+  for (const summary of [null, {}, '', 'x'.repeat(1601)]) {
+    const report = applyReview(auditSnapshot(snapshot), prepareReview(snapshot), JSON.stringify({ summary, findings: Array(13).fill(finding), scoreChecks: unknownScores, readinessChecks: unknownChecklist }), 'fixture');
+    assert.equal(report.review.state, 'complete');
+    assert.equal(typeof report.review.summary, 'string');
+    assert.deepEqual(report.review.rejectedItems[1].validation, { section: 'findings', actualType: 'array', reason: 'too-many', actualCount: 13, limit: 12 });
+    for (const exported of [markdownReport(report), htmlReport(report)]) {
+      assert.match(exported, /findings section/); assert.doesNotMatch(exported, /NaN|undefined/);
+    }
+  }
+});
+
+test('malformed required sections preserve other sections and stay missing for a follow-up', () => {
+  for (const value of [null, {}, 'private model content', 42]) {
+    const initial = auditSnapshot(snapshot), prepared = prepareReview(snapshot);
+    const scoreBad = applyReview(initial, prepared, JSON.stringify({ ...response, findings: [finding], scoreChecks: value, readinessChecks: unknownChecklist }), 'fixture');
+    assert.equal(scoreBad.review.state, 'incomplete'); assert.equal(scoreBad.review.scoreReturned, 0); assert.equal(scoreBad.review.checklistReturned, 62);
+    assert.equal(scoreBad.findings.length, initial.findings.length + 1);
+    const checklistBad = applyReview(initial, prepared, JSON.stringify({ ...response, scoreChecks: unknownScores, readinessChecks: value }), 'fixture');
+    assert.equal(checklistBad.review.state, 'incomplete'); assert.equal(checklistBad.review.scoreReturned, 6); assert.equal(checklistBad.review.checklistReturned, 0);
+    assert.equal(JSON.stringify(checklistBad.review.rejectedItems).includes('private model content'), false);
+  }
+});
+
+test('extra and duplicate array entries do not poison valid neighbors or earn extra points', () => {
+  const report = applyReview(auditSnapshot(snapshot), prepareReview(snapshot), JSON.stringify({ ...response, scoreChecks: [scoreAnswer, ...unknownScores.filter(c => c.id !== scoreAnswer.id), { ...scoreAnswer, id: 'invented' }], readinessChecks: [...unknownChecklist, unknownChecklist[0]] }), 'fixture');
+  assert.equal(report.review.scoreReturned, 6); assert.equal(report.review.checklistReturned, 61);
+  assert.deepEqual(report.review.missingChecklistChecks, [unknownChecklist[0].id]);
+  assert.equal(report.score.checks.find(c => c.id === scoreAnswer.id).earned, 7.5);
+  assert.equal(report.review.rejectedItems.length, 3);
+});
+
+test('pathological arrays are bounded and duplicates beyond the validation limit still invalidate an ID', () => {
+  const report = applyReview(auditSnapshot(snapshot), prepareReview(snapshot), JSON.stringify({ ...response, scoreChecks: [scoreAnswer, ...Array(150).fill(null), scoreAnswer], readinessChecks: unknownChecklist }), 'fixture');
+  assert.equal(report.review.scoreReturned, 0); assert.equal(report.review.checklistReturned, 62);
+  assert.equal(report.review.rejectedItems.length, 129);
+  assert.deepEqual(report.review.rejectedItems[0].validation, { section: 'scoreChecks', actualType: 'array', reason: 'too-many', actualCount: 152, limit: 128 });
+  assert.ok(report.review.rejectedItems[1].validation.invalidFields.includes('duplicate'));
+});
 
 test('a bad citation list on the twelfth finding cannot discard valid scoring, checklist answers, or earlier findings', () => {
   for (const citations of [undefined, [], 'AGENTS.md', Array(6).fill({ path: 'AGENTS.md', line: 1 })]) {
@@ -81,6 +133,46 @@ async function poll(server, predicate) {
   for (let i = 0; i < 200; i++) { const state = await (await fetch(`${server.url}api/state`)).json(); if (predicate(state)) return state; await new Promise(r => setTimeout(r, 10)); }
   throw new Error('Audit did not settle');
 }
+
+test('server repairs unreadable first responses once and passes a schema on both requests', async t => {
+  for (const raw of ['{"summary":"private fragment",', 'null', '[]', '', undefined, 'x'.repeat(120001)]) {
+    let calls = 0;
+    const server = await startServer({ parent, collect: async () => snapshot, review: async (_parent, _model, prompt, options) => {
+      assert.equal(options.responseSchema.type, 'object');
+      if (++calls === 1) return raw;
+      assert.match(prompt, /Previous answers/); assert.match(prompt, /targeted follow-up/); assert.doesNotMatch(prompt, /private fragment/);
+      return JSON.stringify({ ...response, scoreChecks: unknownScores, readinessChecks: unknownChecklist });
+    } }); t.after(() => server.close());
+    await run(server);
+    const state = await poll(server, state => state.phase === 'complete');
+    assert.equal(calls, 2); assert.equal(state.report.review.state, 'complete');
+    assert.equal(state.report.review.scoreReturned, 6); assert.equal(state.report.review.checklistReturned, 62);
+    assert.equal(state.report.review.rejectedItems.length, 1);
+  }
+});
+
+test('server repairs only the malformed section and preserves its valid neighbors', async t => {
+  let calls = 0;
+  const server = await startServer({ parent, collect: async () => snapshot, review: async (_parent, _model, _prompt, { responseSchema }) => {
+    if (++calls === 1) return JSON.stringify({ ...response, scoreChecks: [scoreAnswer, ...unknownScores.filter(c => c.id !== scoreAnswer.id)], readinessChecks: {} });
+    assert.equal(responseSchema.properties.scoreChecks.items.properties.id.enum, undefined);
+    return JSON.stringify({ ...response, scoreChecks: [], readinessChecks: unknownChecklist });
+  } }); t.after(() => server.close());
+  await run(server);
+  const state = await poll(server, state => state.phase === 'complete');
+  assert.equal(calls, 2); assert.equal(state.report.review.state, 'complete');
+  assert.equal(state.report.score.checks.find(c => c.id === scoreAnswer.id).earned, 7.5);
+});
+
+test('an unreadable follow-up stops at two attempts and keeps valid first-pass results', async t => {
+  let calls = 0;
+  const server = await startServer({ parent, collect: async () => snapshot, review: async () => ++calls === 1 ? JSON.stringify({ ...response, scoreChecks: [scoreAnswer] }) : '{truncated' }); t.after(() => server.close());
+  await run(server);
+  const state = await poll(server, state => state.phase === 'complete');
+  assert.equal(calls, 2); assert.equal(state.report.review.state, 'failed');
+  assert.equal(state.report.review.scoreReturned, 1); assert.equal(state.report.review.attempts, 2);
+  assert.equal(state.report.score.checks.find(c => c.id === scoreAnswer.id).earned, 7.5);
+});
 test('server repairs missing assessments once with the same identity and preserves earlier answers', async t => {
   let calls = 0;
   const server = await startServer({ parent, collect: async () => ({ ...snapshot, authIdentity: { login: 'owner' } }), review: async (host, model, prompt, options) => {

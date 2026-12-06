@@ -20,7 +20,7 @@ test('rejects hallucinated citations and invalid model response', () => {
   }
   const report = applyReview(initial, prepareReview(snapshot), '{"summary":"ok","findings":[{"status":"Perfect"}]}', 'test');
   assert.deepEqual(report.findings, initial.findings); assert.equal(report.review.rejectedItems.length, 1);
-  for (const raw of ['{invalid', 'null', '[]', JSON.stringify({ summary: '', findings: [] }), 'x'.repeat(120001)]) assert.throws(() => applyReview(initial, prepareReview(snapshot), raw, 'test'));
+  for (const raw of ['{invalid', 'null', '[]', '', undefined, 'x'.repeat(120001)]) assert.throws(() => applyReview(initial, prepareReview(snapshot), raw, 'test'));
 });
 test('grounded rubric judgments update only fixed semantic checks, independently of findings', () => {
   const scoreChecks = [{ id: 'instruction-quality', status: 'partial', reason: 'A concrete test command is given but no scope or conventions are shown.', citations: [{ path: 'AGENTS.md', line: 1 }] }];
@@ -40,18 +40,79 @@ test('rejects invented scoring checks, duplicate judgments, bad citations and ar
     assert.equal(report.review.rejectedItems.length, scoreChecks.length);
   }
 });
-function runtimeFixture({ mismatch = false, stopFails = false, generateError, startWait = false } = {}) {
+function runtimeFixture({ mismatch = false, stopFails = false, generateError, startWait = false, schemaError, respond } = {}) {
   let config, sent = false, stopped = false;
+  const messages = [];
   const auth = { isAuthenticated: true, host: 'github.com', login: 'owner' };
   const rpc = { gitHubAuth: { getStatus: async () => auth }, model: { getCurrent: async () => ({ modelId: 'test-model' }), list: async () => ({ list: [{ id: 'test-model', provider: { kind: 'copilot' } }] }) } };
   class CopilotClient {
     async start() { if (startWait) await new Promise(() => {}); }
-    async createSession(options) { config = options; return { sessionId: options.sessionId, rpc: { ...rpc, gitHubAuth: { getStatus: async () => mismatch ? { ...auth, login: 'other' } : auth }, metadata: { snapshot: async () => ({ isRemote: false, workingDirectory: options.workingDirectory }) }, tools: { initializeAndValidate: async () => {}, getCurrentMetadata: async () => ({ tools: [] }) } }, sendAndWait: async () => { sent = true; if (generateError) throw generateError; return { data: { content: JSON.stringify(valid) } }; } }; }
+    async createSession(options) { config = options; return { sessionId: options.sessionId, rpc: { ...rpc, gitHubAuth: { getStatus: async () => mismatch ? { ...auth, login: 'other' } : auth }, metadata: { snapshot: async () => ({ isRemote: false, workingDirectory: options.workingDirectory }) }, tools: { initializeAndValidate: async () => {}, getCurrentMetadata: async () => ({ tools: [] }) } }, sendAndWait: async (message, timeout) => { sent = true; messages.push(message); if (respond) return respond(message, timeout); if (schemaError && message.responseSchema) throw schemaError; if (generateError) throw generateError; return { data: { content: JSON.stringify(valid) } }; } }; }
     async stop() { stopped = true; }
     async forceStop() { stopped = true; if (stopFails) throw new Error('stop failed'); }
   }
-  return { parent: { rpc }, runtime: async () => ({ sdk: { CopilotClient, RuntimeConnection: { forSpawnedStdio: x => x } }, path: process.execPath }), inspect: () => ({ config, sent, stopped }) };
+  return { parent: { rpc }, runtime: async () => ({ sdk: { CopilotClient, RuntimeConnection: { forSpawnedStdio: x => x } }, path: process.execPath }), inspect: () => ({ config, sent, stopped, messages }) };
 }
+
+test('review sends the SDK response schema, including only requested follow-up IDs', async () => {
+  const prepared = prepareReview(snapshot, { scoreIds: ['instruction-quality'], checklistIds: [], followup: true });
+  const f = runtimeFixture();
+  await reviewWithCopilot(f.parent, 'test-model', prepared.prompt, { runtime: f.runtime, responseSchema: prepared.responseSchema });
+  const schema = f.inspect().messages[0].responseSchema;
+  assert.equal(schema.type, 'object'); assert.equal(schema.additionalProperties, false);
+  assert.deepEqual(schema.required, ['summary', 'scoreChecks', 'readinessChecks', 'findings']);
+  assert.deepEqual(schema.properties.scoreChecks.items.properties.id.enum, ['instruction-quality']);
+  assert.ok(f.inspect().stopped);
+});
+
+test('an explicitly unsupported response format falls back once with a diagnostic', async () => {
+  const prepared = prepareReview(snapshot), events = [];
+  const f = runtimeFixture({ schemaError: new Error('responseFormat is not supported by this model') });
+  await reviewWithCopilot(f.parent, 'test-model', prepared.prompt, { runtime: f.runtime, responseSchema: prepared.responseSchema, onDiagnostic: e => events.push(e) });
+  assert.equal(f.inspect().messages.length, 2); assert.equal(f.inspect().messages[1].responseSchema, undefined);
+  assert.ok(events.some(e => e.outcome === 'fallback' && e.responseFormat === 'prompt-json'));
+  assert.ok(f.inspect().stopped);
+});
+
+test('schema fallback does not retry provider, authentication, or timeout failures', async () => {
+  for (const error of [new Error('Provider unavailable'), Object.assign(new Error('responseFormat not supported'), { status: 403 }), Object.assign(new Error('responseFormat not supported'), { response: { status: 401 } }), Object.assign(new Error('responseFormat not supported'), { code: 'REVIEW_TIMEOUT' }), new Error('Invalid schema: missing required properties')]) {
+    const prepared = prepareReview(snapshot), f = runtimeFixture({ generateError: error });
+    await assert.rejects(reviewWithCopilot(f.parent, 'test-model', prepared.prompt, { runtime: f.runtime, responseSchema: prepared.responseSchema }), e => e === error);
+    assert.equal(f.inspect().messages.length, 1); assert.ok(f.inspect().stopped);
+  }
+});
+
+test('a late format rejection after timeout or cancellation cannot start a fallback after cleanup', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  for (const cancel of [false, true]) {
+    let rejectFirst, reached;
+    const started = new Promise(resolve => { reached = resolve; });
+    const f = runtimeFixture({ respond: () => new Promise((_resolve, reject) => { rejectFirst = reject; reached(); }) });
+    const controller = new AbortController(), events = [], prepared = prepareReview(snapshot);
+    const pending = reviewWithCopilot(f.parent, 'test-model', prepared.prompt, { runtime: f.runtime, responseSchema: prepared.responseSchema, signal: controller.signal, onDiagnostic: e => events.push(e) });
+    const rejected = assert.rejects(pending, e => e.code === (cancel ? 'REVIEW_CANCELLED' : 'REVIEW_TIMEOUT'));
+    await started;
+    if (cancel) controller.abort(); else t.mock.timers.tick(180001);
+    await rejected;
+    assert.ok(f.inspect().stopped); assert.equal(f.inspect().messages.length, 1);
+    rejectFirst(new Error('responseFormat is not supported by this model'));
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(f.inspect().messages.length, 1); assert.equal(events.some(e => e.outcome === 'fallback'), false);
+  }
+});
+
+test('a format fallback receives only the remaining generation deadline', async t => {
+  const start = 1000; let elapsed = 0;
+  t.mock.method(performance, 'now', () => start + elapsed);
+  const f = runtimeFixture({ respond: async (message, timeout) => {
+    if (message.responseSchema) { elapsed = 120000; throw new Error('responseFormat is not supported'); }
+    assert.equal(timeout, 60000);
+    return { data: { content: JSON.stringify(valid) } };
+  } });
+  const prepared = prepareReview(snapshot);
+  await reviewWithCopilot(f.parent, 'test-model', prepared.prompt, { runtime: f.runtime, responseSchema: prepared.responseSchema });
+  assert.equal(f.inspect().messages.length, 2);
+});
 test('AI session disables tools and config discovery and cleans up', async () => {
   const f = runtimeFixture();
   await reviewWithCopilot(f.parent, 'test-model', prepareReview(snapshot).prompt, { runtime: f.runtime });
