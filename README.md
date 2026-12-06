@@ -270,11 +270,21 @@ Version summaries are recorded in [CHANGELOG.md](CHANGELOG.md) and bundled with 
 
 ### Troubleshoot with logs
 
-Open **Show Logs** after a failure. Entries include UTC timestamps, severity, an event name, a run number where applicable, the last known stage, and recognized safe error codes. Audit collection, Copilot review, model discovery, experiment stages, cancellation, settings saves, rejected requests, and page script failures are recorded. The report still provides the specific failure message; diagnostics deliberately use fixed messages to avoid capturing private source text from errors.
+Open **Show Logs** after a failure, then use **Copy logs** or **Download JSON**. The viewer displays every diagnostic field included in the export. Entries include UTC timestamps, severity, event names, run numbers, and the following AI-review details:
+
+- The selected model, attempt number, prompt/response character counts, number of supplied files, requested criteria, and validated response counts.
+- Start, completion, failure, elapsed milliseconds, and applicable timeout for SDK loading, authentication, model checks, temporary workspace setup, helper startup, session creation, identity/isolation checks, tool verification, generation, and cleanup.
+- Redacted error messages, error type, provider/JSON-RPC code, HTTP status, and up to two nested causes when available.
+- Validation error codes, JSON parsing offset when available, response section, zero-based item index, known criterion ID, and rejected field names. Invalid model-provided values and raw model responses are excluded.
+- Plugin version, operating system, CPU architecture, and Node version for reproduction. The final audit event records the AI-review outcome separately from file inspection finishing.
+
+For example, `sdk-generate` with HTTP 429 identifies a provider limit; `review-validation` with `REVIEW_JSON` identifies invalid response JSON. `REVIEW_CITATION` explains whether a file or line was outside supplied evidence. If cleanup also fails, the original failure remains earlier in the log. These details are available on the next run after updating; older generic logs cannot be reconstructed.
+
+Audit collection, model discovery, experiment stages, cancellation, settings saves, rejected requests, and page script failures are also recorded. Detailed SDK operation tracing currently applies to the ordinary readiness audit; separate experiments retain their stage logs and downloadable experiment evidence.
 
 The most recent **500 entries** stay in memory for the current canvas session, across page refreshes. The log window updates every two seconds while open. Download or copy them before closing the canvas; logs are not written automatically to disk. **Clear logs** clears this session's entries and records that they were cleared.
 
-Diagnostics exclude repository names and URLs, source contents, local paths, credentials, prompts, and command output. They are separate from the full experiment JSON, which can contain sensitive transcripts and repository content. Feedback includes the plugin version and a blank issue template; it does not attach logs, reports, settings, or repository details automatically. GitHub sign-in is required to submit an issue. If clipboard access is unavailable in the desktop host, use **Download JSON**.
+Diagnostics do not deliberately record repository names, file paths, source contents, prompts, raw model responses, or command output. Error messages are bounded and redacted for known credential patterns, URLs, paths, quoted/structured payloads, and known prompt text. **Review logs before sharing**: redaction cannot guarantee that every possible third-party error contains no sensitive information. They are separate from the full experiment JSON, which can contain sensitive transcripts and repository content. Feedback includes the plugin version and a blank issue template; it does not attach logs, reports, settings, or repository details automatically. GitHub sign-in is required to submit an issue. If clipboard access is unavailable in the desktop host, use **Download JSON**.
 
 ## Settings and default models
 

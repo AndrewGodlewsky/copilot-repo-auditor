@@ -10,7 +10,7 @@ import { runExperiment } from './experiment.mjs';
 import { demoExperiment } from './experiment-demo.mjs';
 import { createSettingsStore } from './settings.mjs';
 import { DEFAULT_PREFERENCES, preferredModels } from './preferences.mjs';
-import { createDiagnostics } from './diagnostics.mjs';
+import { createDiagnostics, diagnosticError } from './diagnostics.mjs';
 import { VERSION } from './releases.mjs';
 
 async function body(req) {
@@ -24,7 +24,7 @@ export async function startServer({ parent, demo = false, collect = collectRepos
   let active, closed = false, settingsRevision = 0; const settingsWrites = new Set();
   const saved = await settingsStore.load();
   const logs = createDiagnostics(); let run = 0;
-  logs.record('session.started'); if (saved.warning) logs.record('settings.warning');
+  logs.record('session.started', { platform: process.platform, arch: process.arch, nodeVersion: process.versions.node }); if (saved.warning) logs.record('settings.warning');
   const state = { phase: 'idle', message: 'Ready to inspect a repository', report: demo ? demoReport() : null, experiment: null, error: '', models: [], aiAvailable: !!parent, modelError: '', demo, settings: saved.settings, settingsWarning: saved.warning };
   const assets = new Map(await Promise.all(['index.html', 'app.css', 'app.js', 'experiment.js', 'experiment.css', 'settings.js', 'settings.css', 'toolbar.js', 'toolbar.css', 'readiness.js', 'readiness.css', 'appearance.css', 'activity.js', 'theme.js'].map(async name => [name, await readFile(new URL(`../panel/${name}`, import.meta.url))])));
   assets.set('preferences.mjs', await readFile(new URL('./preferences.mjs', import.meta.url)));
@@ -52,33 +52,50 @@ export async function startServer({ parent, demo = false, collect = collectRepos
       } }); signal.throwIfAborted();
       state.report = auditSnapshot(snapshot);
       if (input.ai) {
-        stage = 'review'; logs.record('review.started', { run, stage });
+        stage = 'review-preparation'; logs.record('review.started', { run, stage, model: input.model });
         state.phase = 'reviewing'; state.message = 'Copilot is reviewing the sampled evidence';
         state.report.review = { state: 'running', model: input.model };
+        let attempt = 0, failure, prepared;
+        const reviewStarted = performance.now();
+        const sensitive = [snapshot.repository.fullName, ...snapshot.files.map(f => f.path)];
+        const recordReview = metadata => {
+          if (metadata.outcome === 'failed' || metadata.outcome === 'cancelled') failure = metadata;
+          logs.record('review.progress', { run, model: input.model, attempt, ...metadata });
+        };
         try {
-          let prepared = prepareReview(snapshot);
-          for (let attempt = 1; attempt <= 2; attempt++) {
+          prepared = prepareReview(snapshot);
+          for (attempt = 1; attempt <= 2; attempt++) {
             signal.throwIfAborted();
+            failure = undefined;
             state.report.review = { ...state.report.review, state: 'running', model: input.model, attempts: attempt };
-            const raw = await review(parent, input.model, prepared.prompt, { signal, privateRepository: snapshot.repository.private, sourceIdentity: snapshot.authIdentity }); signal.throwIfAborted();
+            logs.record('review.prepared', { run, stage: 'review-preparation', model: input.model, attempt, promptChars: prepared.prompt.length, filesSent: prepared.files.length, scoreRequested: prepared.scoreIds.length, checklistRequested: prepared.checklistIds.length });
+            stage = 'review-request';
+            const requestStarted = performance.now();
+            const raw = await review(parent, input.model, prepared.prompt, { signal, privateRepository: snapshot.repository.private, sourceIdentity: snapshot.authIdentity, onDiagnostic: recordReview }); signal.throwIfAborted();
+            logs.record('review.response', { run, stage, model: input.model, attempt, responseChars: typeof raw === 'string' ? raw.length : 0, elapsedMs: Math.round(performance.now() - requestStarted) });
+            stage = 'review-validation';
+            const validationStarted = performance.now();
             state.report = applyReview(state.report, prepared, raw, input.model);
+            logs.record('review.validated', { run, stage, model: input.model, attempt, elapsedMs: Math.round(performance.now() - validationStarted), scoreReturned: state.report.review.scoreReturned, checklistReturned: state.report.review.checklistReturned, reviewState: state.report.review.state });
             state.report.review.attempts = attempt;
             if (state.report.review.state === 'complete') break;
             if (attempt === 1) {
-              logs.record('review.followup', { run, stage });
+              logs.record('review.followup', { run, stage, model: input.model, attempt, scoreRequested: state.report.review.missingScoreChecks.length, checklistRequested: state.report.review.missingChecklistChecks.length });
               state.message = 'Copilot is completing missing assessments; validated findings are available';
+              stage = 'review-preparation';
               prepared = prepareReview(snapshot, { scoreIds: state.report.review.missingScoreChecks, checklistIds: state.report.review.missingChecklistChecks, followup: true });
-            } else logs.record('review.incomplete', { run, stage });
+            } else logs.record('review.incomplete', { run, stage, model: input.model, attempt, scoreReturned: state.report.review.scoreReturned, checklistReturned: state.report.review.checklistReturned });
           }
         } catch (error) {
-          if (!signal.aborted) logs.record('review.failed', { run, stage, code: error.code });
-          const knownError = ['REVIEW_CLEANUP', 'REVIEW_IDENTITY'].includes(error.code);
-          state.report.review = { ...state.report.review, state: signal.aborted ? 'cancelled' : 'failed', error: knownError ? error.message : signal.aborted ? 'AI review cancelled; file inspection and validated assessments are preserved.' : 'AI review could not complete. Check Copilot sign-in, the selected model, and SDK compatibility. File inspection and validated assessments are preserved.' };
+          const details = failure?.error || diagnosticError(error, [...sensitive, prepared?.prompt]);
+          logs.record(signal.aborted ? 'run.cancelled' : 'review.failed', { run, stage: failure?.stage || stage, model: input.model, attempt, code: error?.code, elapsedMs: Math.round(performance.now() - reviewStarted), error: details });
+          const knownError = ['REVIEW_CLEANUP', 'REVIEW_IDENTITY'].includes(error?.code);
+          state.report.review = { ...state.report.review, state: signal.aborted ? 'cancelled' : 'failed', error: knownError ? error.message : signal.aborted ? 'AI review cancelled; file inspection and validated assessments are preserved.' : `AI review failed during ${failure?.stage || stage}${typeof error?.code === 'string' && error.code.startsWith('REVIEW_') ? ` (${error.code})` : ''}. Open Show Logs for the diagnostic details. File inspection and validated assessments are preserved.` };
           if (signal.aborted) throw error;
         }
       }
       state.phase = 'complete'; state.message = state.report.review.state === 'incomplete' ? 'Audit finished with missing AI assessments' : state.report.review.state === 'failed' ? 'Audit finished; AI review could not complete' : 'Audit complete';
-      logs.record('audit.complete', { run });
+      logs.record('audit.complete', { run, elapsedMs: Date.now() - state.runStartedAt, reviewState: state.report.review.state });
     } catch (error) {
       state.phase = signal.aborted ? 'cancelled' : 'error';
       state.error = signal.aborted ? '' : error.message;
@@ -108,8 +125,8 @@ export async function startServer({ parent, demo = false, collect = collectRepos
         return send(200, { settings: state.settings, warning: state.settingsWarning, defaults: DEFAULT_PREFERENCES });
       }
       if (req.method === 'GET' && route === 'api/models') {
-        try { state.models = await Promise.race([listModels(parent), new Promise((_, reject) => { const timer = setTimeout(() => reject(new Error('Timed out')), 15000); timer.unref(); })]); state.modelError = ''; logs.record('models.loaded'); }
-        catch { state.models = []; state.modelError = 'Copilot models could not be loaded. Check sign-in and reopen the canvas, or use file inspection only.'; logs.record('models.failed'); }
+        try { state.models = await Promise.race([listModels(parent), new Promise((_, reject) => { const timer = setTimeout(() => reject(new Error('Timed out')), 15000); timer.unref(); })]); state.modelError = ''; logs.record('models.loaded', { modelCount: state.models.length }); }
+        catch (error) { state.models = []; state.modelError = 'Copilot models could not be loaded. Check sign-in and reopen the canvas, or use file inspection only.'; logs.record('models.failed', { error: diagnosticError(error) }); }
         return send(200, { models: state.models, error: state.modelError });
       }
       if (req.method === 'GET' && ['api/experiment.json', 'api/experiment.md', 'api/experiment.patch'].includes(route)) {

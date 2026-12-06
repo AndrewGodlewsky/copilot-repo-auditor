@@ -1,6 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createDiagnostics } from '../src/diagnostics.mjs';
+import { createDiagnostics, diagnosticError } from '../src/diagnostics.mjs';
+import { applyReview, prepareReview } from '../src/review.mjs';
+import { auditSnapshot } from '../src/audit.mjs';
 import { startServer } from '../src/server.mjs';
 import { DEFAULT_PREFERENCES } from '../src/preferences.mjs';
 import { VERSION } from '../src/releases.mjs';
@@ -66,4 +68,62 @@ test('experiment failures retain safe stage logs while raw report and model erro
   const data = await logsFor(server);
   assert.equal(data.entries.at(-1).event, 'experiment.failed'); assert.equal(data.entries.at(-1).stage, 'planning');
   assert.equal(JSON.stringify(data).includes('private'), false);
+});
+
+test('AI response failures identify validation, model, attempt, response size, and the reason in exported logs', async t => {
+  const parent = { rpc: { model: { list: async () => ({ list: [{ id: 'test-model', provider: { kind: 'copilot' } }] }) } } };
+  const snapshot = { repository: { fullName: 'private-owner/private-repo', url: 'https://github.com/private-owner/private-repo', sha: 'a'.repeat(40) }, entries: [], files: [], coverage: { treeComplete: true, skipped: [] }, ci: { available: false, runs: [] } };
+  const response = '{"summary":"PRIVATE-MODEL-CONTENT",';
+  const server = await startServer({ parent, settingsStore: store(), collect: async () => snapshot, review: async () => response }); t.after(() => server.close());
+  await fetch(`${server.url}api/models`);
+  await post(server, 'audit', { url: 'https://github.com/private-owner/private-repo', ai: true, model: 'test-model' });
+  assert.equal((await settle(server)).report.review.state, 'failed');
+  const data = await logsFor(server), failure = data.entries.find(e => e.event === 'review.failed');
+  assert.equal(failure.stage, 'review-validation');
+  assert.equal(failure.model, 'test-model'); assert.equal(failure.attempt, 1);
+  assert.equal(failure.code, 'REVIEW_JSON'); assert.match(failure.error.message, /JSON/);
+  assert.ok(data.entries.some(e => e.event === 'review.response' && e.responseChars === response.length));
+  assert.equal(data.entries.at(-1).reviewState, 'failed');
+  for (const sensitive of ['PRIVATE-MODEL-CONTENT', 'private-owner', 'private-repo']) assert.equal(JSON.stringify(data).includes(sensitive), false);
+});
+
+test('validation diagnostics identify the criterion and rejected fields without copying model content', () => {
+  const snapshot = { repository: { fullName: 'a/b', url: 'https://github.com/a/b', sha: 'a'.repeat(40) }, entries: [], files: [], coverage: { treeComplete: true, skipped: [] }, ci: { available: false, runs: [] } };
+  const raw = JSON.stringify({ summary: 'Example', findings: [], scoreChecks: [{ id: 'instruction-quality', status: 'PRIVATE-INVALID-STATUS', reason: 'Example', citations: [] }] });
+  try { applyReview(auditSnapshot(snapshot), prepareReview(snapshot), raw, 'test-model'); assert.fail('Expected validation failure'); }
+  catch (error) {
+    const logs = createDiagnostics(); logs.record('review.failed', { error: diagnosticError(error) });
+    const entry = logs.snapshot().entries[0];
+    assert.deepEqual(entry.error.validation, { section: 'scoreChecks', index: 0, criterion: 'instruction-quality', invalidFields: ['status'] });
+    assert.equal(JSON.stringify(entry).includes('PRIVATE-INVALID-STATUS'), false);
+    entry.error.validation.invalidFields.push('tampered'); assert.deepEqual(logs.snapshot().entries[0].error.validation.invalidFields, ['status']);
+  }
+});
+
+test('diagnostic error text redacts credentials, locations, structured payloads, and bounded causes', () => {
+  assert.equal(diagnosticError(new SyntaxError('Unexpected token while importing the SDK module')).message, 'Unexpected token while importing the SDK module');
+  const error = Object.assign(new Error('Provider request failed token=secret-value Bearer secret-header https://private.example "private quoted data" C:\\private\\source.js'), { code: 'ECONNRESET', status: 503, cause: new Error('Provider error {"prompt":"private model text"}') });
+  const logs = createDiagnostics(); logs.record('review.failed', { error });
+  const entry = logs.snapshot().entries[0], text = JSON.stringify(entry);
+  assert.equal(entry.error.code, 'ECONNRESET'); assert.equal(entry.error.status, 503);
+  assert.match(entry.error.message, /Provider request failed/);
+  for (const secret of ['secret-value', 'secret-header', 'private.example', 'private quoted data', 'source.js', 'private model text']) assert.equal(text.includes(secret), false);
+  assert.ok(text.length < 2000);
+});
+
+test('provider failures retain numeric RPC codes and the SDK stage after successful cleanup', async t => {
+  const parent = { rpc: { model: { list: async () => ({ list: [{ id: 'test-model', provider: { kind: 'copilot' } }] }) } } };
+  const snapshot = { repository: { fullName: 'a/b', url: 'https://github.com/a/b', sha: 'a'.repeat(40) }, entries: [], files: [], coverage: { treeComplete: true, skipped: [] }, ci: { available: false, runs: [] } };
+  const server = await startServer({ parent, settingsStore: store(), collect: async () => snapshot, review: async (_parent, _model, _prompt, { onDiagnostic }) => {
+    const error = Object.assign(new Error('Provider rate limit exceeded'), { code: -32000, status: 429 });
+    onDiagnostic({ stage: 'sdk-generate', outcome: 'failed', error, elapsedMs: 54000, timeoutMs: 180000 });
+    onDiagnostic({ stage: 'sdk-cleanup', outcome: 'complete', elapsedMs: 10 });
+    throw error;
+  } }); t.after(() => server.close());
+  await fetch(`${server.url}api/models`); await post(server, 'audit', { url: 'https://github.com/a/b', ai: true, model: 'test-model' });
+  const state = await settle(server);
+  assert.equal(state.phase, 'complete'); assert.equal(state.report.review.state, 'failed');
+  const failure = (await logsFor(server)).entries.find(e => e.event === 'review.failed');
+  assert.equal(failure.stage, 'sdk-generate'); assert.equal(failure.error.code, -32000); assert.equal(failure.error.status, 429);
+  assert.equal(failure.error.message, 'Provider rate limit exceeded');
 });

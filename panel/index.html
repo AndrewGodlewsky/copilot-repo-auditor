@@ -91,7 +91,7 @@
   </dialog>
   <dialog id="logs-dialog" class="utility-dialog logs-dialog" aria-labelledby="logs-title" aria-describedby="logs-intro">
     <div class="utility-heading"><div><h2 id="logs-title">Diagnostic logs</h2><p id="logs-intro">Activity and errors from this canvas session. Updates while this window is open.</p></div><button type="button" data-close-dialog aria-label="Close logs">×</button></div>
-    <p class="help">Includes timestamps, stages, and safe error codes. Repository contents, URLs, credentials, prompts, and command output are excluded. Logs are discarded when the canvas closes.</p>
+    <p class="help">Includes SDK stages, timings, model and attempt details, response sizes, validation failures, and redacted diagnostic errors. Raw prompts and model responses are excluded. Review logs before sharing. Logs are discarded when the canvas closes.</p>
     <div class="log-actions"><button id="logs-copy" type="button">Copy logs</button><a href="api/logs.json" download="repository-auditor-logs.json">Download JSON</a><button id="logs-clear" type="button">Clear logs</button></div>
     <p id="logs-status" class="help" role="status"></p><p id="logs-error" class="error" role="alert" hidden></p>
     <pre id="log-entries" tabindex="0" aria-label="Diagnostic log entries"></pre>

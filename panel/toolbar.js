@@ -24,7 +24,7 @@ export function setupToolbar({ api }) {
       const data = await api('logs');
       if (current !== generation || !$('#logs-dialog').open) return;
       copyText = JSON.stringify(data, null, 2);
-      $('#log-entries').textContent = data.entries.map(entry => `${entry.time}  ${entry.level.toUpperCase()}  ${entry.event}${entry.run ? `  run ${entry.run}` : ''}${entry.stage ? ` / ${entry.stage}` : ''}${entry.code ? ` / ${entry.code}` : ''}${entry.status ? ` / HTTP ${entry.status}` : ''}\n${entry.message}`).join('\n\n');
+      $('#log-entries').textContent = data.entries.map(({ time, level, event, message, ...details }) => `${time}  ${level.toUpperCase()}  ${event}\n${message}${Object.keys(details).length ? `\n${JSON.stringify(details, null, 2)}` : ''}`).join('\n\n');
       $('#logs-count').textContent = `${data.entries.length} of up to ${data.limit} entries${data.dropped ? `; ${data.dropped} older entries discarded` : ''}. Times are UTC.`;
       $('#logs-copy').disabled = false; logError('');
     } catch { if (current === generation) { copyText = ''; $('#logs-copy').disabled = true; logError('Could not load current logs. Retrying while this window is open. If the canvas has stopped, close and reopen the plugin.'); } }

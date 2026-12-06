@@ -2,6 +2,12 @@
 
 These notes record versions published to the marketplace's `main` branch. The installed plugin displays the same summaries in its **Release history** popup. Version numbers do not imply a separate GitHub Release or tag.
 
+## 0.9.1 — 2026-12-06
+
+Expanded AI review logs with SDK operation timings, model and attempt metadata, response sizes, exact validation sections and rejected fields, and redacted provider errors. The log viewer now displays all exported diagnostic details.
+
+SDK generation errors and response-validation errors are distinguishable. Both the original failure and any later cleanup failure remain in the timeline. The final audit entry records whether AI review completed, failed, or remained incomplete. Retry policy, scoring, and evidence sent to the model are unchanged. This release adds the diagnostics needed to investigate reported failures; it does not claim to fix their still-unidentified cause.
+
 ## 0.9.0 — 2026-12-05
 
 Added a distinct checkmark header, saved light/dark/system themes, and an animated activity panel with real audit stages and elapsed time. Initial findings remain usable during AI review; reduced motion and interrupted connections are handled explicitly.

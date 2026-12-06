@@ -7,9 +7,13 @@ const EVENTS = {
   'audit.started': ['info', 'Read-only audit started.'],
   'audit.progress': ['info', 'Repository inspection advanced to the next stage.'],
   'review.started': ['info', 'Copilot evidence review started.'],
+  'review.progress': ['info', 'Copilot review operation advanced.'],
+  'review.prepared': ['info', 'Bounded evidence and requested assessments prepared.'],
+  'review.response': ['info', 'Copilot request returned; response has not yet passed validation.'],
+  'review.validated': ['info', 'Copilot response passed validation.'],
   'review.followup': ['info', 'Requesting missing AI assessments once; validated results are preserved.'],
   'review.incomplete': ['warn', 'AI assessments are still missing after the follow-up. Rerun with an available model; do not treat the report as a complete AI review.'],
-  'review.failed': ['error', 'Copilot review failed; file inspection and validated assessments are preserved. Check sign-in, model availability, and SDK compatibility.'],
+  'review.failed': ['error', 'Copilot review failed; inspect the stage and diagnostic error below. File inspection and validated assessments are preserved.'],
   'audit.complete': ['info', 'Audit finished.'],
   'audit.failed': ['error', 'Repository inspection failed. Check the error shown in the report, repository access, and GitHub connectivity.'],
   'experiment.started': ['info', 'Isolated context experiment started.'],
@@ -23,14 +27,63 @@ const EVENTS = {
   'client.failed': ['error', 'The page reported a script error. Refresh the page; if it persists, include these logs with feedback.'],
   'logs.cleared': ['info', 'Diagnostic logs cleared.'],
 };
-const STAGES = new Set(['resolve', 'tree', 'files', 'ci', 'inspection', 'review', 'preflight', 'inventory', 'planning', 'controls', 'trials', 'judging', 'regressions', 'validation', 'complete']);
-const CODES = new Set(['REVIEW_CLEANUP', 'REVIEW_IDENTITY', 'ENOENT', 'EACCES', 'EPERM', 'ETIMEDOUT', 'ECONNREFUSED', 'ENOTFOUND', 'ABORT_ERR']);
+const STAGES = new Set(['resolve', 'tree', 'files', 'ci', 'inspection', 'review', 'review-preparation', 'review-request', 'review-validation', 'sdk-runtime', 'sdk-auth', 'sdk-models', 'sdk-workspace', 'sdk-start', 'sdk-session', 'sdk-identity', 'sdk-tools', 'sdk-generate', 'sdk-cleanup', 'preflight', 'inventory', 'planning', 'controls', 'trials', 'judging', 'regressions', 'validation', 'complete']);
+const CODES = new Set(['REVIEW_CLEANUP', 'REVIEW_IDENTITY', 'REVIEW_TIMEOUT', 'REVIEW_CANCELLED', 'REVIEW_BUDGET', 'REVIEW_RESPONSE', 'REVIEW_JSON', 'REVIEW_STRUCTURE', 'REVIEW_FINDING', 'REVIEW_SCORE', 'REVIEW_CHECKLIST', 'REVIEW_CITATION', 'REVIEW_CI_CITATION', 'ENOENT', 'EACCES', 'EPERM', 'ETIMEDOUT', 'ECONNREFUSED', 'ENOTFOUND', 'ABORT_ERR']);
+const NUMBERS = ['attempt', 'elapsedMs', 'timeoutMs', 'promptChars', 'responseChars', 'filesSent', 'scoreRequested', 'checklistRequested', 'scoreReturned', 'checklistReturned', 'modelCount'];
 
-// Only fixed messages and allowlisted metadata enter diagnostics: never error text, paths, prompts, or command output.
+function redact(text, sensitive = []) {
+  let result = String(text || '');
+  for (const value of sensitive) if (typeof value === 'string' && value.length > 2) result = result.replaceAll(value, '[redacted]');
+  return result.replace(/(?:gh[pousr]_|github_pat_|sk-)[a-zA-Z0-9_-]+/g, '[credential]')
+    .replace(/\beyJ[a-zA-Z0-9_-]+\.[a-zA-Z0-9_-]+\.[a-zA-Z0-9_-]+/g, '[credential]')
+    .replace(/\b(?:Bearer|Basic)\s+\S+/gi, '[authorization]')
+    .replace(/\b(?:token|password|authorization|api[_-]?key)\s*[:=]\s*\S+/gi, '[credential]')
+    .replace(/https?:\/\/[^\s"'<>]+/gi, '[url]')
+    .replace(/[a-z]:[\\/][^\r\n"'<>]*/gi, '[path]')
+    .replace(/(?:^|\s)\/(?:[^\s/]+\/)+[^\s]*/g, ' [path]')
+    .replace(/["'`][\s\S]*?["'`]/g, '[quoted detail]')
+    .replace(/(?:\{|\[(?=\s*["{\d]))[\s\S]*/, '[structured detail omitted]')
+    .replace(/[\r\n\t]+/g, ' ').slice(0, 1200);
+}
+
+export function diagnosticError(error, sensitive = [], depth = 0) {
+  const name = ['Error', 'TypeError', 'SyntaxError', 'RangeError', 'AbortError', 'TimeoutError', 'ResponseError'].includes(error?.name) ? error.name : 'Error';
+  const code = typeof error?.code === 'string' && /^[A-Z][A-Z0-9_]{0,63}$/.test(error.code) || Number.isSafeInteger(error?.code) ? error.code : undefined;
+  // JSON parser messages can quote the model's response; retain only its offset.
+  const responseJSON = code === 'REVIEW_JSON' || error?.validation?.section === 'json';
+  const message = responseJSON ? 'The model response could not be parsed as JSON.' : redact(error?.message || 'An operation failed without an error message.', sensitive);
+  const position = responseJSON ? error.position ?? Number(/position (\d+)/.exec(error.message)?.[1]) : NaN;
+  const status = error?.statusCode ?? error?.status ?? error?.response?.status;
+  const validation = {};
+  if (['response', 'json', 'structure', 'findings', 'scoreChecks', 'readinessChecks'].includes(error?.validation?.section)) {
+    validation.section = error.validation.section;
+    if (Number.isSafeInteger(error.validation.index) && error.validation.index >= 0) validation.index = error.validation.index;
+    if (typeof error.validation.criterion === 'string' && /^[a-z][a-z-]{1,80}$/.test(error.validation.criterion)) validation.criterion = error.validation.criterion;
+    if (Array.isArray(error.validation.invalidFields)) validation.invalidFields = error.validation.invalidFields.filter(field => ['id', 'duplicate', 'status', 'reason', 'action', 'citations', 'externalEvidence', 'category', 'title', 'detail', 'summary', 'findings'].includes(field));
+  }
+  return { name, ...(code !== undefined ? { code } : {}), message, ...(Number.isSafeInteger(position) ? { position } : {}), ...(Object.keys(validation).length ? { validation } : {}), ...(Number.isInteger(status) && status >= 400 && status <= 599 ? { status } : {}), ...(error?.cause && depth < 2 ? { cause: diagnosticError(error.cause, sensitive, depth + 1) } : {}) };
+}
+
+export function reviewStep(record = () => {}, sensitive = []) {
+  return async (stage, operation, metadata = {}) => {
+    const started = performance.now();
+    record({ stage, outcome: 'started', ...metadata });
+    try {
+      const result = await operation();
+      record({ stage, outcome: 'complete', ...metadata, elapsedMs: Math.round(performance.now() - started) });
+      return result;
+    } catch (error) {
+      record({ stage, outcome: error?.code === 'REVIEW_CANCELLED' ? 'cancelled' : 'failed', ...metadata, elapsedMs: Math.round(performance.now() - started), code: error?.code, error: diagnosticError(error, sensitive) });
+      throw error;
+    }
+  };
+}
+
+// Diagnostic errors are bounded/redacted; never include raw responses, prompts, or stack traces.
 export function createDiagnostics(limit = 500) {
   const entries = []; let dropped = 0;
   return {
-    record(event, { run, stage, code, status } = {}) {
+    record(event, { run, stage, code, status, error, ...metadata } = {}) {
       if (!Object.hasOwn(EVENTS, event)) throw new Error('Unknown diagnostic event.');
       const [level, message] = EVENTS[event];
       const entry = { time: new Date().toISOString(), level, event, message };
@@ -38,9 +91,18 @@ export function createDiagnostics(limit = 500) {
       if (STAGES.has(stage)) entry.stage = stage;
       if (CODES.has(code)) entry.code = code;
       if (Number.isInteger(status) && status >= 400 && status <= 599) entry.status = status;
+      for (const key of NUMBERS) if (Number.isSafeInteger(metadata[key]) && metadata[key] >= 0) entry[key] = metadata[key];
+      if (['started', 'complete', 'failed', 'cancelled'].includes(metadata.outcome)) entry.outcome = metadata.outcome;
+      if (['not-run', 'running', 'complete', 'incomplete', 'failed', 'cancelled'].includes(metadata.reviewState)) entry.reviewState = metadata.reviewState;
+      if (typeof metadata.model === 'string' && /^[a-z0-9][a-z0-9._:+/-]{0,127}$/i.test(metadata.model)) entry.model = metadata.model;
+      if (['win32', 'darwin', 'linux'].includes(metadata.platform)) entry.platform = metadata.platform;
+      if (['x64', 'arm64', 'ia32'].includes(metadata.arch)) entry.arch = metadata.arch;
+      if (typeof metadata.nodeVersion === 'string' && /^\d+\.\d+\.\d+$/.test(metadata.nodeVersion)) entry.nodeVersion = metadata.nodeVersion;
+      if (error) entry.error = diagnosticError(error);
+      if (entry.outcome === 'failed') entry.level = 'error';
       entries.push(entry); if (entries.length > limit) { entries.shift(); dropped++; }
     },
-    snapshot: () => ({ entries: entries.map(entry => ({ ...entry })), dropped, limit }),
+    snapshot: () => ({ entries: structuredClone(entries), dropped, limit }),
     clear() { entries.length = 0; dropped = 0; this.record('logs.cleared'); },
   };
 }

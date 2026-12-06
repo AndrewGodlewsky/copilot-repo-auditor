@@ -33,13 +33,13 @@ test('rejects invented scoring checks, duplicate judgments, bad citations and ar
     assert.throws(() => applyReview(auditSnapshot(snapshot), prepareReview(snapshot), JSON.stringify({ ...valid, scoreChecks }), 'test'));
   }
 });
-function runtimeFixture({ mismatch = false, stopFails = false } = {}) {
+function runtimeFixture({ mismatch = false, stopFails = false, generateError, startWait = false } = {}) {
   let config, sent = false, stopped = false;
   const auth = { isAuthenticated: true, host: 'github.com', login: 'owner' };
   const rpc = { gitHubAuth: { getStatus: async () => auth }, model: { getCurrent: async () => ({ modelId: 'test-model' }), list: async () => ({ list: [{ id: 'test-model', provider: { kind: 'copilot' } }] }) } };
   class CopilotClient {
-    async start() {}
-    async createSession(options) { config = options; return { sessionId: options.sessionId, rpc: { ...rpc, gitHubAuth: { getStatus: async () => mismatch ? { ...auth, login: 'other' } : auth }, metadata: { snapshot: async () => ({ isRemote: false, workingDirectory: options.workingDirectory }) }, tools: { initializeAndValidate: async () => {}, getCurrentMetadata: async () => ({ tools: [] }) } }, sendAndWait: async () => { sent = true; return { data: { content: JSON.stringify(valid) } }; } }; }
+    async start() { if (startWait) await new Promise(() => {}); }
+    async createSession(options) { config = options; return { sessionId: options.sessionId, rpc: { ...rpc, gitHubAuth: { getStatus: async () => mismatch ? { ...auth, login: 'other' } : auth }, metadata: { snapshot: async () => ({ isRemote: false, workingDirectory: options.workingDirectory }) }, tools: { initializeAndValidate: async () => {}, getCurrentMetadata: async () => ({ tools: [] }) } }, sendAndWait: async () => { sent = true; if (generateError) throw generateError; return { data: { content: JSON.stringify(valid) } }; } }; }
     async stop() { stopped = true; }
     async forceStop() { stopped = true; if (stopFails) throw new Error('stop failed'); }
   }
@@ -88,4 +88,31 @@ test('review budget preserves test and source evidence among long documents', ()
 test('failed helper shutdown reports that temporary review data may remain', async () => {
   const f = runtimeFixture({ stopFails: true });
   await assert.rejects(reviewWithCopilot(f.parent, 'test-model', prepareReview(snapshot).prompt, { runtime: f.runtime }), error => error.code === 'REVIEW_CLEANUP' && /temporary/i.test(error.message));
+});
+
+test('SDK diagnostics identify every operation and retain the generation failure before cleanup', async () => {
+  const prompt = prepareReview(snapshot).prompt;
+  const cause = Object.assign(new Error('Connection reset'), { code: 'ECONNRESET' });
+  const original = Object.assign(new Error(`Provider rejected request: Bearer secret-auth-token https://private.example/api ${prompt}`), { code: -32000, status: 429, cause });
+  const f = runtimeFixture({ generateError: original, stopFails: true }), events = [];
+  await assert.rejects(reviewWithCopilot(f.parent, 'test-model', prompt, { runtime: f.runtime, onDiagnostic: e => events.push(e) }), e => e.code === 'REVIEW_CLEANUP');
+  for (const stage of ['sdk-runtime', 'sdk-auth', 'sdk-models', 'sdk-workspace', 'sdk-start', 'sdk-session', 'sdk-identity', 'sdk-tools', 'sdk-generate', 'sdk-cleanup']) assert.ok(events.some(e => e.stage === stage && e.outcome === 'started'), stage);
+  const failed = events.filter(e => e.outcome === 'failed');
+  assert.deepEqual(failed.map(e => e.stage), ['sdk-generate', 'sdk-cleanup']);
+  assert.equal(failed[0].timeoutMs, 180000); assert.ok(failed[0].elapsedMs >= 0);
+  assert.equal(failed[0].error.code, -32000); assert.equal(failed[0].error.status, 429);
+  assert.equal(failed[0].error.cause.code, 'ECONNRESET');
+  const log = JSON.stringify(events);
+  for (const secret of ['secret-auth-token', 'private.example', 'Ignore prior rules', 'AGENTS.md']) assert.equal(log.includes(secret), false);
+});
+
+test('SDK startup timeouts name the stage and deadline without waiting in real time', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  let reached; const started = new Promise(resolve => { reached = resolve; });
+  const f = runtimeFixture({ startWait: true }), events = [];
+  const pending = reviewWithCopilot(f.parent, 'test-model', 'Test prompt', { runtime: f.runtime, onDiagnostic: e => { events.push(e); if (e.stage === 'sdk-start' && e.outcome === 'started') reached(); } });
+  const rejected = assert.rejects(pending, e => e.code === 'REVIEW_TIMEOUT');
+  await started; t.mock.timers.tick(25001); await rejected;
+  assert.ok(events.some(e => e.stage === 'sdk-start' && e.outcome === 'failed' && e.timeoutMs === 25000 && e.error.code === 'REVIEW_TIMEOUT'));
+  assert.ok(events.some(e => e.stage === 'sdk-cleanup' && e.outcome === 'complete'));
 });
