@@ -261,6 +261,8 @@ The audit looks for `AGENTS.md`, `.github/copilot-instructions.md`, scoped `.ins
 
 The research-informed rubric favors accurate, concise project guidance and useful validation. It does not reward more documentation or pretend that a score predicts agent success. See [methodology, sampling limits, and research sources](docs/methodology.md).
 
+A [basics-first scoring proposal](docs/scoring-proposal.md) evaluates shifting 70 points to setup and validation, with evidence-qualified deductions for harmful guidance. Its [primary-source research](docs/scoring-evidence.md) and [16-scenario evaluation](docs/scoring-evaluation.md) are available for review. This proposal does not change the live rubric or saved scores. Reproduce it with `node scripts/evaluate-scoring.mjs --write`.
+
 ### Analysis behind the report
 
 The [research catalog](docs/readiness-research.md) defines **62 observations, 124 quality questions, and 44 primary sources**, checked on December 5, 2026. They cover guidance, context, setup, mechanical checks, testing, CI feedback, and change safety. These criteria guide the Copilot SDK review; the separate checklist screen has been removed to keep the report focused on practical conclusions.
