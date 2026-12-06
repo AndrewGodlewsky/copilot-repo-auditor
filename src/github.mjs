@@ -1,8 +1,9 @@
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { textMetrics } from './file-metrics.mjs';
+import { INSPECTION_DEPTHS } from './preferences.mjs';
 const exec = promisify(execFile);
-export const LIMITS = Object.freeze({ files: 60, fileBytes: 128 * 1024, excerptChars: 8000, treeEntries: 60000 });
+export const LIMITS = Object.freeze({ files: 60, fileBytes: 128 * 1024, excerptChars: 8000, treeEntries: 100000 });
 export const patterns = {
   instructions: /(^|\/)(AGENTS\.md|CLAUDE\.md|GEMINI\.md|copilot-instructions\.md|\.cursorrules)$|(^|\/)(\.github\/instructions\/.*\.instructions\.md|\.cursor\/rules\/.*\.mdc|\.claude\/rules\/.*\.md)$/,
   context: /(^|\/)(README[^/]*|CONTRIBUTING[^/]*|ARCHITECTURE[^/]*|GLOSSARY[^/]*)$|^docs\/.*\.md$/i,
@@ -25,18 +26,41 @@ export function inspectableEntry(entry) {
     !/(^|\/)(node_modules|vendor|dist|build|\.git|secrets?|credentials)(\/|$)/i.test(entry.path) &&
     !/\.(pem|key|p12|pfx)$/i.test(entry.path) && !/(^|\/)\.env(?!\.(example|sample|template)$)/i.test(entry.path);
 }
-export function chooseFiles(entries) {
-  const score = path => patterns.instructions.test(path) ? 0 : /(^|\/)README/i.test(path) ? 1 : patterns.manifest.test(path) ? 2 : patterns.workflow.test(path) ? 3 : patterns.context.test(path) ? 4 : patterns.tests.test(path) ? 5 : /(^|\/)\.env\.(example|sample|template)$/.test(path) ? 6 : /^(src|lib)\/.*\.(m?[jt]sx?|py|go|rs|java|kt|cs|rb|php)$/.test(path) ? 7 : patterns.qualityConfig.test(path) ? 8 : 99;
-  const candidates = entries.filter(e => inspectableEntry(e) && e.size <= LIMITS.fileBytes).map(e => ({ ...e, rank: score(e.path) })).filter(e => e.rank < 99).sort((a, b) => a.rank - b.rank || a.path.split('/').length - b.path.split('/').length || a.path.localeCompare(b.path));
-  // Reserve space for test and source samples so documentation cannot crowd them out.
-  const counts = new Map();
-  return candidates.filter(e => { const n = counts.get(e.rank) || 0; counts.set(e.rank, n + 1); return n < [8, 3, 8, 4, 6, 12, 2, 8, 9][e.rank]; }).slice(0, LIMITS.files);
+const FILE_GROUPS = ['Agent instructions', 'READMEs', 'Build and dependencies', 'CI workflows', 'Project documentation', 'Tests', 'Environment examples', 'Source code', 'Quality configuration'];
+const fileRank = path => patterns.instructions.test(path) ? 0 : /(^|\/)README/i.test(path) ? 1 : patterns.manifest.test(path) ? 2 : patterns.workflow.test(path) ? 3 : patterns.context.test(path) ? 4 : patterns.tests.test(path) ? 5 : /(^|\/)\.env\.(example|sample|template)$/.test(path) ? 6 : patterns.qualityConfig.test(path) ? 8 : /\.(?:[cm]?[jt]sx?|py|go|rs|java|kt|cs|rb|php|swift|cpp|c|h)$/i.test(path) && !/(^|\/)(docs|examples|fixtures|testdata)(\/|$)/i.test(path) ? 7 : 99;
+function interleave(groups, limit) {
+  const result = [];
+  for (let round = 0; result.length < limit; round++) {
+    let found = false;
+    for (const group of groups) if (group[round]) { result.push(group[round]); found = true; if (result.length === limit) break; }
+    if (!found) break;
+  }
+  return result;
 }
+export function planInspection(entries, { depth = 'standard' } = {}) {
+  if (!Object.hasOwn(INSPECTION_DEPTHS, depth)) throw new Error('Choose Standard or Deep file inspection.');
+  const limit = INSPECTION_DEPTHS[depth], multiplier = limit / LIMITS.files;
+  const relevant = entries.filter(inspectableEntry).map(e => ({ ...e, rank: fileRank(e.path) })).filter(e => e.rank < 99);
+  const candidates = relevant.filter(e => e.size <= LIMITS.fileBytes).sort((a, b) => a.path.split('/').length - b.path.split('/').length || a.path.localeCompare(b.path));
+  const groups = FILE_GROUPS.map((label, rank) => {
+    const folders = new Map();
+    for (const entry of candidates.filter(e => e.rank === rank)) {
+      const parts = entry.path.split('/'), folder = parts.length === 1 ? '.' : parts.slice(0, Math.min(2, parts.length - 1)).join('/');
+      if (!folders.has(folder)) folders.set(folder, []);
+      folders.get(folder).push(entry);
+    }
+    return interleave([...folders.values()], candidates.length);
+  });
+  const quotas = [8, 3, 8, 4, 6, 12, 2, 8, 9].map(n => n * multiplier);
+  const selected = groups.flatMap((group, i) => group.slice(0, quotas[i]));
+  selected.push(...interleave(groups.map((group, i) => group.slice(quotas[i])), limit - selected.length));
+  return { selected, depth, limit, eligibleFiles: candidates.length, oversizedFiles: relevant.length - candidates.length, notSelected: candidates.length - selected.length,
+    groups: FILE_GROUPS.map((label, rank) => ({ label, eligible: groups[rank].length, selected: selected.filter(e => e.rank === rank).length })) };
+}
+export const chooseFiles = (entries, options) => planInspection(entries, options).selected;
 function apiError(status) {
-  if (status === 404) return new Error('Repository or reference not found, or your GitHub account cannot access it. For private repos, run gh auth login --hostname github.com with an authorized account.');
-  if (status === 401) return new Error('GitHub authentication expired. Run gh auth login --hostname github.com.');
-  if (status === 403 || status === 429) return new Error('GitHub denied the request or the API rate limit was reached. Check repository access, organization SSO, and retry later.');
-  return new Error('GitHub request failed. Check your network and retry.');
+  const message = status === 404 ? 'Repository or reference not found, or your GitHub account cannot access it. For private repos, run gh auth login --hostname github.com with an authorized account.' : status === 401 ? 'GitHub authentication expired. Run gh auth login --hostname github.com.' : status === 403 || status === 429 ? 'GitHub denied the request or the API rate limit was reached. Check repository access, organization SSO, and retry later.' : 'GitHub request failed. Check your network and retry.';
+  return Object.assign(new Error(message), { status });
 }
 export async function createGitHubRequest(signal) {
   let authenticated = false;
@@ -67,7 +91,8 @@ export async function createGitHubRequest(signal) {
   request.identity = await request.getIdentity();
   return request;
 }
-export async function collectRepository(url, { request, signal, progress = () => {} } = {}) {
+export async function collectRepository(url, { request, signal, progress = () => {}, depth = 'standard' } = {}) {
+  if (!Object.hasOwn(INSPECTION_DEPTHS, depth)) throw new Error('Choose Standard or Deep file inspection.');
   const { owner, repo } = parseRepository(url);
   request ??= await createGitHubRequest(signal);
   const base = `/repos/${owner}/${repo}`;
@@ -80,10 +105,10 @@ export async function collectRepository(url, { request, signal, progress = () =>
   const tree = await request(`${base}/git/trees/${commit.sha}?recursive=1`);
   if (!Array.isArray(tree.tree)) throw new Error('GitHub returned an unreadable repository tree.');
   const entries = tree.tree.slice(0, LIMITS.treeEntries);
-  const selected = chooseFiles(entries), files = [], skipped = [];
-  let next = 0, done = 0;
+  const plan = planInspection(entries, { depth }), selected = plan.selected, files = [], skipped = [];
+  let next = 0, done = 0, stoppedReason = '';
   await Promise.all(Array.from({ length: Math.min(4, selected.length) }, async () => {
-    while (next < selected.length) {
+    while (next < selected.length && !stoppedReason) {
       const entry = selected[next++]; signal?.throwIfAborted();
       try {
         const path = entry.path.split('/').map(encodeURIComponent).join('/');
@@ -93,19 +118,25 @@ export async function collectRepository(url, { request, signal, progress = () =>
         if (bytes.length > LIMITS.fileBytes || bytes.includes(0)) throw new Error('Non-text or oversized content');
         const original = bytes.toString('utf8'), text = original.replace(/\r\n?/g, '\n');
         files.push({ path: entry.path, content: text.slice(0, LIMITS.excerptChars), truncated: text.length > LIMITS.excerptChars, metrics: textMetrics(original) });
-      } catch { signal?.throwIfAborted(); skipped.push({ path: entry.path, reason: 'Content unavailable, non-text, or over the size limit' }); }
+      } catch (error) {
+        signal?.throwIfAborted();
+        if ([401, 403, 429].includes(error.status)) stoppedReason = 'GitHub denied further reads or reached a rate limit. Check GitHub CLI sign-in and access, then retry after the limit resets.';
+        skipped.push({ path: entry.path, reason: stoppedReason || 'Content unavailable, non-text, or over the size limit' });
+      }
       progress(`Reading evidence files (${++done}/${selected.length})`);
     }
   }));
+  for (const entry of selected.slice(next)) skipped.push({ path: entry.path, reason: stoppedReason });
   progress('Checking GitHub Actions at the same commit');
   let ci;
   try {
+    if (stoppedReason) throw new Error(stoppedReason);
     const data = await request(`${base}/actions/runs?head_sha=${commit.sha}&per_page=30`);
     if (!Array.isArray(data.workflow_runs)) throw new Error('Unavailable');
     const seen = new Set();
     const runs = data.workflow_runs.filter(run => run.head_sha === commit.sha && !seen.has(run.workflow_id) && seen.add(run.workflow_id));
     ci = { available: true, partial: data.total_count > 30, runs: runs.map(r => ({ id: r.id, attempt: r.run_attempt, name: r.name, status: r.status, conclusion: r.conclusion, url: r.html_url })) };
-  } catch { signal?.throwIfAborted(); ci = { available: false, runs: [], reason: 'GitHub Actions evidence was unavailable with the current access.' }; }
+  } catch { signal?.throwIfAborted(); ci = { available: false, runs: [], reason: stoppedReason || 'GitHub Actions evidence was unavailable with the current access.' }; }
   if (ci.runs.length) {
     progress('Reading available CI job and step evidence');
     const duration = (start, end) => { const seconds = (Date.parse(end) - Date.parse(start)) / 1000; return Number.isFinite(seconds) && seconds >= 0 ? seconds : null; };
@@ -124,5 +155,5 @@ export async function collectRepository(url, { request, signal, progress = () =>
   }
   const finalIdentity = repository.private ? await request.getIdentity?.() : request.identity;
   const authIdentity = finalIdentity?.login === request.identity?.login && finalIdentity?.host === request.identity?.host ? finalIdentity : null;
-  return { repository, authIdentity, entries, files: files.sort((a, b) => a.path.localeCompare(b.path)), ci, coverage: { treeComplete: !tree.truncated && tree.tree.length <= LIMITS.treeEntries, skipped, limit: LIMITS.files, selected: selected.length }, capturedAt: new Date().toISOString() };
+  return { repository, authIdentity, entries, files: files.sort((a, b) => a.path.localeCompare(b.path)), ci, coverage: { treeComplete: !tree.truncated && tree.tree.length <= LIMITS.treeEntries, skipped, depth, limit: plan.limit, selected: selected.length, eligibleFiles: plan.eligibleFiles, oversizedFiles: plan.oversizedFiles, notSelected: plan.notSelected, stoppedReason, groups: plan.groups.map(group => ({ ...group, read: files.filter(f => FILE_GROUPS[fileRank(f.path)] === group.label).length })) }, capturedAt: new Date().toISOString() };
 }

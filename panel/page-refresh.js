@@ -1,7 +1,7 @@
 import { modelOptions } from './settings.js';
 const $ = selector => document.querySelector(selector);
 const key = 'repoAuditorRefresh';
-const fields = ['repo-url'];
+const fields = ['repo-url', 'inspection-depth'];
 const selects = ['model'];
 
 export function takeRefreshView() {
@@ -9,7 +9,7 @@ export function takeRefreshView() {
   if (!view) return null;
   const remaining = { ...history.state }; delete remaining[key];
   history.replaceState(remaining, '');
-  return { ...view, tab: view.tab === 'score' ? 'overview' : view.tab };
+  return { ...view, tab: view.tab === 'score' ? 'overview' : view.tab === 'readiness' ? 'findings' : view.tab };
 }
 
 export async function reloadPage(view, { pending = null, restored = true, refresh } = {}) {
@@ -29,7 +29,7 @@ export async function reloadPage(view, { pending = null, restored = true, refres
 export function restoreReadingView(view) {
   if (!view) return;
   restoreDetails(view.details);
-  for (const id of fields) $(`#${id}`).value = view.values[id];
+  for (const id of fields) if (view.values[id] !== undefined) $(`#${id}`).value = view.values[id];
   $('#ai').checked = view.ai;
 }
 
@@ -43,6 +43,7 @@ export function restoreDetails(details, root = document) {
 
 export function restoreRunChoices(view, models) {
   if (!view) return;
+  if (['standard', 'deep'].includes(view.values['inspection-depth'])) $('#inspection-depth').value = view.values['inspection-depth'];
   for (const id of selects) modelOptions($(`#${id}`), models, view.values[id]);
   $('#ai').checked = view.ai && models.length > 0;
   $('#model').disabled = !$('#ai').checked;

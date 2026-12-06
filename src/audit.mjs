@@ -13,6 +13,7 @@ export function auditSnapshot(snapshot) {
   const complete = snapshot.coverage.treeComplete;
   const findings = [], categories = [];
   function add(category, status, title, detail, action, evidencePaths = [], extraEvidence = []) {
+    if (status === 'Unknown') return;
     const finding = { id: `${category}-${findings.length + 1}`, category, status, title, detail, action, source: 'File inspection', evidence: [...evidencePaths.slice(0, 4).map(p => fileEvidence(snapshot, p)), ...extraEvidence] };
     findings.push(finding); return finding;
   }
@@ -45,11 +46,14 @@ export function auditSnapshot(snapshot) {
   category('boundaries', 'Unknown', `${boundaries.length} contribution or convention file(s) found; change constraints need content review.`);
   add('boundaries', 'Unknown', 'Make important change boundaries explicit', 'Generated files, migrations, compatibility requirements, and test conventions can require project-specific guidance.', 'Document applicable constraints and link existing formatting/lint checks instead of duplicating their rules.', boundaries);
   const limitations = ['Read-only inspection: repository code, setup commands, and tests were not executed.', 'A bounded file sample cannot establish complete test coverage, instruction quality, or future agent success.', 'CI evidence includes GitHub Actions only, at the inspected commit. External CI and branch protections are not assessed.'];
-  if (!complete) limitations.push('GitHub returned a partial tree. Absence findings are unknown.');
+  if (!complete) limitations.push('File discovery is partial: GitHub or the tree-size cap omitted entries. Missing files cannot be treated as absent.');
+  if (snapshot.coverage.notSelected) limitations.push(`${snapshot.coverage.notSelected} eligible files were outside this inspection sample. A larger repository is not fully assessed by this scan.`);
+  if (snapshot.coverage.oversizedFiles) limitations.push(`${snapshot.coverage.oversizedFiles} relevant files exceeded the 128 KiB per-file read limit.`);
+  if (snapshot.coverage.stoppedReason) limitations.push(snapshot.coverage.stoppedReason);
   if (snapshot.coverage.skipped.length) limitations.push(`${snapshot.coverage.skipped.length} selected file(s) could not be read.`);
   if (snapshot.files.some(f => f.truncated)) limitations.push('Some file excerpts were truncated; AI findings apply only to the sampled lines.');
   if (!snapshot.ci.available) limitations.push(snapshot.ci.reason || 'CI evidence unavailable.');
   if (snapshot.ci.partial) limitations.push('Only the first 30 matching workflow runs were available; other workflows may be omitted.');
-  limitations.push('The readiness checklist uses deterministic file/configuration cues, not proof of quality. Test declaration markers are not executed counts; CI step timing is not necessarily test runtime. Historical flakiness, CI test artifacts, and required branch rules were not collected.');
-  return { schemaVersion: 7, rubricVersion: RUBRIC_VERSION, score: scoreSnapshot(snapshot), readiness: inspectReadiness(snapshot), contextInventory: inventoryAgentText(snapshot), repository: snapshot.repository, capturedAt: snapshot.capturedAt, categories, findings, coverage: { ...snapshot.coverage, filesRead: snapshot.files.length, treeEntries: snapshot.entries.length }, limitations, review: { state: 'not-run' } };
+  limitations.push('File and configuration cues are not proof of quality. Test declaration markers are not executed counts; CI step timing is not necessarily test runtime. Historical flakiness, CI test artifacts, and required branch rules were not collected.');
+  return { schemaVersion: 7, rubricVersion: RUBRIC_VERSION, score: scoreSnapshot(snapshot), readiness: inspectReadiness(snapshot), contextInventory: inventoryAgentText(snapshot), repository: snapshot.repository, capturedAt: snapshot.capturedAt, categories, findings, coverage: { ...snapshot.coverage, filesRead: snapshot.files.length, treeEntries: snapshot.entries.length, inspectedFiles: snapshot.files.map(f => ({ path: f.path, chars: f.content.length, truncated: f.truncated })) }, limitations, review: { state: 'not-run' } };
 }

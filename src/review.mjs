@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { randomUUID } from 'node:crypto';
 import { CATEGORY_NAMES, fileEvidence } from './audit.mjs';
 import { scoreSnapshot, summarizeScore } from './score.mjs';
-import { patterns } from './github.mjs';
+import { patterns, chooseFiles } from './github.mjs';
 import { READINESS_CHECKLIST, inspectReadiness } from './readiness.mjs';
 import { reviewStep, diagnosticError } from './diagnostics.mjs';
 import { reviewSchema } from './review-schema.mjs';
@@ -15,7 +15,7 @@ export function prepareReview(snapshot, { scoreIds = scoreSnapshot(snapshot).che
   const checklist = READINESS_CHECKLIST.filter(c => checklistIds.includes(c.id));
   if (criteria.length !== scoreIds.length || checklist.length !== checklistIds.length) throw reviewError('REVIEW_STRUCTURE', 'Invalid review criteria.');
   const rootInstructions = file => !file.path.includes('/') && patterns.instructions.test(file.path);
-  const ordered = [...snapshot.files].sort((a, b) => Number(rootInstructions(b)) - Number(rootInstructions(a)));
+  const ordered = chooseFiles(snapshot.files.map(f => ({ ...f, type: 'blob', size: Buffer.byteLength(f.content) }))).sort((a, b) => Number(rootInstructions(b)) - Number(rootInstructions(a)));
   const files = []; let remaining = 45000, instructionBudget = 12000;
   for (const [index, file] of ordered.entries()) {
     const priority = rootInstructions(file) && instructionBudget > 0;
@@ -80,7 +80,7 @@ function validateReview(report, prepared, raw, model, context) {
     if (value.length > limit) rejectSection(section, value, limit, 'too-many');
     return value.slice(0, limit);
   };
-  let summary = report.review.summary || 'Review results are shown in the scoring checks, checklist, and findings.';
+  let summary = report.review.summary || 'Review results are shown in the score breakdown and findings.';
   if (!prepared.followup) {
     if (textField(data.summary, 1600)) summary = data.summary;
     else if (data.summary !== undefined) rejectSection('summary', data.summary, 1600, typeof data.summary !== 'string' ? 'wrong-type' : data.summary.length > 1600 ? 'too-long' : 'empty');
@@ -151,7 +151,7 @@ function validateReview(report, prepared, raw, model, context) {
   const readiness = { ...report.readiness, checks: report.readiness.checks.map(c => ({ ...c, assessment: checked.get(c.id) || (c.assessment.reviewed ? c.assessment : { status: 'unknown', reason: 'Copilot did not return a valid assessment for this item.', action: 'Rerun the audit with AI review to request the missing assessment.', evidence: [], reviewed: false }) })) };
   const coverage = reviewCoverage({ score, readiness });
   const complete = !coverage.missingScoreChecks.length && !coverage.missingChecklistChecks.length;
-  return { ...report, readiness, score, findings: [...report.findings, ...findings], review: { state: complete ? 'complete' : 'incomplete', model, summary, filesSent: prepared.files.length, attempts: prepared.followup ? 2 : 1, ...coverage, rejectedItems, ...(complete ? { completedAt: new Date().toISOString() } : {}) } };
+  return { ...report, readiness, score, findings: [...report.findings, ...findings], review: { state: complete ? 'complete' : 'incomplete', model, summary, filesSent: prepared.files.length, fileCoverage: prepared.files.map(f => ({ path: f.path, chars: f.content.length, truncated: f.truncated })), attempts: prepared.followup ? 2 : 1, ...coverage, rejectedItems, ...(complete ? { completedAt: new Date().toISOString() } : {}) } };
 }
 export async function listModels(parent) {
   if (!parent) return [];

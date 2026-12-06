@@ -2,6 +2,12 @@
 
 These notes record versions published to the marketplace's `main` branch. The installed plugin displays the same summaries in its **Release history** popup. Version numbers do not imply a separate GitHub Release or tag.
 
+## 0.12.0 — 2026-12-06
+
+Simplified Findings into recommended changes, strengths, and evidence gaps; removed the checklist screen. Added Audit coverage, Standard and Deep inspection, broader sampling across packages, and explicit file and AI excerpt limits.
+
+Standard inspects up to 60 files; Deep inspects up to 180. Unused category slots are filled and files rotate across folders, including nested source code. AI independently selects up to 60 excerpts within its existing context budget. Queued reads stop after access or rate-limit errors, and partial coverage remains visible. The 62 analysis criteria remain in JSON; HTML and Markdown focus on the score, findings, and evidence coverage. Saved historical HTML is unchanged.
+
 ## 0.11.1 — 2026-12-06
 
 Distinguished recovered AI answers from unresolved exclusions, added a cited AI fallback for an unresolved lint/type-check command, and prioritized root instruction evidence. Reports and logs now explain remaining unassessed points.

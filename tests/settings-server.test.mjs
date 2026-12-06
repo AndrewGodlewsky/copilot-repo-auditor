@@ -51,6 +51,16 @@ test('an unavailable saved model is rejected rather than silently replaced', asy
   await fetch(`${server.url}api/models`);
   assert.equal((await post(server, 'audit', { url: 'https://github.com/a/b' })).status, 400); assert.equal(called, false);
 });
+
+test('saved inspection depth reaches collection, per-run override wins, and invalid depth never runs', async t => {
+  const store = await storeFor(t); await store.save({ ...DEFAULT_PREFERENCES, inspectionDepth: 'deep', includeCopilot: false });
+  const depths = [];
+  const server = await startServer({ settingsStore: store, collect: async (_, { depth }) => { depths.push(depth); return sample(); } }); t.after(() => server.close());
+  await post(server, 'audit', { url: 'https://github.com/a/b' }); await poll(server, s => s.phase === 'complete');
+  await post(server, 'audit', { url: 'https://github.com/a/b', depth: 'standard' }); await poll(server, s => s.phase === 'complete');
+  assert.equal((await post(server, 'audit', { url: 'https://github.com/a/b', depth: 'unlimited' })).status, 400);
+  assert.deepEqual(depths, ['deep', 'standard']);
+});
 test('a stale settings read cannot replace a newer successful save', async t => {
   const original = { ...DEFAULT_PREFERENCES, defaultModel: 'model-a' }, next = { ...original, defaultModel: 'model-b' };
   let reads = 0, release, started;

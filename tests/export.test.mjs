@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { markdownReport } from '../src/export.mjs';
 import { demoReport } from '../src/demo.mjs';
 test('export escapes untrusted markup and parentheses in evidence URLs', () => {
-  const report = { repository: { fullName: '<img src=x>', sha: 'a' }, categories: [], findings: [{ title: '<script>bad</script>', detail: '[]()', action: 'hello', evidence: [{ path: 'a).md', url: 'https://github.com/a/b/blob/main/a).md' }] }], review: { state: 'not-run' }, limitations: [] };
+  const report = { repository: { fullName: '<img src=x>', sha: 'a' }, categories: [], findings: [{ status: 'Needs attention', source: 'File inspection', title: '<script>bad</script>', detail: '[]()', action: 'hello', evidence: [{ path: 'a).md', url: 'https://github.com/a/b/blob/main/a).md' }] }], review: { state: 'not-run' }, limitations: [] };
   const text = markdownReport(report);
   assert.ok(!text.includes('<script>'));
   assert.ok(text.includes('a%29.md'));

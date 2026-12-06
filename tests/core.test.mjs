@@ -28,6 +28,7 @@ test('instruction existence alone never establishes instruction quality', () => 
   const report = auditSnapshot(snapshot({ 'AGENTS.md': 'Be helpful.' }));
   assert.notEqual(report.categories.find(c => c.id === 'instructions').status, 'Ready');
   assert.equal(report.score.checks.find(c => c.id === 'instruction-quality').status, 'unknown');
+  assert.equal(report.findings.some(f => f.status === 'Unknown'), false, 'Generic file-inspection prompts are not findings');
 });
 test('failed CI is attached to validation with a linked finding', () => {
   const report = auditSnapshot(snapshot({ 'package.json': '{"scripts":{"test":"node --test"}}', 'tests/app.test.js': 'test("works", () => {})' }, { ci: { available: true, runs: [{ name: 'Tests', status: 'completed', conclusion: 'failure', url: 'https://github.com/example/service/actions/runs/1' }] } }));

@@ -10,7 +10,7 @@ test('settings persist across store instances and invalid updates preserve the s
   const directory = await mkdtemp(join(tmpdir(), 'auditor-settings-test-')); t.after(() => rm(directory, { recursive: true, force: true }));
   const path = join(directory, 'settings.json'), store = createSettingsStore(path);
   assert.deepEqual((await store.load()).settings, DEFAULT_PREFERENCES);
-  const settings = { ...DEFAULT_PREFERENCES, defaultModel: 'model-a', includeCopilot: false, textSize: 'extra-large', defaultView: 'findings', findingDetails: 'expanded', reduceMotion: true, theme: 'dark' };
+  const settings = { ...DEFAULT_PREFERENCES, defaultModel: 'model-a', inspectionDepth: 'deep', includeCopilot: false, textSize: 'extra-large', defaultView: 'findings', findingDetails: 'expanded', reduceMotion: true, theme: 'dark' };
   await store.save(settings);
   assert.deepEqual((await createSettingsStore(path).load()).settings, settings);
   assert.throws(() => store.save({ ...settings, defaultModel: 'bad model' }));
@@ -31,7 +31,9 @@ test('settings from older versions acquire reading defaults without losing model
   const loaded = await createSettingsStore(path).load();
   assert.equal(loaded.warning, ''); assert.equal(loaded.settings.defaultModel, 'model-a'); assert.equal(loaded.settings.includeCopilot, false);
   assert.equal(loaded.settings.textSize, 'standard'); assert.equal(loaded.settings.findingDetails, 'first-two');
-  assert.equal(loaded.settings.theme, 'system');
+  assert.equal(loaded.settings.theme, 'system'); assert.equal(loaded.settings.inspectionDepth, 'standard');
+  assert.equal(validatePreferences({ defaultView: 'readiness' }).defaultView, 'findings');
+  assert.throws(() => validatePreferences({ inspectionDepth: 'unlimited' }));
   assert.equal(Object.hasOwn(loaded.settings, 'judgeModel'), false); assert.equal(Object.hasOwn(loaded.settings, 'dockerImage'), false);
 });
 test('automatic review models use availability while missing saved models are never silently replaced', () => {

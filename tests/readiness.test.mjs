@@ -51,7 +51,7 @@ test('SDK receives all objectives and accepts grounded detail without changing s
   assert.equal(result.readiness.checks.find(c => c.id === 'instruction-commands').assessment.status, 'needs-attention');
   assert.equal(result.readiness.checks.find(c => c.id === 'test-assertions').assessment.status, 'unknown');
   assert.equal(result.score.value, initial.score.value); assert.equal(result.review.checklistReturned, 1);
-  const exported = markdownReport(result); assert.match(exported, /Detailed readiness checklist/); assert.match(exported, /Actual executed count: unknown/); assert.match(exported, /Quality questions:/);
+  const exported = markdownReport(result); assert.doesNotMatch(exported, /Detailed readiness checklist|Quality questions:/); assert.match(exported, /Audit coverage/); assert.equal(result.readiness.checks.length, 62);
 });
 test('SDK rejects invented/duplicate checklist IDs, false execution claims, and citations outside supplied evidence', () => {
   const s = snapshot({ 'AGENTS.md': 'Run npm test.' }), prepared = prepareReview(s), report = auditSnapshot(s);

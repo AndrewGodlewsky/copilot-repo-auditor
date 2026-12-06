@@ -7,7 +7,7 @@ import { listModels, prepareReview, applyReview, reviewCoverage, reviewWithCopil
 import { demoReport } from './demo.mjs';
 import { markdownReport } from './export.mjs';
 import { createSettingsStore } from './settings.mjs';
-import { DEFAULT_PREFERENCES, preferredModels } from './preferences.mjs';
+import { DEFAULT_PREFERENCES, INSPECTION_DEPTHS, preferredModels } from './preferences.mjs';
 import { createDiagnostics, diagnosticError } from './diagnostics.mjs';
 import { VERSION } from './releases.mjs';
 import { createPluginUpdater } from './plugin-update.mjs';
@@ -29,21 +29,23 @@ export async function startServer({ parent, demo = false, collect = collectRepos
   const pluginUpdater = createPluginUpdater(parent, { record: (event, details) => logs.record(event, details) });
   logs.record('session.started', { platform: process.platform, arch: process.arch, nodeVersion: process.versions.node }); if (saved.warning) logs.record('settings.warning');
   const state = { phase: 'idle', message: 'Ready to inspect a repository', report: demo ? demoReport() : null, error: '', models: [], aiAvailable: !!parent, modelError: '', demo, settings: saved.settings, settingsWarning: saved.warning, history: { state: 'idle' } };
-  const assets = new Map(await Promise.all(['index.html', 'app.css', 'app.js', 'settings.js', 'settings.css', 'toolbar.js', 'toolbar.css', 'readiness.js', 'readiness.css', 'appearance.css', 'activity.js', 'theme.js', 'page-refresh.js', 'history.js', 'history.css'].map(async name => [name, await readFile(new URL(`../panel/${name}`, import.meta.url))])));
+  const assets = new Map(await Promise.all(['index.html', 'app.css', 'app.js', 'settings.js', 'settings.css', 'toolbar.js', 'toolbar.css', 'results.js', 'results.css', 'appearance.css', 'activity.js', 'theme.js', 'page-refresh.js', 'history.js', 'history.css'].map(async name => [name, await readFile(new URL(`../panel/${name}`, import.meta.url))])));
   assets.set('preferences.mjs', await readFile(new URL('./preferences.mjs', import.meta.url)));
   assets.set('releases.mjs', await readFile(new URL('./releases.mjs', import.meta.url)));
   assets.set('assessment.mjs', await readFile(new URL('./assessment.mjs', import.meta.url)));
+  assets.set('report-view.mjs', await readFile(new URL('./report-view.mjs', import.meta.url)));
   assets.set('repo-auditor.png', await readFile(new URL('../assets/repo-auditor.png', import.meta.url)));
   const publicState = () => ({ ...state, pluginUpdate: pluginUpdater.snapshot() });
   async function audit(input, signal) {
     let stage = 'inspection';
     try {
-      const snapshot = await collect(input.url, { signal, progress: message => {
+      const snapshot = await collect(input.url, { signal, depth: input.depth, progress: message => {
         state.message = message;
         const next = message === 'Resolving repository and default branch' ? 'resolve' : message === 'Reading the file tree at the selected commit' ? 'tree' : /^Reading evidence files \(\d+\/\d+\)$/.test(message) ? 'files' : ['Checking GitHub Actions at the same commit', 'Reading available CI job and step evidence'].includes(message) ? 'ci' : 'inspection';
         if (next !== stage) { stage = next; logs.record('audit.progress', { run, stage }); }
       } }); signal.throwIfAborted();
       state.report = auditSnapshot(snapshot);
+      logs.record('audit.coverage', { run, inspectionDepth: input.depth, filesRead: snapshot.files.length, filesSelected: snapshot.coverage.selected, filesEligible: snapshot.coverage.eligibleFiles, filesOmitted: snapshot.coverage.notSelected, filesUnreadable: snapshot.coverage.skipped.length, treeComplete: snapshot.coverage.treeComplete });
       if (input.ai) {
         stage = 'review-preparation'; logs.record('review.started', { run, stage, model: input.model });
         state.phase = 'reviewing'; state.message = 'Copilot is reviewing the sampled evidence';
@@ -201,6 +203,8 @@ export async function startServer({ parent, demo = false, collect = collectRepos
       if (route === 'api/demo') { Object.assign(state, { report: demoReport(), phase: 'complete', demo: true, error: '', message: 'Synthetic demo loaded', history: { state: 'idle' } }); logs.record('demo.loaded'); return send(200, publicState()); }
       if (route === 'api/audit') {
         input.ai ??= state.settings.includeCopilot && !!parent;
+        input.depth ??= state.settings.inspectionDepth;
+        if (!Object.hasOwn(INSPECTION_DEPTHS, input.depth)) return send(400, { error: 'Choose Standard or Deep file inspection.' });
         input.model ??= preferredModels(state.settings, state.models).audit;
         parseRepository(input.url);
         if (input.ai && (!parent || !state.models.some(m => m.id === input.model))) return send(400, { error: 'Select an available Copilot model, or turn off AI review.' });

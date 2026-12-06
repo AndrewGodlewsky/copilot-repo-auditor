@@ -19,6 +19,7 @@ const EVENTS = {
   'models.failed': ['error', 'Could not load Copilot models. Check Copilot sign-in and reopen the canvas.'],
   'audit.started': ['info', 'Read-only audit started.'],
   'audit.progress': ['info', 'Repository inspection advanced to the next stage.'],
+  'audit.coverage': ['info', 'File inspection finished. Coverage counts distinguish discovered, selected, read, omitted, and unavailable files.'],
   'review.started': ['info', 'Copilot evidence review started.'],
   'review.progress': ['info', 'Copilot review operation advanced.'],
   'review.prepared': ['info', 'Bounded evidence and requested assessments prepared.'],
@@ -45,7 +46,7 @@ const EVENTS = {
 };
 const STAGES = new Set(['resolve', 'tree', 'files', 'ci', 'inspection', 'review', 'review-preparation', 'review-request', 'review-validation', 'sdk-runtime', 'sdk-auth', 'sdk-models', 'sdk-workspace', 'sdk-start', 'sdk-session', 'sdk-identity', 'sdk-tools', 'sdk-generate', 'sdk-cleanup', 'preflight', 'inventory', 'planning', 'controls', 'trials', 'judging', 'regressions', 'validation', 'complete']);
 const CODES = new Set(['REVIEW_CLEANUP', 'REVIEW_IDENTITY', 'REVIEW_TIMEOUT', 'REVIEW_CANCELLED', 'REVIEW_BUDGET', 'REVIEW_RESPONSE', 'REVIEW_JSON', 'REVIEW_STRUCTURE', 'REVIEW_FINDING', 'REVIEW_SCORE', 'REVIEW_CHECKLIST', 'REVIEW_CITATION', 'REVIEW_CI_CITATION', 'ENOENT', 'EACCES', 'EPERM', 'ETIMEDOUT', 'ECONNREFUSED', 'ENOTFOUND', 'ABORT_ERR']);
-const NUMBERS = ['attempt', 'elapsedMs', 'timeoutMs', 'promptChars', 'responseChars', 'schemaChars', 'filesSent', 'scoreRequested', 'checklistRequested', 'scoreReturned', 'checklistReturned', 'modelCount', 'rejectedCount', 'newRejectedCount', 'recoveredCount', 'unresolvedCount', 'unknownPoints', 'points'];
+const NUMBERS = ['attempt', 'elapsedMs', 'timeoutMs', 'promptChars', 'responseChars', 'schemaChars', 'filesSent', 'scoreRequested', 'checklistRequested', 'scoreReturned', 'checklistReturned', 'modelCount', 'rejectedCount', 'newRejectedCount', 'recoveredCount', 'unresolvedCount', 'unknownPoints', 'points', 'filesRead', 'filesSelected', 'filesEligible', 'filesOmitted', 'filesUnreadable'];
 
 function redact(text, sensitive = []) {
   let result = String(text || '');
@@ -111,6 +112,8 @@ export function createDiagnostics(limit = 500) {
       if (CODES.has(code) || code === 'REVIEW_FORMAT_UNSUPPORTED') entry.code = code;
       if (Number.isInteger(status) && status >= 400 && status <= 599) entry.status = status;
       for (const key of NUMBERS) if (Number.isSafeInteger(metadata[key]) && metadata[key] >= 0) entry[key] = metadata[key];
+      if (['standard', 'deep'].includes(metadata.inspectionDepth)) entry.inspectionDepth = metadata.inspectionDepth;
+      if (typeof metadata.treeComplete === 'boolean') entry.treeComplete = metadata.treeComplete;
       if (typeof metadata.criterion === 'string' && /^[a-z][a-z-]{1,80}$/.test(metadata.criterion)) entry.criterion = metadata.criterion;
       if (['ai-insufficient-evidence', 'ai-answer-missing', 'file-inspection'].includes(metadata.assessmentSource)) entry.assessmentSource = metadata.assessmentSource;
       for (const key of ['runningVersion', 'installedVersion', 'latestVersion']) if (typeof metadata[key] === 'string' && /^\d+\.\d+\.\d+$/.test(metadata[key])) entry[key] = metadata[key];

@@ -1,3 +1,4 @@
+import { findingGroups } from './report-view.mjs';
 import { assessmentLabel, assessmentReason, reviewIssueSummary, scoreUncertainty } from './assessment.mjs';
 const md = value => String(value ?? '').replace(/[&<>]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' })[c]).replace(/[\\`*_\[\]{}()#!|]/g, '\\$&');
 export function safeLink(value) { try { const u = new URL(value); return u.protocol === 'https:' && u.hostname === 'github.com' && !u.username && !u.password ? u.href : ''; } catch { return ''; } }
@@ -5,27 +6,24 @@ export function markdownReport(report) {
   const score = report.score;
   const issues = reviewIssueSummary(report);
   const scoreLines = score ? ['## AI development readiness', '', ...(issues.rejectedCount ? [md(issues.title), '', md(issues.detail), ''] : []), `**${score.value}/100 — ${md(score.band.label)}**`, '', score.provisional ? `Provisional: ${score.unknownPoints} points are unassessed, not confirmed failures. ${md(scoreUncertainty(report))}` : 'All scoring checks assessed.', '', ...(score.hasFailingCI ? ['**CI is failing at this commit. Resolve the linked failures.**', ''] : []), 'A preparation rating, not a certification of production safety.', '', '## Score breakdown', '', ...score.checks.flatMap(c => [`- **${md(c.label)}:** ${c.earned}/${c.weight} points; ${md(c.review && c.status === 'unknown' ? assessmentLabel(report.review, c) : c.status)}. ${md(c.review && c.status === 'unknown' ? assessmentReason(report.review, c) : c.reason)}`, ...c.evidence.map(e => { const url = safeLink(e.url); return url && !report.demo ? `  - [${md(e.path)}${e.line ? `:${e.line}` : ''}](${url.replaceAll('(', '%28').replaceAll(')', '%29')})` : `  - ${md(e.path)}`; })]), ''] : [];
-  const lines = ['# Repository readiness report', '', `Repository: ${md(report.repository.fullName)}`, `Commit: ${md(report.repository.sha)}`, `Captured: ${md(report.capturedAt)}`, `Rubric: ${md(report.rubricVersion)}`, '', ...(report.demo ? ['**Synthetic demo — not an audit of a real repository.**', ''] : []), ...scoreLines, '## Category observations', '', ...report.categories.map(c => `- **${md(c.name)}:** ${md(c.status)}. ${md(c.summary)}`), '', '## Findings', ''];
-  for (const finding of report.findings) {
+  const lines = ['# Repository readiness report', '', `Repository: ${md(report.repository.fullName)}`, `Commit: ${md(report.repository.sha)}`, `Captured: ${md(report.capturedAt)}`, `Rubric: ${md(report.rubricVersion)}`, '', ...(report.demo ? ['**Synthetic demo — not an audit of a real repository.**', ''] : []), ...scoreLines, '## Findings', ''];
+  const groups = findingGroups(report);
+  for (const [heading, items] of [['Recommended changes', groups.improvements], ['What is working', groups.strengths], ['Needs more evidence (not confirmed defects)', groups.gaps]]) {
+    if (!items.length) continue;
+    lines.push(`## ${heading}`, '');
+  for (const finding of items) {
     lines.push(`### ${md(finding.title)}`, '', `${md(finding.status)} · ${md(finding.source)}`, '', md(finding.detail), '', `Next step: ${md(finding.action)}`, '');
     for (const e of finding.evidence) { const href = safeLink(e.url); lines.push(href && !report.demo ? `- [${md(e.path)}${e.line ? `:${e.line}` : ''}](${href.replaceAll('(', '%28').replaceAll(')', '%29')})` : `- ${md(e.path)}${e.line ? `:${e.line}` : ''}`); }
     lines.push('');
   }
-  if (report.readiness) {
-    const r = report.readiness;
-    lines.push('## Detailed readiness checklist', '', md(r.note), '', `Research checked: ${md(r.researchedAt)}.`, '', '### Instruction measurements', '', '| File | Bytes | Lines | Characters | Inspection |', '| --- | ---: | ---: | ---: | --- |', ...r.instructions.map(f => `| ${md(f.path)} | ${f.bytes ?? 'Unknown'} | ${f.lines ?? 'Unknown'} | ${f.characters ?? 'Unknown'} | ${md(f.inspection)} |`), '', '### Test evidence', '', `${r.tests.filesObserved} recognized test-like code files observed; ${r.tests.filesSampled} sampled; ${r.tests.declarationMarkers} lexical declaration markers. Actual executed count: unknown.`, '', md(r.tests.note), '');
-    for (const check of r.checks) {
-      lines.push(`### ${md(check.group)}: ${md(check.label)}`, '', `Signal: **${md(check.observation.status)}**. ${md(check.observation.detail)}`, '', 'Quality questions:', ...check.objectives.map(o => `- ${md(o)}`), '', `Copilot: **${md(check.assessment.status === 'unknown' ? assessmentLabel(report.review, check.assessment) : check.assessment.status)}**. ${md(check.assessment.status === 'unknown' ? assessmentReason(report.review, check.assessment) : check.assessment.reason)}`, '', ...(check.assessment.action ? [`Next step: ${md(check.assessment.action)}`, ''] : []));
-      for (const e of [...check.observation.evidence, ...check.assessment.evidence]) { const href = safeLink(e.url); lines.push(href && !report.demo ? `- [${md(e.path)}${e.line ? `:${e.line}` : ''}](${href.replaceAll('(', '%28').replaceAll(')', '%29')})` : `- ${md(e.path)}${e.line ? `:${e.line}` : ''}`); }
-      lines.push('');
-    }
   }
   if (report.contextInventory) {
     lines.push('## Agent-facing text inventory', '', report.contextInventory.complete ? 'The observed Git tree is complete.' : 'The observed Git tree is partial; this inventory may omit files.', '', '| File | Kind | Bytes | Inspection |', '| --- | --- | ---: | --- |', ...report.contextInventory.files.map(f => `| ${md(f.path)} | ${md(f.kind)} | ${f.bytes ?? 'Unknown'} | ${md(f.inspection)} |`), '', md(report.contextInventory.note), '');
   }
-  lines.push('## Copilot review', '', `State: ${md(report.review.state)}`, ...(report.review.scoreTotal ? [`Responses: ${report.review.scoreReturned}/${report.review.scoreTotal} scoring checks; ${report.review.checklistReturned}/${report.review.checklistTotal} checklist items.`] : []), ...[report.review.summary, report.review.error].filter(Boolean).map(md), '');
+  if (report.coverage) { const c = report.coverage; lines.push('## Audit coverage', '', `${c.filesRead} files inspected out of ${c.eligibleFiles ?? 'an unrecorded number of'} eligible files; ${c.notSelected ?? 'unrecorded'} outside the sample. ${report.review.filesSent ?? 0} excerpts supplied to AI.`, '', c.treeComplete ? 'Observed tree complete; file content is still sampled.' : 'Partial file tree: more files may exist.', '', 'Deep inspection reads up to 180 files; Standard up to 60. AI receives at most 60 representative excerpts within 45,000 content characters. Neither is a whole-repository review.', ''); if (c.inspectedFiles?.length) lines.push('| File | Inspection characters | Truncated |', '| --- | ---: | --- |', ...c.inspectedFiles.map(f => `| ${md(f.path)} | ${f.chars} | ${f.truncated ? 'Yes' : 'No'} |`), ''); }
+  lines.push('## Copilot review', '', `State: ${md(report.review.state)}`, ...(report.review.scoreTotal ? [`Responses: ${report.review.scoreReturned}/${report.review.scoreTotal} scoring checks; ${report.review.checklistReturned}/${report.review.checklistTotal} analysis criteria.`] : []), ...[report.review.summary, report.review.error].filter(Boolean).map(md), '');
   if (report.review.rejectedItems?.length) lines.push('### Excluded AI output', '', 'Invalid items or sections were excluded; validated results were retained. Rejection history remains here even when a follow-up repairs an assessment.', '', ...report.review.rejectedItems.map(item => `- Attempt ${item.attempt}, ${md(item.validation.section)} ${Number.isInteger(item.validation.index) ? `item ${item.validation.index + 1}` : "section"}${item.validation.criterion ? ` (${md(item.validation.criterion)})` : ''}: ${md(item.code)}. ${md(item.message)}${item.validation.invalidFields?.length ? ` Rejected fields: ${item.validation.invalidFields.map(md).join(', ')}.` : ''}`), '');
-  lines.push('## Inspection limits', '', ...report.limitations.map(l => `- ${md(l)}`), '', 'Ratings are heuristic observations, not a guarantee of agent task success.', '');
+  lines.push('## Other limits', '', ...report.limitations.map(l => `- ${md(l)}`), '', 'Ratings are heuristic observations, not a guarantee of agent task success.', '');
   return lines.join('\n');
 }
 export function experimentMarkdown(report) {

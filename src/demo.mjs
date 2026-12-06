@@ -1,5 +1,6 @@
 import { auditSnapshot } from './audit.mjs';
 import { prepareReview, applyReview } from './review.mjs';
+import { planInspection } from './github.mjs';
 export function demoReport() {
   const contents = {
     'README.md': '# Fieldnotes\nA small API for organizing field research notes.\nRequires Node 24.\nRun npm ci, then npm test.\nSee docs/architecture.md for request flow.',
@@ -12,6 +13,8 @@ export function demoReport() {
     '.github/workflows/checks.yml': 'name: Checks\non: [push, pull_request]\njobs:\n  test:\n    runs-on: ubuntu-latest\n    steps:\n      - run: npm ci\n      - run: npm test',
   };
   const snapshot = { repository: { fullName: 'example/fieldnotes', url: 'https://github.com/example/fieldnotes', sha: '8f4c21a' + '0'.repeat(33), branch: 'main', private: false, access: 'Synthetic demo' }, capturedAt: '2026-12-05T14:30:00Z', entries: Object.entries(contents).map(([path, content]) => ({ path, type: 'blob', size: content.length })), files: Object.entries(contents).filter(([path]) => !path.endsWith('lock.json')).map(([path, content]) => ({ path, content, truncated: false })), coverage: { treeComplete: true, skipped: [], selected: 7, limit: 40 }, ci: { available: true, runs: [{ name: 'Checks', status: 'completed', conclusion: 'success', url: 'https://github.com/example/fieldnotes/actions/runs/1' }] } };
+  const plan = planInspection(snapshot.entries);
+  snapshot.coverage = { ...snapshot.coverage, ...plan, selected: plan.selected.length, groups: plan.groups.map(g => ({ ...g, read: g.selected })) };
   const findings = [
     { category: 'validation', status: 'Needs attention', title: 'Cover the failure paths, not just a successful save', detail: 'The sampled test checks a valid title. It does not show how an empty title or a storage failure should behave. Other, unsampled tests may cover these cases.', action: 'Add focused assertions for rejected input and persistence failures, or point agents to the existing tests that cover them.', citations: [{ path: 'tests/notes.test.js', line: 4 }] },
     { category: 'setup', status: 'Needs attention', title: 'Document the local storage setup', detail: 'The README names a runtime and install command, but the sampled setup instructions do not explain how to initialize the persistence layer described in the architecture guide.', action: 'Add the local storage prerequisites, initialization command, and a small example configuration to the README.', citations: [{ path: 'README.md', line: 3 }, { path: 'docs/architecture.md', line: 2 }] },

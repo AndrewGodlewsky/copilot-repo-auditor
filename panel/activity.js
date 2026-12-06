@@ -23,7 +23,7 @@ export function renderActivity(state) {
   text('#step-inspect', reviewing ? 'File & CI inspection complete' : 'File & CI inspection');
   text('#step-review', followup ? 'AI review · follow-up' : 'AI content review');
   $('#work-coverage').hidden = !followup;
-  if (followup) text('#work-coverage', `${state.report.review.scoreReturned} / 6 scoring responses and ${state.report.review.checklistReturned} / 62 checklist responses received.`);
+  if (followup) text('#work-coverage', `${state.report.review.scoreReturned} / ${state.report.review.scoreTotal} scoring responses and ${state.report.review.checklistReturned} / ${state.report.review.checklistTotal} analysis responses received.`);
 }
 
 export function disconnectActivity() {

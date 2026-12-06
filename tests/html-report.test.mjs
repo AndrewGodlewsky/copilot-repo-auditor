@@ -5,9 +5,9 @@ import { demoReport } from '../src/demo.mjs';
 
 test('standalone HTML contains the full scored report without scripts or external assets', () => {
   const report = demoReport(), html = htmlReport(report);
-  for (const value of ['<!doctype html>', '88', 'Strong', 'Synthetic demo', 'Score breakdown', 'Findings', 'Readiness checklist', 'Instruction measurements', 'Test evidence', 'Agent-facing text inventory', 'Inspection limits', 'AGENTS.md', report.repository.sha]) assert.ok(html.includes(value), value);
+  for (const value of ['<!doctype html>', '88', 'Strong', 'Synthetic demo', 'Score breakdown', 'Findings', 'Recommended changes', 'What is working', 'Files inspected', 'Agent-facing text inventory', 'Audit coverage', 'AGENTS.md', report.repository.sha]) assert.ok(html.includes(value), value);
   for (const check of report.score.checks) assert.ok(html.includes(check.label.replaceAll('&', '&amp;')));
-  for (const check of report.readiness.checks) assert.ok(html.includes(`id="check-${check.id}"`), check.id);
+  for (const check of report.readiness.checks) assert.ok(!html.includes(`id="check-${check.id}"`), check.id);
   assert.doesNotMatch(html, /<script\b|<link\b|<iframe\b|<img\b|\bonclick=/i);
   assert.match(html, /Content-Security-Policy/); assert.match(html, /@media print/);
 });

@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { collectRepository, chooseFiles, LIMITS } from '../src/github.mjs';
+import { prepareReview } from '../src/review.mjs';
 
 test('snapshot uses immutable commit for tree, files and CI; file failures remain explicit', async () => {
   const calls = [], sha = 'b'.repeat(40);
@@ -30,12 +31,47 @@ test('recognized Python and Rust runtime pins are included in the evidence sampl
   assert.deepEqual(chooseFiles(paths.map(path => ({ path, type: 'blob', mode: '100644', size: 50 }))).map(e => e.path).sort(), paths.sort());
 });
 
+test('deep sampling covers monorepo modules, fills unused slots, and keeps AI evidence bounded', async () => {
+  const paths = ['AGENTS.md', ...['a', 'b', 'c'].flatMap(module => Array.from({ length: 100 }, (_, i) => `packages/${module}/src/file-${String(i).padStart(3, '0')}.ts`)), 'sitework/check.py'];
+  const entries = paths.map(path => ({ path, type: 'blob', size: 9000 }));
+  const selected = chooseFiles(entries, { depth: 'deep' });
+  assert.equal(selected.length, 180);
+  for (const module of ['a', 'b', 'c']) assert.ok(selected.filter(f => f.path.startsWith(`packages/${module}/`)).length >= 50);
+  assert.ok(selected.some(f => f.path === 'sitework/check.py'));
+  assert.equal(chooseFiles(entries).length, 60);
+  const sha = 'b'.repeat(40);
+  const request = async path => path === '/repos/a/b' ? { full_name: 'a/b', default_branch: 'main' } : path.includes('/commits/') ? { sha } : path.includes('/git/trees/') ? { tree: entries } : path.includes('/contents/') ? { encoding: 'base64', content: Buffer.from('context\n'.repeat(1200)).toString('base64') } : { workflow_runs: [] };
+  const snapshot = await collectRepository('https://github.com/a/b', { request, depth: 'deep' });
+  assert.equal(snapshot.coverage.limit, 180); assert.equal(snapshot.coverage.eligibleFiles, 302);
+  assert.equal(snapshot.coverage.notSelected, 122); assert.equal(snapshot.files.length, 180);
+  const prepared = prepareReview(snapshot);
+  assert.ok(prepared.files.length <= 60); assert.ok(prepared.files.length > 0);
+  assert.ok(prepared.files.reduce((n, f) => n + f.content.length, 0) <= 45000);
+  assert.ok(prepared.prompt.length <= 98000);
+  for (const module of ['a', 'b', 'c']) assert.ok(prepared.files.some(f => f.path.startsWith(`packages/${module}/`)));
+});
+
+test('rate-limited file collection stops queued requests and reports incomplete inspection', async () => {
+  const sha = 'b'.repeat(40); let reads = 0;
+  const request = async path => {
+    if (path === '/repos/a/b') return { full_name: 'a/b', default_branch: 'main' };
+    if (path.includes('/commits/')) return { sha };
+    if (path.includes('/git/trees/')) return { tree: Array.from({ length: 30 }, (_, i) => ({ path: `src/file${i}.ts`, type: 'blob', size: 20 })) };
+    if (path.includes('/contents/')) { reads++; throw Object.assign(new Error('GitHub rate limit reached.'), { status: 429 }); }
+    throw new Error('No more API requests should start after a rate limit.');
+  };
+  const result = await collectRepository('https://github.com/a/b', { request, depth: 'deep' });
+  assert.ok(reads <= 4); assert.equal(result.files.length, 0);
+  assert.equal(result.coverage.skipped.length, 30);
+  assert.match(result.coverage.stoppedReason, /GitHub/); assert.equal(result.ci.available, false);
+});
+
 test('selection reserves configuration, test, and source evidence among many documents', () => {
   const names = [...Array.from({ length: 30 }, (_, i) => `docs/${i}.md`), ...Array.from({ length: 20 }, (_, i) => `tests/${i}.test.js`), 'src/main.ts', 'tsconfig.json', 'eslint.config.mjs', 'vitest.config.ts', 'AGENTS.md'];
   const selected = chooseFiles(names.map(path => ({ path, type: 'blob', size: 20 })));
   assert.ok(selected.length <= LIMITS.files);
   for (const path of ['src/main.ts', 'tsconfig.json', 'eslint.config.mjs', 'vitest.config.ts']) assert.ok(selected.some(e => e.path === path));
-  assert.equal(selected.filter(e => e.path.startsWith('tests/')).length, 12);
+  assert.equal(selected.filter(e => e.path.startsWith('tests/')).length, 20, 'Unused category slots are filled without removing reserved evidence');
 });
 
 test('scoped Claude rules are sampled and test data cannot consume code-test slots', () => {

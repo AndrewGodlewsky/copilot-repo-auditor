@@ -143,7 +143,7 @@ test('an omitted scoring array cannot produce a completed AI review', () => {
   assert.equal(report.review.missingScoreChecks.length, 6); assert.equal(report.review.missingChecklistChecks.length, 62);
   assert.equal(report.score.checks.find(c => c.id === 'instruction-quality').reviewed, false);
   assert.match(report.score.checks.find(c => c.id === 'instruction-quality').reason, /did not return/);
-  const exported = markdownReport(report); assert.match(exported, /State: incomplete/); assert.match(exported, /Assessment missing/); assert.match(exported, /Responses: 0\/6 scoring checks; 0\/62 checklist items/);
+  const exported = markdownReport(report); assert.match(exported, /State: incomplete/); assert.match(exported, /Assessment missing/); assert.match(exported, /Responses: 0\/6 scoring checks; 0\/62 analysis criteria/);
 });
 
 test('explicit insufficient evidence counts as an answer without awarding points', () => {

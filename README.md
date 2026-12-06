@@ -11,18 +11,18 @@ The plugin opens inside **GitHub Copilot desktop**, and the **Copilot SDK suppli
 ## What you get
 
 - Five areas: agent instructions, project context, development setup, tests and feedback, and change guidance.
-- A full-width Overview with one **0–100 score**, a readiness band, and recommended next steps. Top buttons switch between Overview, Findings, Readiness checklist, and Inspection limits.
+- A full-width Overview with one **0–100 score**, a readiness band, and recommended next steps. Top buttons switch between Overview, Findings, and Audit coverage.
 - A **Score breakdown** directly below the overview score card, showing 18 weighted checks, earned points, explanations, and evidence.
 - Prioritized improvements, explanations, and source links pinned to the inspected commit.
 - Clearly labeled Copilot judgments alongside file observations. Having `AGENTS.md` is not treated as proof of good instructions.
-- Inspection limits showing incomplete trees, unreadable files, sampling, and unavailable CI evidence.
+- **Audit coverage** showing the sample by evidence type, every inspected file, its inspection and AI excerpt sizes, unreadable files, and incomplete trees. **Standard** inspects up to 60 files; **Deep** up to 180.
 - An exported inventory of discovered agent-facing Markdown, instruction/rule files, and skills, with Git byte sizes and inspection status. Inventory presence is not evidence that an agent opened or used a file.
-- Downloadable standalone HTML, Markdown, and JSON reports, including the full findings, score breakdown, checklist, and limitations.
+- Downloadable standalone HTML, Markdown, and JSON reports, with findings, score breakdown, and coverage. JSON also preserves the detailed analysis criteria and measurements.
 - A full-width **History** screen with saved-scan totals, repository search, review-status filters, date/score sorting, and scan cards with HTML downloads. Repeated scans are kept separately and survive closing the plugin.
 - A bottom toolbar with saved settings, audit history, release notes, diagnostic logs, GitHub feedback, and a **How It Works** guide.
 - A blue header with green checkmarks and a glowing pulse along the Guide, Build, and Verify connectors. Saved light, dark, or system appearance, adjustable text size, report views, finding details, motion, and model defaults.
 - An animated activity panel with the actual stage and elapsed time while inspection or AI review runs.
-- A **62-item Readiness checklist** with deterministic observations and two deeper Copilot quality questions per item, researched against 44 primary sources.
+- A researched set of 62 analysis criteria behind the AI review. Findings leads with recommended changes; strengths and questions needing more evidence are available separately.
 - Instruction byte/character/line measurements, test-file and declaration-marker counts, duplicate sample detection, and available CI job/step timings, with unverified outcomes explicitly marked.
 
 ## Screenshots
@@ -67,11 +67,11 @@ The progress capture uses a delayed model test fixture for `example/progress`. I
 </details>
 
 <details>
-<summary>Detailed readiness checklist: measurements, signals, and Copilot judgments</summary>
+<summary>Audit coverage: inspected files and AI excerpts</summary>
 
-![Readiness checklist with instruction measurements, test evidence, deterministic observations, and a cited illustrative Copilot assessment](docs/images/readiness-checklist.png)
+![Audit coverage showing the sampling breakdown, limits, and per-file inspection and AI excerpts](docs/images/audit-coverage.png)
 
-The demo includes four illustrative checklist judgments. Other items remain unknown; this screenshot is not a live Copilot evaluation.
+File inspection and AI context have separate budgets. This screen makes that distinction visible; it does not claim a whole-repository review.
 
 </details>
 
@@ -130,10 +130,10 @@ Restart Copilot desktop if GitHub CLI was installed after the app started, so th
    https://github.com/AndrewGodlewsky/copilot-usage-insights
    ```
 
-2. Open **Audit options** below the repository field to change **Include Copilot review** and the model. The collapsed row shows the current review mode and selected model. When available, it is enabled by default; select a model from your account's available Copilot models. Turn it off for file inspection only.
+2. Open **Audit options** below the repository field to choose **Standard** (up to 60 files) or **Deep** (up to 180), **Include Copilot review**, and the model. The collapsed row shows the current review mode and selected model. When available, it is enabled by default; select a model from your account's available Copilot models. Turn it off for file inspection only.
 3. Click **Run audit**. The plugin resolves the default branch to a commit, samples evidence files, and reads GitHub Actions results for that same commit. If enabled, Copilot then reviews the sampled content.
 4. Read the score and band in **Overview**. The **Score breakdown** sits directly below the score card, followed by **Recommended next steps**. Select **How this score is calculated** to jump to the breakdown, or use the **Findings** button above the card for detailed recommendations and evidence. Source links point to the exact commit and line.
-5. Read **Inspection limits** before treating an unknown observation as a missing capability.
+5. Open **Audit coverage** to see the sample, files supplied to AI, and missing evidence. Use Deep for a broader sample of a large repository; it can take longer and uses more GitHub requests.
 6. Select **Download HTML**, **Export Markdown**, or **JSON**. Exports include the score, band, weighted checks, repository, commit, capture time, rubric version, observations, review status, and limitations. The HTML report opens offline with embedded styling and all report sections.
 7. When the audit finishes, its HTML report and summary are saved in **History** on this device. Open **History** beside the repository field or in the bottom toolbar to revisit past scores and dates or download a saved report later.
 
@@ -159,7 +159,7 @@ Choose **Download HTML** from a scan card to get the exact report saved for that
 
 ![Standalone HTML readiness report opened offline, showing its score, navigation, and recommendations](docs/images/html-report.png)
 
-HTML contains the overview, recommendations, weighted score breakdown, findings and evidence, all 62 readiness checks and quality objectives, instruction and test measurements, agent-facing text inventory, AI review status and rejected-item details, and inspection limits. A complete AI review can still have a provisional score when evidence is insufficient; both states remain visible. The screenshots above use synthetic test fixtures.
+HTML contains the overview, recommendations, weighted score breakdown, grouped findings and evidence, agent-facing text inventory, AI review status and rejected-item details, and Audit coverage. The 62 detailed analysis criteria and instruction/test measurements are retained in JSON rather than repeated in the main screen or human-readable exports. Previously saved HTML keeps its original layout. A complete AI review can still have a provisional score when evidence is insufficient; both states remain visible. The screenshots above use synthetic test fixtures.
 
 <details>
 <summary>History on a narrow screen</summary>
@@ -219,13 +219,13 @@ The activity panel stays above the report while work runs. Its moving line indic
 
 Elapsed time measures the whole run and survives page refreshes in the same canvas session. It is not a time estimate or percentage complete, and the animation does not represent live model tokens. Completion, cancellation, or failure ends the animation. If the progress connection is lost, the panel stops animating and explains that the current stage cannot be confirmed. **Reduce motion** in Settings, or the system preference, stops movement while keeping the status text visible.
 
-The audit has two stages. **File inspection** first checks the repository tree, sampled files, configuration, and available CI evidence. Its findings appear immediately. Some are observations or questions to investigate; an **Unknown** item is not a confirmed defect.
+The audit has two stages. **File inspection** first checks the repository tree, sampled files, configuration, and available CI evidence. Its findings appear immediately. Only supported improvements appear in the main Findings list; generic pending-review placeholders are not presented as findings.
 
-If enabled, **Copilot assessment** then reviews the sampled content for instruction accuracy, useful context, test relevance, and other quality criteria. An **AI review in progress** notice marks the initial report. When the review finishes, its cited findings are added alongside the file findings, the six qualitative score checks are updated where evidence supports an assessment, and the total is recalculated. The original observations stay in the report, so related items from the two sources can overlap. The number of findings does not determine the score.
+If enabled, **Copilot assessment** then reviews the sampled content for instruction accuracy, useful context, test relevance, and other quality criteria. An **AI review in progress** notice marks the initial report. When the review finishes, its cited findings are added alongside the file findings, the six qualitative score checks are updated where evidence supports an assessment, and the total is recalculated. Supported file observations stay in the report; AI strengths and specific evidence gaps are grouped separately. The number of findings does not determine the score.
 
 The initial score is provisional: file checks can earn up to 45 points, while qualitative checks account for 55. Even after AI review finishes, the score remains provisional if evidence is still insufficient for any scoring check. Cancelling or failing AI review preserves the file findings and any validated AI assessments already received.
 
-The plugin checks that Copilot answered **all requested scoring criteria and all 62 checklist items**. There are six content-quality criteria, plus a seventh when file inspection leaves the lint/type-check command unresolved. That fallback can recognize documented custom wrappers, with citations, within the existing three-point check. It cannot change a resolved file check or award points for missing evidence. If Copilot omits items or returns invalid assessments, one automatic follow-up requests only the missing valid answers using the same repository snapshot and selected model. This can add time and use additional AI credits. Valid answers are preserved and cannot be overwritten. If answers are still missing, the report says **AI review incomplete** and shows response counts instead of claiming success.
+The plugin checks that Copilot answered **all requested scoring criteria and all 62 analysis criteria**. There are six content-quality criteria, plus a seventh when file inspection leaves the lint/type-check command unresolved. That fallback can recognize documented custom wrappers, with citations, within the existing three-point check. It cannot change a resolved file check or award points for missing evidence. If Copilot omits items or returns invalid assessments, one automatic follow-up requests only the missing valid answers using the same repository snapshot and selected model. This can add time and use additional AI credits. Valid answers are preserved and cannot be overwritten. If answers are still missing, the report says **AI review incomplete** and shows response counts instead of claiming success.
 
 The SDK requests a structured JSON response, with scoring and checklist answers before optional findings. The plugin validates each section independently. A missing, malformed, or excessive findings section cannot discard valid assessments. It considers at most 12 findings and 128 entries per assessment array; omitted required IDs receive the follow-up. Every supported judgment still needs valid evidence; finding and scoring citations must name supplied files and in-range lines, with at most five citations per item. Duplicate criterion IDs are all rejected rather than choosing one answer, including duplicates beyond the processing limit. An invalid optional finding alone does not require another model call when all requested assessments are valid.
 
@@ -247,47 +247,41 @@ Unreadable JSON, empty/oversized responses, and invalid root structures use the 
 
 An explicit insufficient-evidence response counts as an answered item, but earns no points. Completion means every requested item received a validated response; it does not mean all criteria passed or all evidence was available. The ordinary audit cannot force a judgment about evidence it did not collect, such as actual test execution counts or required branch checks.
 
-### Observation ratings
+### Understanding Findings
 
-| Rating | Interpretation |
+| Section | What it means |
 | --- | --- |
-| Ready | The specific observation is supported, such as a recognized instruction entry point. It does not mean all instructions are correct or that tests are sufficient. |
-| Needs attention | An observed gap or a labeled Copilot judgment suggests an improvement. |
-| Blocked | A workflow failed, timed out, requires action, or failed to start at the audited commit. Inspect its logs; a failed workflow is not necessarily a failing test. |
-| Unknown | There is not enough evidence to reach a conclusion. Missing access and unreviewed quality belong here. |
-| Not applicable | A criterion does not appear relevant and should be confirmed by the repository owner. |
+| Recommended changes | Supported improvements and failing CI checks, with a reason, next step, and source evidence. |
+| What is working | Strengths supported by the inspected evidence; expand this section to read them. |
+| Needs more evidence | Specific questions the AI could not answer from the sample. These are not confirmed defects. |
 
-Category observations are deterministic. Copilot's content assessments appear in Findings and contribute to the six explicit content-quality score checks, with their own labels and citations; they do not silently overwrite file observations. A category can therefore have a ready file observation and a Copilot suggestion for improving its content.
+Earlier versions displayed generic Unknown file-inspection placeholders even after AI review finished. Those rows are removed. Genuine uncertainty remains visible in the score breakdown and evidence-gap findings. The number of findings does not determine the score. Raw category/status values remain in JSON for compatibility.
 
 The audit looks for `AGENTS.md`, `.github/copilot-instructions.md`, scoped `.instructions.md` files, `CLAUDE.md`, `GEMINI.md`, and Cursor rules. It recognizes common build manifests and test paths; npm check scripts receive deterministic parsing. Other ecosystems receive manifest discovery and optional content review. Instructions for every agent, custom agents, skills, and MCP servers are **not required** for a good report.
 
 The research-informed rubric favors accurate, concise project guidance and useful validation. It does not reward more documentation or pretend that a score predicts agent success. See [methodology, sampling limits, and research sources](docs/methodology.md).
 
-### Detailed readiness checklist
+### Analysis behind the report
 
-Open **Readiness checklist** for the deeper analysis. The [research catalog](docs/readiness-research.md) contains **62 observations, 124 quality questions, and 44 primary sources**, checked on December 5, 2026. The implementation groups the items as follows:
+The [research catalog](docs/readiness-research.md) defines **62 observations, 124 quality questions, and 44 primary sources**, checked on December 5, 2026. They cover guidance, context, setup, mechanical checks, testing, CI feedback, and change safety. These criteria guide the Copilot SDK review; the separate checklist screen has been removed to keep the report focused on practical conclusions.
 
-| Area | Items | Examples |
-| --- | ---: | --- |
-| Guidance | 10 | Instruction entry points, size, scope, references, duplication, consistency, commands, enforcement, maintenance |
-| Context | 7 | Purpose, architecture, invariants, domain contracts, examples, navigation, generated-file boundaries |
-| Setup | 8 | Manifests, runtimes, package managers, locks, bootstrap order, environment examples, services/data, portable environments |
-| Mechanical checks | 7 | Build, lint, types, test runner configuration, formatting, inclusion/exclusions, targeted validation |
-| Testing | 16 | Test inventory, declaration markers, collected/executed counts, skip/focus, assertions, risk and boundaries, mocks, isolation, brittleness, duplication, timing, retries, coverage, mutation |
-| CI feedback | 8 | Triggers, commit outcomes, step evidence, report declarations, parallelism, failure propagation, required checks, permissions |
-| Change safety | 6 | Contribution workflow, ownership, compatibility, migrations, security boundaries, release validation |
+The criteria do not add 62 extra point opportunities. The 18 weighted checks remain the headline rubric. JSON retains every deterministic observation, quality objective, cited assessment, and measurement. Filename and text-pattern matches are clues, not proof that a configuration works. Missing optional tools are not automatically defects.
 
-Each item shows **Signal: Observed / Not observed / Unknown** separately from **Copilot: Strong / Needs attention / Unknown / Not applicable**. Expand an item to see the deterministic observation, two quality objectives, cited assessment, and next step. Filename and text-pattern matches are clues, not confirmation that a configuration works; matches can occur in comments or examples.
+**Instructions:** full-file metrics record bytes, characters, and logical lines when collection succeeds. The AI may receive only an excerpt. There is no universal AGENTS.md line limit in the reviewed sources; provider-specific limits and authoring advice are documented in the [research catalog](docs/readiness-research.md#instruction-length-actual-constraints-and-authoring-advice).
 
-The same isolated **GitHub Copilot SDK** review receives the entire checklist, bounded file evidence, measurements, and available CI metadata. It is asked to assess every item and use those details to inform the existing six content-quality score checks. Responses are validated against known IDs, statuses, and the exact files/lines or CI records supplied. Omitted judgments remain unknown. Required branch rules and actual runner-collected/executed counts are forced to unknown because this version does not collect their required evidence.
+**Tests:** recognized files and declaration markers are not executed test counts. The audit asks AI to examine meaningful behavior, failure paths, mocks, isolation, brittleness, and duplication. There is no arbitrary “too many tests” cutoff. Actual execution counts, historical flakiness, and required branch rules need evidence this audit does not collect; they remain unverified.
 
-The detailed checklist **does not add 62 extra point opportunities**. The 18 weighted scoring checks remain the headline rubric. Optional tools, more documentation, or more test files do not earn automatic credit. Markdown and JSON exports include all checklist items, measurements, objectives, and available assessments.
+**CI:** the collector reads up to three workflows at the audited commit, at most 20 jobs per workflow and 50 steps per job. The model receives a smaller bounded subset. Step durations may include setup and do not establish test-suite runtime. No repository code is executed.
 
-**Instruction length:** the table reports original blob bytes and, when a complete collector read was possible, Unicode characters, logical lines, and inspection status. JSON also includes nonblank lines. CRLF/CR count as line breaks; a final terminator does not add an extra line. Copilot may receive a shorter excerpt even when full-file measurements exist. There is no universal AGENTS.md line limit in the reviewed sources. Codex's default 32 KiB project instruction budget is cumulative and configurable; Claude's under-200-line CLAUDE.md target is advisory. GitHub removed Copilot code review's old 4,000-character cap in June 2026. The checklist supplies this context without inventing a universal failure threshold; see the [provider-specific evidence](docs/readiness-research.md#instruction-length-actual-constraints-and-authoring-advice).
+### Large repositories and sampling
 
-**Test quantity and value:** recognized test-like code files and declaration markers in sampled files are different from collected or executed cases. Parameterized/generated tests and unsupported conventions can change the actual count. The audit reports actual executed test count as **Unknown** rather than guessing. It measures byte-identical complete sampled test files as a review lead and asks Copilot to assess meaningful behavior, failure paths, mocks, isolation, brittleness, and redundant coverage. There is no arbitrary “too many tests” cutoff. Test bloat requires concrete evidence of redundant behavior or unnecessary maintenance/runtime cost, while retaining useful regression protection.
+The 60-file default is an application budget, not a GitHub file limit. Standard reads up to **60** files and Deep up to **180**, using reserved evidence categories, rotation across folders, and unused-slot backfilling. Nested package source code and common flat-language layouts are eligible. Set a default in Settings or override it in Audit options for one run.
 
-**CI evidence:** up to three workflows at the audited commit are inspected for the selected run attempt, with at most 20 jobs per workflow and 50 steps per job. Job and step durations include setup and non-test work, so they are not automatically test-suite durations. The model receives a smaller bounded subset. CI artifacts, historical flake rates, coverage/mutation results, branch rules, and runner collection are not fetched or executed in this version. Tracked test reports and configuration are signals whose provenance and applicability still need review.
+AI independently selects up to **60 representative excerpts**, with at most **45,000 file-content characters** and a **98,000-character total prompt**. Root instructions receive priority. Deep expands deterministic inspection and the pool from which AI evidence is selected; it does not send 180 complete files to the model. Neither mode guarantees coverage of every module or all relevant behavior.
+
+GitHub may truncate a recursive tree at 100,000 entries or 7 MB. The collector also caps its inventory at 100,000 entries and labels a partial tree; it does not recursively fetch missing subtrees. Files above 128 KiB are excluded, and inspected text is retained up to 8,000 characters per file. Audit coverage reports inspected paths, excerpt lengths, omissions, and errors so you can judge the sample.
+
+Use GitHub CLI sign-in for larger scans. A full Standard scan uses about 64–67 repository API requests; Deep uses about 184–187, plus identity checks. Anonymous access allows only 60 requests per hour per IP, so even Standard can exhaust it. On access or rate-limit errors, queued file reads stop and the partial result is preserved. Wait for access or allowance to recover before retrying. See the [large-repository investigation and GitHub sources](docs/large-repository-inspection.md). The presets are practical bounds, not measured quality or performance optima.
 
 ## Bottom toolbar
 
@@ -306,7 +300,7 @@ The toolbar sits below the plugin content and wraps on narrow screens.
 | Feedback | Opens a prefilled new issue in this repository on GitHub; review the details and select **Submit new issue** to send it |
 | How It Works | Opens a high-level explanation of the audit, score, recommendations, and automatic audit history |
 
-Refresh fetches the running page, current session state, saved preferences, and model availability again. It preserves your report section, expanded and collapsed sections (including Audit options), repository URL, and per-run model choices. The footer stays in place, including on narrow screens when its status message wraps. If you interact elsewhere while reconnecting, it leaves your new position alone. The circular arrow spins during reconnection and update work; reduced-motion preferences keep it still and retain the status text. Pointer clicks no longer restore a focus outline; keyboard activation restores focus with an underline.
+Refresh fetches the running page, current session state, saved preferences, and model availability again. It preserves your report section, expanded and collapsed sections (including Audit options), repository URL, and per-run model and inspection-depth choices. The footer stays in place, including on narrow screens when its status message wraps. If you interact elsewhere while reconnecting, it leaves your new position alone. The circular arrow spins during reconnection and update work; reduced-motion preferences keep it still and retain the status text. Pointer clicks no longer restore a focus outline; keyboard activation restores focus with an underline.
 
 When idle, Refresh uses the [Copilot SDK plugin APIs](https://github.com/github/copilot-sdk/blob/main/nodejs/src/generated/rpc.ts) to refresh the `copilot-repo-auditor` marketplace catalog, check its installed version, and update **only** `copilot-repo-auditor@copilot-repo-auditor` if needed. It verifies the installed version afterward and displays any manifest warnings. Repeated clicks share a pending update. New audits wait while installation is pending. During an audit or report save, Refresh reconnects and defers the update check until you click again after work finishes.
 
@@ -351,7 +345,8 @@ Select **Settings** in the bottom toolbar. Choose your preferences and select **
 | --- | --- | --- |
 | Color theme | Follow system | Light or dark appearance across the header, reports, and dialogs; follows system changes unless you choose an explicit theme |
 | Text size | Standard | Small, Standard, Large, or Extra large text throughout the plugin and dialogs |
-| Default report view | Overview | Starting section when opening a report or starting a new audit; older Score breakdown preferences now open Overview |
+| Default report view | Overview | Starting section when opening a report or starting a new audit; older Score breakdown preferences open Overview and old checklist preferences open Findings |
+| File inspection depth | Standard | Standard samples up to 60 files; Deep up to 180. AI independently selects up to 60 excerpts |
 | Finding details | Expand the first two | Start findings collapsed, expand the first two, or expand all; individual findings can still be toggled |
 | Reduce motion | Off | Stops header pulses, the refresh spinner, and progress animation; the system's reduced-motion preference is always respected |
 | Default Copilot model | Automatic | Readiness reviews |
@@ -378,7 +373,7 @@ No credentials, repository contents, or audit history are stored in that setting
 ## Data, privacy, and cost
 
 - File inspection reads GitHub API data. No repository is cloned, checked out, modified, or executed. No issues, commits, or pull requests are created.
-- Up to **60 text files** are sampled from up to **60,000 tree entries**. A selected file must be at most **128 KiB**; at most **8,000 characters per file** are retained, after measuring complete-file size and lines. Oversized, binary, symlink, common vendor/build, and recognizable credential files are excluded. These filters are not a secret scanner.
+- Standard samples up to **60 text files**, Deep up to **180**, from up to **100,000 tree entries**. GitHub may truncate the tree sooner. A selected file must be at most **128 KiB**; at most **8,000 characters per file** are retained, after measuring complete-file size and lines. Oversized, binary, symlink, common vendor/build, and recognizable credential files are excluded. These filters are not a secret scanner.
 - Enabling Copilot review sends bounded excerpts and metadata to the selected Copilot model: at most **45,000 content characters**, up to **8,000 per root instruction file** within a 12,000-character priority budget, and at most **5,000 per other file**, with a **98,000-character total prompt cap** including objectives, metadata, and JSON encoding. Excerpts may shrink further to fit. The budget is shared across selected files so long documents do not exclude all test/source evidence. Selected files can contain private or sensitive information. Copilot account policies and AI-credit usage apply. The plugin does not estimate charges.
 - AI review runs in an isolated temporary workspace with no available tools, hooks, skills, custom instructions, or target checkout. The helper's account and model are checked before sending evidence. Repository instructions are treated as data to evaluate.
 - The report server listens on `127.0.0.1`, uses an unguessable URL token, rejects cross-origin API requests, and loads no remote fonts, scripts, or analytics. Treat its URL as sensitive while the canvas is open.
@@ -458,7 +453,8 @@ Playwright is a development-only dependency. The screenshot script explicitly la
 | `src/github.mjs` | GitHub authentication, immutable snapshots, bounded evidence collection |
 | `src/audit.mjs`, `src/score.mjs` | Deterministic observations, fixed weighted rubric, score and bands |
 | `src/inventory.mjs` | Agent-facing file inventory with byte sizes and read/excerpt/unavailable status |
-| `src/readiness.mjs`, `src/file-metrics.mjs`, `panel/readiness.js` | Detailed checklist, whole-file measurements, deterministic signals, and report rendering |
+| `src/readiness.mjs`, `src/file-metrics.mjs` | Internal analysis criteria, whole-file measurements, and deterministic signals retained in JSON |
+| `src/report-view.mjs`, `panel/results.js` | Grouped findings and inspection/AI evidence coverage |
 | `docs/readiness-research.md` | Primary-source research, deeper objectives, provider guidance, and evidence limits |
 | `src/review.mjs` | Copilot evidence preparation, isolated inference, and citation validation |
 | `src/settings.mjs`, `src/preferences.mjs`, `panel/settings.js` | Validated local preferences, default model selection, and settings dialog |
