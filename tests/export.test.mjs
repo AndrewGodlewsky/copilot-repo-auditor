@@ -12,7 +12,7 @@ test('export includes the same score, band and weighted criteria as the report',
   const report = demoReport(), text = markdownReport(report);
   assert.equal(report.score.value, 88);
   assert.ok(text.includes('88/100'));
-  assert.ok(text.includes('Well prepared for agents'));
+  assert.ok(text.includes('Well prepared for AI development'));
   assert.ok(text.includes('Meaningful behavioral tests'));
   assert.ok(text.includes('7.5/15 points; partial'));
   assert.ok(text.includes('Agent-facing text inventory'));

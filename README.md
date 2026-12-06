@@ -136,10 +136,10 @@ Only `https://github.com/owner/repository` root URLs are accepted. `.git` and a 
 
 | Score | Band | Meaning |
 | --- | --- | --- |
-| 0–24 | Poorly prepared | Little evidence of the guidance and feedback agents need to succeed. |
-| 25–49 | Basics in place | Some foundations are present, with important preparation still missing. |
-| 50–74 | Prepared for non-production work | A useful foundation for agent-assisted experiments and non-production changes. |
-| 75–100 | Well prepared for agents | Strong guidance and feedback support effective agent work. |
+| 0–24 | No AI preparation | Little evidence of the guidance and feedback agents need to succeed. |
+| 25–49 | Limited AI preparation | A few foundations are present, but important support for AI development is missing. |
+| 50–74 | Some AI preparation | Useful context, setup, and checks are in place, with meaningful gaps still to address. |
+| 75–100 | Well prepared for AI development | Strong context, reproducible setup, and trustworthy feedback support effective AI development. |
 
 Boundary scores 25, 50, and 75 enter the next band. This is a preparation rubric, not a probability of agent success or approval to deploy to production.
 
@@ -161,7 +161,15 @@ File-only or incomplete reports show **Provisional score** and the number of poi
 
 This first scoring rubric targets software repositories and the supported discovery conventions. Documentation-only projects, unusual layouts, and external CI may require interpreting individual checks rather than relying on the headline number. See the [full scoring rubric and limits](docs/methodology.md).
 
-### Detailed category observations
+### Why findings appear while Copilot is still reviewing
+
+The audit has two stages. **File inspection** first checks the repository tree, sampled files, configuration, and available CI evidence. Its findings appear immediately. Some are observations or questions to investigate; an **Unknown** item is not a confirmed defect.
+
+If enabled, **Copilot assessment** then reviews the sampled content for instruction accuracy, useful context, test relevance, and other quality criteria. An **AI review in progress** notice marks the initial report. When the review finishes, its cited findings are added alongside the file findings, the six qualitative score checks are updated where evidence supports an assessment, and the total is recalculated. The original observations stay in the report, so related items from the two sources can overlap. The number of findings does not determine the score.
+
+The initial score is provisional: file checks can earn up to 45 points, while qualitative checks account for 55. Even after AI review finishes, the score remains provisional if evidence is still insufficient for any scoring check. Cancelling or failing AI review preserves the file findings.
+
+### Observation ratings
 
 | Rating | Interpretation |
 | --- | --- |

@@ -14,7 +14,7 @@ await mkdir(new URL('../docs/images/', import.meta.url), { recursive: true });
 const settingsDirectory = await mkdtemp(join(tmpdir(), 'repo-auditor-ui-'));
 assert.ok(relative(tmpdir(), settingsDirectory).startsWith('repo-auditor-ui-'));
 const server = await startServer({ demo: true, settingsStore: createSettingsStore(join(settingsDirectory, 'preview.json')) });
-let browser, settingsServer;
+let browser, settingsServer, progressServer;
 try {
   browser = await chromium.launch({ executablePath, headless: true });
   const page = await browser.newPage({ viewport: { width: 1440, height: 1180 }, deviceScaleFactor: 1, reducedMotion: 'reduce' });
@@ -170,6 +170,29 @@ try {
   await page.waitForFunction(() => document.querySelector('#model')?.value === 'example-b' && !document.querySelector('#run').disabled);
   assert.ok(await page.getByText('Your saved default model is unavailable. Choose an available model for this run or update Settings.', { exact: true }).isVisible());
   assert.equal(await page.locator('#model').inputValue(), 'example-b');
+  const progressSnapshot = { repository: { fullName: 'example/progress', url: 'https://github.com/example/progress', sha: 'a'.repeat(40), private: false, branch: 'main' }, entries: [{ path: 'AGENTS.md', type: 'blob' }], files: [{ path: 'AGENTS.md', content: 'Run npm test.', truncated: false }], ci: { available: false, runs: [] }, coverage: { treeComplete: true, skipped: [], limit: 60 }, capturedAt: new Date().toISOString() };
+  let finishReview;
+  progressServer = await startServer({ settingsStore: createSettingsStore(join(settingsDirectory, 'progress.json')), parent: { rpc: { model: { list: async () => ({ list: [{ id: 'fixture-model', provider: { kind: 'copilot' } }] }) } } }, collect: async () => progressSnapshot, review: async () => new Promise(resolve => { finishReview = resolve; }) });
+  await page.goto(progressServer.url);
+  await page.waitForFunction(() => document.querySelector('#model')?.value === 'fixture-model' && !document.querySelector('#run').disabled);
+  await page.getByLabel('GitHub repository URL').fill('https://github.com/example/progress');
+  await page.getByRole('button', { name: 'Run audit', exact: true }).click();
+  await page.locator('.review-progress').waitFor();
+  assert.ok(await page.getByText('Provisional score', { exact: true }).isVisible());
+  const initialScore = Number(await page.locator('.score-number strong').textContent());
+  await page.getByRole('button', { name: /^Findings/ }).click();
+  assert.equal(await page.locator('.finding').count(), 5);
+  assert.ok(await page.locator('.review-progress').isVisible());
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false, 'Review progress must fit narrow screens');
+  finishReview(JSON.stringify({ summary: 'Fixture review completed.', findings: [{ category: 'instructions', status: 'Needs attention', title: 'Explain the test prerequisites', detail: 'The instruction gives a command without its prerequisites.', action: 'Explain the local requirements.', citations: [{ path: 'AGENTS.md', line: 1 }] }], scoreChecks: [{ id: 'instruction-quality', status: 'partial', reason: 'The command is provided but setup needs clarification.', citations: [{ path: 'AGENTS.md', line: 1 }] }] }));
+  await page.locator('.report-footnote').waitFor();
+  assert.equal(await page.locator('.review-progress').count(), 0);
+  assert.equal(await page.locator('.finding').count(), 6);
+  assert.equal(await page.locator('.finding .source').filter({ hasText: 'File inspection' }).count(), 5);
+  assert.equal(await page.locator('.finding .source').filter({ hasText: 'Copilot assessment' }).count(), 1);
+  await page.getByRole('button', { name: 'Overview', exact: true }).click();
+  assert.ok(Number(await page.locator('.score-number strong').textContent()) > initialScore);
+  assert.ok(await page.getByText('Provisional score', { exact: true }).isVisible(), 'Review completion does not imply all evidence gaps are resolved');
   assert.deepEqual(errors, []);
   console.log('Brave UI checks passed: reports and 62-item checklist, footer links, releases, refresh, help, log copy/download/clear, reading preferences, settings persistence, unavailable models, keyboard focus, and narrow layouts at extra-large text; ten screenshots captured. Model choices are fixtures.');
-} finally { await browser?.close(); await settingsServer?.close(); await server.close(); await rm(settingsDirectory, { recursive: true, force: true }); }
+} finally { await browser?.close(); await progressServer?.close(); await settingsServer?.close(); await server.close(); await rm(settingsDirectory, { recursive: true, force: true }); }

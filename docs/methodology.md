@@ -6,7 +6,9 @@ Rubric **0.3.0** retains the 18 checks, their weights, and the four bands from 0
 
 ## Score calculation
 
-Overview shows one rounded total: 0–24 **Poorly prepared**, 25–49 **Basics in place**, 50–74 **Prepared for non-production work**, and 75–100 **Well prepared for agents**. These bands describe preparation, not production safety certification.
+Rubric **0.3.1** updates the four band names and descriptions to express degrees of AI preparation. Weights, arithmetic, thresholds, and exported band IDs remain unchanged; the legacy `non-production` ID now displays **Some AI preparation**.
+
+Overview shows one rounded total: 0–24 **No AI preparation**, 25–49 **Limited AI preparation**, 50–74 **Some AI preparation**, and 75–100 **Well prepared for AI development**. These bands describe preparation, not production safety certification.
 
 There are 18 fixed checks, worth 100 points in total. A met check earns its weight, partially met earns half, not met earns zero. Unknown also earns zero but remains **not assessed**, and makes the score provisional. Unknown weights are shown beside the score; the denominator is never reduced to inflate a partially assessed repository's result. Sum exact points before rounding once. Each ID can contribute only once.
 

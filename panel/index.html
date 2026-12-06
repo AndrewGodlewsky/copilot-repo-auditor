@@ -79,8 +79,8 @@
   <dialog id="how-dialog" class="utility-dialog" aria-labelledby="how-title">
     <div class="utility-heading"><div><h2 id="how-title">How It Works</h2><p>From a repository link to practical next steps.</p></div><button type="button" data-close-dialog aria-label="Close how it works">×</button></div>
     <ol class="how-steps">
-      <li><h3>Read a snapshot</h3><p>We pin the default branch to one commit, inspect a sample of files, and look up its GitHub Actions results. The readiness audit does not run your code.</p></li>
-      <li><h3>Assess what an AI developer needs</h3><p>We look for clear product intent, useful instructions, reproducible setup, and trustworthy checks. Copilot analyzes whether the sampled evidence helps agents make aligned, maintainable changes without unnecessary discovery or retries.</p></li>
+      <li><h3>Read a snapshot</h3><p>We pin the default branch to one commit, inspect a sample of files, and look up its GitHub Actions results. Initial file and CI findings appear first. The readiness audit does not run your code.</p></li>
+      <li><h3>Assess what an AI developer needs</h3><p>Optional Copilot review runs next, assessing instruction quality, project context, setup, and meaningful tests. It adds separately labeled findings and updates the score. File findings remain available while this review runs; Unknown items are open questions, not confirmed defects.</p></li>
       <li><h3>Build the 0–100 score</h3><p>Eighteen weighted checks contribute points. Unassessed checks earn no points yet and are clearly labeled. More documentation does not automatically mean a higher score.</p></li>
       <li><h3>Choose what to improve</h3><p>See the highest-priority recommendations, follow evidence links, and export a report. The score describes preparation; it does not certify production safety.</p></li>
     </ol>

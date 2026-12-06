@@ -2,6 +2,12 @@
 
 These notes record versions published to the marketplace's `main` branch. The installed plugin displays the same summaries in its **Release history** popup. Version numbers do not imply a separate GitHub Release or tag.
 
+## 0.7.2 — 2026-12-05
+
+Renamed the four readiness bands around AI preparation and clarified why initial file findings appear while Copilot review is still running.
+
+Rubric 0.3.1 changes labels and descriptions only; weights, thresholds, and band IDs are preserved. A prominent progress notice identifies preliminary results. The README and How It Works guide explain both stages and provisional scoring.
+
 ## 0.7.1 — 2026-12-05
 
 Adopted the teal open-circle checkmark for the plugin icon and report header, with refreshed README screenshots.
