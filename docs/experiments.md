@@ -1,6 +1,6 @@
 # Context experiments
 
-The owner has selected a separate workflow that edits isolated repository copies, runs A/B/C trials, and returns a proposed patch. The ordinary readiness audit stays read-only.
+This workflow was removed from the plugin interface, settings, and HTTP launch routes in version 0.10.5 at the owner's request. This document describes the retained developer harness, exercised by `npm run test:experiment`; it is not an installation or usage guide for a current plugin feature. The ordinary readiness audit stays read-only.
 
 The experiment pins a GitHub commit, inventories complete agent-facing text, and uses the desktop Copilot SDK to classify claims and propose executable enforcement. The exact owner prompt lives in `prompts/context-audit.md`. All conditions share the enforcement changes. A retains current text, B retains domain guidance, and C retains only minimal root instructions. The runner verifies that non-text files are identical before trials and records clean commit IDs privately.
 

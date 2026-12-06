@@ -36,7 +36,7 @@ try {
       assert.ok(requests.some(r => r.type === 'document'), 'Refresh must reload the document');
       for (const path of ['app.js', 'api/state', 'api/settings', 'api/models']) assert.ok(requests.some(r => r.url.endsWith(`/${path}`)), `Refresh must fetch ${path}`);
       assert.ok(requests.some(r => r.method === 'POST' && r.url.endsWith('/api/plugin-refresh')), 'Refresh must request a plugin update check');
-      assert.equal(requests.some(r => r.method === 'POST' && !r.url.endsWith('/api/plugin-refresh')), false, 'Refresh must not submit an audit, experiment, or settings');
+      assert.equal(requests.some(r => r.method === 'POST' && !r.url.endsWith('/api/plugin-refresh')), false, 'Refresh must not submit an audit or settings');
       assert.deepEqual(await page.locator('details[data-view-key]').evaluateAll(els => els.map(el => [el.dataset.viewKey, el.open])), details, 'Refresh must retain expanded and collapsed sections');
       const restoredTop = await page.locator('.plugin-footer').evaluate(el => el.getBoundingClientRect().top);
       assert.ok(Math.abs(restoredTop - top) < 2, `Refresh must keep the footer in place (${top} to ${restoredTop}; ${await page.locator('#refresh-status').textContent()})`);
@@ -50,6 +50,10 @@ try {
   await page.locator('.brandmark').evaluate(image => image.decode());
   assert.ok(await page.locator('.brandmark').evaluate(image => image.naturalWidth > 0 && image.naturalWidth === image.naturalHeight));
   assert.equal(await page.locator('.score-number strong').textContent(), '88');
+  assert.equal(await page.locator('.intro,.experiment-controls,#experiment-report,#settings-judge,#settings-image').count(), 0);
+  assert.equal(await page.locator('#audit-options').evaluate(el => el.open), false, 'Audit options start compact');
+  assert.equal(await page.locator('#audit-option-summary').textContent(), 'File inspection only');
+  assert.ok(await page.locator('#history-open').evaluate(el => el.getBoundingClientRect().bottom < innerHeight), 'History is visible beside the audit controls');
   assert.deepEqual(await page.locator('.report-nav button').evaluateAll(buttons => buttons.map(button => button.dataset.tab)), ['overview', 'findings', 'readiness', 'limits']);
   assert.deepEqual(await page.locator('.band-segment strong').allTextContents(), ['Unprepared', 'Limited', 'Reasonable', 'Strong']);
   assert.equal(await page.locator('.score-verdict h3').textContent(), 'Strong');
@@ -67,9 +71,14 @@ try {
     return (await import('./page-refresh.js')).takeRefreshView().tab;
   }), 'overview', 'Old refresh state opens the combined overview');
   await page.waitForFunction(() => !document.querySelector('#run').disabled);
-  await page.getByRole('button', { name: 'History', exact: true }).click();
+  await page.locator('#history-open').click();
   await page.getByText('No saved audits yet', { exact: true }).waitFor();
   await page.getByRole('button', { name: 'Close history', exact: true }).click();
+  assert.equal(await page.evaluate(() => document.activeElement.id), 'history-open');
+  await page.locator('#history-footer-open').click();
+  assert.ok(await page.locator('#history-dialog').isVisible(), 'Footer History opens the same saved reports');
+  await page.keyboard.press('Escape');
+  assert.equal(await page.evaluate(() => document.activeElement.id), 'history-footer-open');
   const htmlDownload = page.waitForEvent('download');
   await page.getByRole('link', { name: 'Download HTML', exact: true }).click();
   const htmlFile = await htmlDownload; assert.equal(htmlFile.suggestedFilename(), 'repo-audit.html');
@@ -89,7 +98,7 @@ try {
   assert.ok(await offline.getByRole('heading', { name: 'Inspection limits', exact: true }).isVisible());
   assert.deepEqual(remoteRequests, []); await offline.close();
   const savedFixture = await historyStore.save({ ...demoReport(), demo: false });
-  await page.getByRole('button', { name: 'History', exact: true }).click();
+  await page.locator('#history-open').click();
   await page.locator('#history-list tr').waitFor();
   assert.equal(await page.locator('#history-list tr').count(), 1);
   const savedDownload = page.waitForEvent('download');
@@ -204,22 +213,17 @@ try {
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false, 'Narrow layout must not overflow');
   await page.screenshot({ path: fileURLToPath(new URL('../docs/images/audit-mobile.png', import.meta.url)), fullPage: true });
   await page.setViewportSize({ width: 1440, height: 1180 });
-  await page.getByText('Test whether your instructions help', { exact: true }).click();
-  await page.request.post(`${server.url}api/experiment-demo`, { data: {} }); await page.reload();
-  await page.getByRole('heading', { name: 'Keep Minimal root only', exact: true }).waitFor();
-  assert.equal(await page.locator('.experiment-table tbody tr').count(), 3);
-  assert.ok(await page.locator('.experiment-table').evaluate(el => el.getBoundingClientRect().width >= el.parentElement.clientWidth - 1), 'Experiment results retain full table width');
-  assert.equal(await page.locator('.experiment-table small').first().evaluate(el => getComputedStyle(el).display), 'block', 'Experiment selection note stays on its own line');
-  assert.ok(await page.getByText('Never exposed in these trials', { exact: true }).isVisible());
-  await page.locator('#experiment-report').screenshot({ path: fileURLToPath(new URL('../docs/images/context-experiment.png', import.meta.url)) });
-  const experimentDownload = page.waitForEvent('download'); await page.locator('#experiment-report').getByRole('link', { name: 'Report', exact: true }).click();
-  assert.equal((await experimentDownload).suggestedFilename(), 'context-experiment.md');
-  await page.setViewportSize({ width: 390, height: 844 });
-  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false, 'Experiment layout must not overflow');
   let models = [{ id: 'example-a', name: 'Example model A' }, { id: 'example-b', name: 'Example model B' }];
   settingsServer = await startServer({ demo: true, historyStore, settingsStore: createSettingsStore(join(settingsDirectory, 'settings.json')), parent: { rpc: { model: { list: async () => ({ list: models.map(model => ({ ...model, provider: { kind: 'copilot' } })) }) } } } });
   await page.setViewportSize({ width: 1440, height: 1180 }); await page.goto(settingsServer.url);
   await page.waitForFunction(() => document.querySelector('#model')?.value === 'example-a');
+  assert.match(await page.locator('#audit-option-summary').textContent(), /AI review.*Example model A/);
+  await page.locator('#audit-options>summary').click();
+  await page.locator('#ai').uncheck();
+  assert.equal(await page.locator('#audit-option-summary').textContent(), 'File inspection only');
+  await page.locator('#ai').check();
+  await page.locator('#audit-form').screenshot({ path: fileURLToPath(new URL('../docs/images/audit-options.png', import.meta.url)) });
+  await page.locator('#audit-options>summary').click();
   const sharedStore = createSettingsStore(join(settingsDirectory, 'settings.json'));
   const beforeExternalSave = (await sharedStore.load()).settings;
   await sharedStore.save({ ...beforeExternalSave, defaultModel: 'example-b', textSize: 'extra-large', reduceMotion: true });
@@ -234,9 +238,7 @@ try {
   await page.getByRole('button', { name: 'Settings', exact: true }).click();
   const dialog = page.getByRole('dialog', { name: 'Plugin settings', exact: true });
   await dialog.getByLabel('Default Copilot model', { exact: true }).selectOption('example-b');
-  await dialog.getByLabel('Default judge model', { exact: true }).selectOption('example-a');
   await dialog.getByLabel('Include Copilot review by default', { exact: true }).uncheck();
-  await dialog.getByLabel('Default Docker image', { exact: true }).fill('my-repo-experiment:latest');
   await dialog.getByLabel('Text size', { exact: true }).selectOption('extra-large');
   await dialog.getByLabel('Default report view', { exact: true }).selectOption('findings');
   await dialog.getByLabel('Finding details', { exact: true }).selectOption('expanded');
@@ -251,7 +253,6 @@ try {
   assert.equal(await page.locator('html').getAttribute('data-reduce-motion'), 'true');
   assert.equal(await page.locator('html').getAttribute('data-theme'), 'dark');
   assert.equal(await page.locator('#model').inputValue(), 'example-b'); assert.equal(await page.locator('#ai').isChecked(), false);
-  assert.equal(await page.locator('#experiment-model').inputValue(), 'example-b'); assert.equal(await page.locator('#judge-model').inputValue(), 'example-a');
   let releaseModels, modelsRequested;
   const modelsHeld = new Promise(resolve => { releaseModels = resolve; }), modelsStarted = new Promise(resolve => { modelsRequested = resolve; });
   await page.route('**/api/models', async route => { modelsRequested(); await modelsHeld; await route.continue().catch(() => {}); });
@@ -279,18 +280,14 @@ try {
   const afterRefreshTop = await page.locator('.plugin-footer').evaluate(el => el.getBoundingClientRect().top);
   assert.ok(Math.abs(afterRefreshTop - beforeRefreshTop) < 2, `Refresh must keep the footer in place (${beforeRefreshTop} vs ${afterRefreshTop})`);
   await page.getByLabel('GitHub repository URL').fill('https://github.com/example/refresh-check');
+  if (!await page.locator('#audit-options').evaluate(el => el.open)) await page.locator('#audit-options>summary').click();
   await page.locator('#ai').check(); await page.locator('#model').selectOption('example-a');
-  await page.getByText('Test whether your instructions help', { exact: true }).click();
-  await page.locator('#experiment-model').selectOption('example-a'); await page.locator('#judge-model').selectOption('example-b');
-  await page.locator('#experiment-image').fill('custom-refresh-image:latest');
   await page.getByRole('button', { name: 'Overview', exact: true }).click();
   await page.locator('.score-check').first().locator('summary').click();
   await reloadPlugin();
   assert.equal(await page.getByRole('button', { name: 'Overview', exact: true }).getAttribute('aria-pressed'), 'true');
   assert.equal(await page.locator('#repo-url').inputValue(), 'https://github.com/example/refresh-check');
   assert.equal(await page.locator('#ai').isChecked(), true); assert.equal(await page.locator('#model').inputValue(), 'example-a');
-  assert.equal(await page.locator('#experiment-model').inputValue(), 'example-a'); assert.equal(await page.locator('#judge-model').inputValue(), 'example-b');
-  assert.equal(await page.locator('#experiment-image').inputValue(), 'custom-refresh-image:latest');
   await page.getByRole('button', { name: /^Findings/ }).click();
   await page.locator('.finding').first().locator('summary').click();
   await reloadPlugin();
@@ -302,18 +299,15 @@ try {
   await page.setViewportSize({ width: 390, height: 844 });
   await reloadPlugin();
   await page.locator('#model').selectOption('example-b'); await page.locator('#ai').uncheck();
-  await page.locator('#experiment-model').selectOption('example-b'); await page.locator('#judge-model').selectOption('example-a');
-  await page.locator('#experiment-image').fill('my-repo-experiment:latest');
   assert.equal(await page.locator('html').getAttribute('data-text-size'), 'extra-large');
   await page.setViewportSize({ width: 390, height: 844 });
   for (const section of ['Overview', 'Findings', 'Readiness checklist', 'Inspection limits']) {
     await page.getByRole('button', { name: section === 'Findings' ? /^Findings/ : section, exact: true }).first().click();
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false, `${section} at extra-large text must not overflow`);
   }
-  assert.equal(await page.locator('#experiment-image').inputValue(), 'my-repo-experiment:latest');
   assert.equal(await page.locator('#ai').isChecked(), false);
   for (const [button, dialogId] of [['How It Works', 'how-dialog'], ['Show Logs', 'logs-dialog'], ['History', 'history-dialog']]) {
-    await page.getByRole('button', { name: button, exact: true }).click();
+    await page.getByRole('button', { name: button, exact: true }).first().click();
     assert.equal(await page.locator(`#${dialogId}`).evaluate(el => el.scrollWidth > el.clientWidth), false, `${button} must fit at extra-large text`);
     await page.keyboard.press('Escape');
   }
@@ -344,6 +338,13 @@ try {
   await page.waitForFunction(() => document.querySelector('#model')?.value === 'example-b' && !document.querySelector('#run').disabled);
   assert.ok(await page.getByText('Your saved default model is unavailable. Choose an available model for this run or update Settings.', { exact: true }).isVisible());
   assert.equal(await page.locator('#model').inputValue(), 'example-b');
+  await sharedStore.save({ ...(await sharedStore.load()).settings, defaultModel: 'example-a' });
+  await page.locator('#audit-options>summary').click();
+  assert.equal(await page.locator('#audit-options').evaluate(el => el.open), false);
+  await Promise.all([page.waitForEvent('load'), page.locator('#page-refresh').click()]);
+  await page.waitForFunction(() => !document.querySelector('#run').disabled);
+  assert.equal(await page.locator('#model').inputValue(), 'example-b', 'Refresh retains an unavailable per-run choice instead of silently using the valid default');
+  assert.ok(await page.getByText('Your selected model is unavailable. Choose an available model for this run or update Settings.', { exact: true }).isVisible(), 'Unavailable restored model opens Audit options');
   const progressSnapshot = { repository: { fullName: 'example/progress', url: 'https://github.com/example/progress', sha: 'a'.repeat(40), private: false, branch: 'main' }, entries: [{ path: 'AGENTS.md', type: 'blob' }], files: [{ path: 'AGENTS.md', content: 'Run npm test.', truncated: false }], ci: { available: false, runs: [] }, coverage: { treeComplete: true, skipped: [], limit: 60 }, capturedAt: new Date().toISOString() };
   let installedVersion = VERSION, updateCalls = 0, catalogCalls = 0;
   const updateHeld = new Promise(resolve => { releaseUpdate = resolve; });
@@ -456,7 +457,7 @@ try {
   assert.ok(await page.getByText('Provisional score', { exact: true }).isVisible(), 'Review completion does not imply all evidence gaps are resolved');
   await page.getByText('Saved to History on this device.', { exact: true }).waitFor();
   const savedState = await (await page.request.get(`${progressServer.url}api/state`)).json();
-  await page.getByRole('button', { name: 'History', exact: true }).click();
+  await page.locator('#history-open').click();
   await page.waitForFunction(() => document.querySelectorAll('#history-list tr').length === 2);
   const currentRow = page.locator(`[data-history-id="${savedState.history.id}"]`);
   assert.ok(await currentRow.getByText('example/progress', { exact: true }).isVisible());
@@ -490,6 +491,7 @@ try {
   assert.equal(await page.locator('.report-footnote').count(), 0);
   await page.getByRole('button', { name: 'Readiness checklist', exact: true }).click();
   assert.equal(await page.locator('.readiness-state').filter({ hasText: 'Assessment missing' }).count(), 62);
+  if (!await page.locator('#audit-options').evaluate(el => el.open)) await page.locator('#audit-options>summary').click();
   await page.getByLabel('Include Copilot review', { exact: true }).uncheck();
   await page.getByRole('button', { name: 'Run audit', exact: true }).click();
   await page.getByRole('heading', { name: 'AI development readiness', exact: true }).waitFor();

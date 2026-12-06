@@ -56,21 +56,6 @@ test('failure logs include stages and codes, exclude private errors, survive ref
   assert.equal(JSON.stringify(await logsFor(server)).includes('client-private-secret'), false);
 });
 
-test('experiment failures retain safe stage logs while raw report and model errors stay out of diagnostics', async t => {
-  const parent = { rpc: { model: { list: async () => ({ list: ['a', 'b'].map(id => ({ id, provider: { kind: 'copilot' } })) }) } } };
-  const server = await startServer({ settingsStore: store(), parent, experiment: async (_, input, { update }) => {
-    update({ stage: 'inventory', trials: [], transcripts: [] });
-    update({ stage: 'planning', trials: [], transcripts: [] });
-    return { state: 'failed', stage: 'planning', error: 'private plan text', trials: [], transcripts: [{ prompt: 'private prompt' }], patch: null };
-  } }); t.after(() => server.close());
-  await fetch(`${server.url}api/models`);
-  await post(server, 'experiment', { url: 'https://github.com/a/b', execute: true, model: 'a', judgeModel: 'b' });
-  await settle(server);
-  const data = await logsFor(server);
-  assert.equal(data.entries.at(-1).event, 'experiment.failed'); assert.equal(data.entries.at(-1).stage, 'planning');
-  assert.equal(JSON.stringify(data).includes('private'), false);
-});
-
 test('AI response failures identify validation, model, attempt, response size, and the reason in exported logs', async t => {
   const parent = { rpc: { model: { list: async () => ({ list: [{ id: 'test-model', provider: { kind: 'copilot' } }] }) } } };
   const snapshot = { repository: { fullName: 'private-owner/private-repo', url: 'https://github.com/private-owner/private-repo', sha: 'a'.repeat(40) }, entries: [], files: [], coverage: { treeComplete: true, skipped: [] }, ci: { available: false, runs: [] } };

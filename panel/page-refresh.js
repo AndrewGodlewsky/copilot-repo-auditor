@@ -1,8 +1,8 @@
 import { modelOptions } from './settings.js';
 const $ = selector => document.querySelector(selector);
 const key = 'repoAuditorRefresh';
-const fields = ['repo-url', 'experiment-image'];
-const selects = ['model', 'experiment-model', 'judge-model'];
+const fields = ['repo-url'];
+const selects = ['model'];
 
 export function takeRefreshView() {
   const view = history.state?.[key];
@@ -46,8 +46,10 @@ export function restoreRunChoices(view, models) {
   for (const id of selects) modelOptions($(`#${id}`), models, view.values[id]);
   $('#ai').checked = view.ai && models.length > 0;
   $('#model').disabled = !$('#ai').checked;
-  $('#experiment-image').value = view.values['experiment-image'];
-  if (view.values.model && !models.some(model => model.id === view.values.model)) $('#ai-help').textContent = 'Your selected model is unavailable. Choose an available model for this run or update Settings.';
+  if (view.values.model && !models.some(model => model.id === view.values.model)) {
+    $('#ai-help').textContent = 'Your selected model is unavailable. Choose an available model for this run or update Settings.';
+    $('#audit-options').open = true;
+  }
 }
 
 export function restorePosition(view, focus = true) {

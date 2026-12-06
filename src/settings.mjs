@@ -15,7 +15,7 @@ export function createSettingsStore(path = settingsPath()) {
       try {
         const text = await readFile(path, 'utf8');
         if (text.length > 4096) throw new Error('Oversized settings');
-        const { version, ...value } = JSON.parse(text);
+        const { version, judgeModel, dockerImage, ...value } = JSON.parse(text);
         if (version !== 1) throw new Error('Unsupported settings version');
         return { settings: validatePreferences(value), warning: '' };
       } catch (error) {

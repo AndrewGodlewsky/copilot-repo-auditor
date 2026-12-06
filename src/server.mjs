@@ -5,9 +5,7 @@ import { collectRepository, parseRepository } from './github.mjs';
 import { auditSnapshot } from './audit.mjs';
 import { listModels, prepareReview, applyReview, reviewCoverage, reviewWithCopilot } from './review.mjs';
 import { demoReport } from './demo.mjs';
-import { markdownReport, experimentMarkdown } from './export.mjs';
-import { runExperiment } from './experiment.mjs';
-import { demoExperiment } from './experiment-demo.mjs';
+import { markdownReport } from './export.mjs';
 import { createSettingsStore } from './settings.mjs';
 import { DEFAULT_PREFERENCES, preferredModels } from './preferences.mjs';
 import { createDiagnostics, diagnosticError } from './diagnostics.mjs';
@@ -22,30 +20,20 @@ async function body(req) {
   for await (const part of req) { size += part.length; if (size > 4096) throw new Error('Request is too large.'); parts.push(part); }
   return JSON.parse(Buffer.concat(parts).toString('utf8'));
 }
-export async function startServer({ parent, demo = false, collect = collectRepository, review = reviewWithCopilot, experiment = runExperiment, settingsStore = createSettingsStore(), historyStore = createHistoryStore() } = {}) {
+export async function startServer({ parent, demo = false, collect = collectRepository, review = reviewWithCopilot, settingsStore = createSettingsStore(), historyStore = createHistoryStore() } = {}) {
   const token = randomBytes(32).toString('hex'), prefix = `/${token}/`;
   let active, closed = false, settingsRevision = 0; const settingsWrites = new Set(), historyWrites = new Set();
   const saved = await settingsStore.load();
   const logs = createDiagnostics(); let run = 0;
   const pluginUpdater = createPluginUpdater(parent, { record: (event, details) => logs.record(event, details) });
   logs.record('session.started', { platform: process.platform, arch: process.arch, nodeVersion: process.versions.node }); if (saved.warning) logs.record('settings.warning');
-  const state = { phase: 'idle', message: 'Ready to inspect a repository', report: demo ? demoReport() : null, experiment: null, error: '', models: [], aiAvailable: !!parent, modelError: '', demo, settings: saved.settings, settingsWarning: saved.warning, history: { state: 'idle' } };
-  const assets = new Map(await Promise.all(['index.html', 'app.css', 'app.js', 'experiment.js', 'experiment.css', 'settings.js', 'settings.css', 'toolbar.js', 'toolbar.css', 'readiness.js', 'readiness.css', 'appearance.css', 'activity.js', 'theme.js', 'page-refresh.js', 'history.js', 'history.css'].map(async name => [name, await readFile(new URL(`../panel/${name}`, import.meta.url))])));
+  const state = { phase: 'idle', message: 'Ready to inspect a repository', report: demo ? demoReport() : null, error: '', models: [], aiAvailable: !!parent, modelError: '', demo, settings: saved.settings, settingsWarning: saved.warning, history: { state: 'idle' } };
+  const assets = new Map(await Promise.all(['index.html', 'app.css', 'app.js', 'settings.js', 'settings.css', 'toolbar.js', 'toolbar.css', 'readiness.js', 'readiness.css', 'appearance.css', 'activity.js', 'theme.js', 'page-refresh.js', 'history.js', 'history.css'].map(async name => [name, await readFile(new URL(`../panel/${name}`, import.meta.url))])));
   assets.set('preferences.mjs', await readFile(new URL('./preferences.mjs', import.meta.url)));
   assets.set('releases.mjs', await readFile(new URL('./releases.mjs', import.meta.url)));
   assets.set('assessment.mjs', await readFile(new URL('./assessment.mjs', import.meta.url)));
   assets.set('repo-auditor.png', await readFile(new URL('../assets/repo-auditor.png', import.meta.url)));
-  const publicState = () => ({ ...state, pluginUpdate: pluginUpdater.snapshot(), experiment: state.experiment ? { ...state.experiment, transcripts: undefined, registration: state.experiment.registration ? { ...state.experiment.registration, plan: undefined } : undefined, controls: undefined, patch: undefined, patchAvailable: state.experiment.state === 'complete' && state.experiment.patch !== null, transcriptCount: state.experiment.transcripts?.length || 0, trials: state.experiment.trials.map(({ diff, probes, ...trial }) => ({ ...trial, probesPassed: probes?.filter(p => p.passed).length, probeCount: probes?.length })) } : null });
-  async function experimentJob(input, signal) {
-    let stage;
-    try {
-      state.experiment = await experiment(parent, input, { signal, progress: message => { state.message = message; }, update: report => { state.experiment = report; if (report.stage !== stage) { stage = report.stage; logs.record('experiment.progress', { run, stage }); } } });
-      state.phase = state.experiment.state === 'complete' ? 'complete' : signal.aborted ? 'cancelled' : 'error';
-      state.error = state.experiment.error || ''; state.message = state.phase === 'complete' ? 'Context experiment complete' : 'Context experiment stopped; partial evidence is available';
-      logs.record(state.phase === 'complete' ? 'experiment.complete' : signal.aborted ? 'run.cancelled' : 'experiment.failed', { run, stage });
-    } catch (error) { state.phase = signal.aborted ? 'cancelled' : 'error'; state.error = error.message; logs.record(signal.aborted ? 'run.cancelled' : 'experiment.failed', { run, stage, code: error.code }); }
-    finally { active = null; }
-  }
+  const publicState = () => ({ ...state, pluginUpdate: pluginUpdater.snapshot() });
   async function audit(input, signal) {
     let stage = 'inspection';
     try {
@@ -172,14 +160,6 @@ export async function startServer({ parent, demo = false, collect = collectRepos
         catch (error) { state.models = []; state.modelError = 'Copilot models could not be loaded. Check sign-in and reopen the canvas, or use file inspection only.'; logs.record('models.failed', { error: diagnosticError(error) }); }
         return send(200, { models: state.models, error: state.modelError });
       }
-      if (req.method === 'GET' && ['api/experiment.json', 'api/experiment.md', 'api/experiment.patch'].includes(route)) {
-        const report = state.experiment;
-        if (!report) return send(404, { error: 'Run a context experiment first.' });
-        const format = route.split('.').at(-1);
-        if (format === 'patch' && (report.state !== 'complete' || report.patch === null)) return send(409, { error: 'No validated proposed patch is available.' });
-        res.setHeader('Content-Disposition', `attachment; filename="context-experiment.${format}"`);
-        return send(200, format === 'json' ? report : format === 'md' ? experimentMarkdown(report) : report.patch, format === 'json' ? 'application/json' : format === 'md' ? 'text/markdown' : 'text/plain');
-      }
       if (req.method === 'GET' && ['api/export.json', 'api/export.md', 'api/export.html'].includes(route)) {
         if (!state.report) return send(404, { error: 'Run an audit first.' });
         const format = route.split('.').at(-1); res.setHeader('Content-Disposition', `attachment; filename="repo-audit.${format}"`);
@@ -215,20 +195,6 @@ export async function startServer({ parent, demo = false, collect = collectRepos
       if (pluginUpdater.busy) return send(409, { error: 'A plugin update is in progress. Wait for it to finish before starting an audit.' });
       if (active) return send(409, { error: 'An audit is already running. Cancel it or wait for completion.' });
       if (route === 'api/demo') { Object.assign(state, { report: demoReport(), phase: 'complete', demo: true, error: '', message: 'Synthetic demo loaded', history: { state: 'idle' } }); logs.record('demo.loaded'); return send(200, publicState()); }
-      if (route === 'api/experiment-demo') { Object.assign(state, { experiment: demoExperiment(), phase: 'complete', error: '', message: 'Synthetic experiment loaded' }); logs.record('demo.loaded'); return send(200, publicState()); }
-      if (route === 'api/experiment') {
-        const defaults = preferredModels(state.settings, state.models);
-        input.model ??= defaults.actor; input.judgeModel ??= state.settings.judgeModel || state.models.find(m => m.id !== input.model)?.id || ''; input.image ??= state.settings.dockerImage;
-        parseRepository(input.url);
-        if (!parent || input.model === input.judgeModel || ![input.model, input.judgeModel].every(id => state.models.some(m => m.id === id))) return send(400, { error: 'Select two different available Copilot models for the actor and judge.' });
-        if (input.execute !== true) return send(400, { error: 'Use the separate experiment action to execute repository commands in Docker.' });
-        if (typeof input.image !== 'string' || !/^[a-zA-Z0-9][a-zA-Z0-9._/@:-]{0,200}$/.test(input.image)) return send(400, { error: 'Enter a local Docker image name.' });
-        if (closed) return send(503, { error: 'Canvas is closing.' });
-        Object.assign(state, { experiment: null, phase: 'experimenting', runStartedAt: Date.now(), runIncludesAI: true, error: '', message: 'Starting isolated context experiment' });
-        logs.record('experiment.started', { run: ++run });
-        const controller = new AbortController(); active = { controller };
-        active.promise = experimentJob(input, controller.signal); return send(202, { ok: true });
-      }
       if (route === 'api/audit') {
         input.ai ??= state.settings.includeCopilot && !!parent;
         input.model ??= preferredModels(state.settings, state.models).audit;

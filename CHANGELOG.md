@@ -2,6 +2,12 @@
 
 These notes record versions published to the marketplace's `main` branch. The installed plugin displays the same summaries in its **Release history** popup. Version numbers do not imply a separate GitHub Release or tag.
 
+## 0.10.5 — 2026-12-06
+
+Added a prominent History button beside the repository field and clarified that audits save automatically. Removed the repeated introduction, tucked review and model controls into compact Audit options, and removed the context-experiment interface, launch routes, and settings.
+
+The options summary shows the current review mode and selected model. Refresh preserves the disclosure and per-run choices. Existing saved reports remain available from either History button; old experiment preferences are discarded on load while audit preferences are preserved. The experiment engine remains only as a developer test harness. Updated README guidance and screenshots reflect the smaller interface and automatic local history.
+
 ## 0.10.4 — 2026-12-06
 
 Moved report navigation to top buttons and made report cards full width. Overview now includes the score breakdown directly below the score card, without the extra summary or area navigation. Readiness labels are now Unprepared, Limited, Reasonable, and Strong.

@@ -1,9 +1,9 @@
 <!doctype html>
 <html lang="en">
-<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Repository Auditor</title><link rel="stylesheet" href="app.css"><link rel="stylesheet" href="experiment.css"><link rel="stylesheet" href="settings.css"><link rel="stylesheet" href="toolbar.css"><link rel="stylesheet" href="readiness.css"><link rel="stylesheet" href="appearance.css"><link rel="stylesheet" href="history.css"><script type="module" src="app.js"></script></head>
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Repository Auditor</title><link rel="stylesheet" href="app.css"><link rel="stylesheet" href="settings.css"><link rel="stylesheet" href="toolbar.css"><link rel="stylesheet" href="readiness.css"><link rel="stylesheet" href="appearance.css"><link rel="stylesheet" href="history.css"><script type="module" src="app.js"></script></head>
 <body>
   <header class="plugin-header">
-    <div class="header-copy"><a class="brand" href="https://github.com/AndrewGodlewsky/copilot-repo-auditor" target="_blank" rel="noopener noreferrer" aria-label="Repository Auditor on GitHub"><img class="brandmark" src="repo-auditor.png" width="60" height="60" alt=""><span>Repository Auditor<small>AI development readiness</small></span></a><p>Clear context. Trustworthy checks. Better AI changes.</p></div>
+    <div class="header-copy"><h1><a class="brand" href="https://github.com/AndrewGodlewsky/copilot-repo-auditor" target="_blank" rel="noopener noreferrer" aria-label="Repository Auditor on GitHub"><img class="brandmark" src="repo-auditor.png" width="60" height="60" alt=""><span>Repository Auditor<small>AI development readiness</small></span></a></h1><p>Clear context. Trustworthy checks. Better AI changes.</p></div>
     <svg class="header-map" viewBox="0 0 440 172" fill="none" aria-hidden="true">
       <g class="map-path"><path id="map-guide-route" pathLength="100" d="M105 34H167Q187 34 187 54V66Q187 86 207 86H311"/><path id="map-build-route" pathLength="100" d="M105 86H311"/><path id="map-verify-route" pathLength="100" d="M105 138H167Q187 138 187 118V106Q187 86 207 86H311"/></g>
       <g class="map-card"><rect x="12" y="14" width="93" height="40" rx="7"/><rect x="12" y="66" width="93" height="40" rx="7"/><rect x="12" y="118" width="93" height="40" rx="7"/></g>
@@ -17,25 +17,15 @@
     <button id="theme-toggle" class="theme-toggle" type="button" aria-label="Switch to dark mode" disabled><svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><circle cx="12" cy="12" r="8"/><path d="M12 4A8 8 0 0 1 12 20Z"/></svg><span>Dark mode</span></button>
   </header>
   <main>
-    <section class="intro" aria-labelledby="intro-title"><div><h1 id="intro-title">Prepare your repository for AI development.</h1><p>Give agents the context, setup, and checks to make useful, maintainable changes.</p></div></section>
     <p id="settings-status" class="settings-status" role="status" hidden></p>
     <form id="audit-form" class="audit-form">
-      <label for="repo-url">GitHub repository URL</label>
+      <div class="audit-form-heading"><label for="repo-url">GitHub repository URL</label><div class="audit-history"><span>Audits save automatically</span><button id="history-open" data-history-open type="button" aria-haspopup="dialog" aria-controls="history-dialog">History</button></div></div>
       <div class="input-row"><input id="repo-url" name="url" type="url" placeholder="https://github.com/owner/repository" autocomplete="off" required aria-describedby="repo-help"><button class="primary" id="run" type="submit">Run audit</button><button id="cancel" type="button" hidden>Cancel</button></div>
       <p class="help" id="repo-help">Public repositories, or private repositories your GitHub CLI account can read. No code is run.</p>
+      <details id="audit-options" class="audit-options" data-view-key="audit-options"><summary>Audit options <span id="audit-option-summary">File inspection only</span></summary>
       <div class="review-options"><label class="check-label"><input type="checkbox" id="ai"> Include Copilot review</label><label class="model-label" for="model">Model <select id="model" disabled><option value="">Loading availability…</option></select></label></div>
-      <p class="help" id="ai-help">Copilot review sends sampled file contents to your selected Copilot model and may use AI credits.</p>
+      <p class="help" id="ai-help">Copilot review sends sampled file contents to your selected Copilot model and may use AI credits.</p></details>
     </form>
-    <details class="experiment-controls" data-view-key="experiment-controls">
-      <summary>Test whether your instructions help</summary>
-      <form id="experiment-form">
-        <p>Run a separate context experiment on the repository URL above. Copilot prepares executable checks, then runs three fresh trials with full, domain-only, and minimal guidance. A different model grades the results blind.</p>
-        <div class="experiment-fields"><label>Actor model<select id="experiment-model" disabled><option value="">Available in Copilot desktop</option></select></label><label>Judge model<select id="judge-model" disabled><option value="">Choose a different model</option></select></label><label>Local Docker image<input id="experiment-image" value="node:24-bookworm-slim" required autocomplete="off"></label></div>
-        <p class="help">Requires a running Linux Docker engine and a preinstalled image with Node 24+ and your repo's dependencies. Commands run offline in disposable containers. No changes are pushed to the audited repo. Nine or eighteen trials plus planning and judging can take tens of minutes and use substantial Copilot credits.</p>
-        <div class="experiment-actions"><button class="primary" id="experiment-run" disabled>Run isolated experiment</button></div>
-        <p class="help" id="experiment-help">Choose two available Copilot models. The result is a scorecard and a proposed patch for review.</p>
-      </form>
-    </details>
     <div id="activity" class="activity" role="status" aria-live="polite"></div>
     <section id="work-status" class="work-status" aria-label="Active work" hidden>
       <div class="work-heading"><h2 id="work-title" aria-live="polite" aria-atomic="true"></h2><span id="work-elapsed" role="timer" aria-live="off"></span></div>
@@ -45,7 +35,6 @@
       <p id="work-message"></p><p id="work-coverage" hidden></p>
     </section>
     <div id="error" class="error" role="alert" hidden></div>
-    <section id="experiment-report" aria-label="Context experiment report" hidden></section>
     <div id="empty" class="empty"><span class="empty-symbol" aria-hidden="true">⌕</span><h2>Can AI make reliable changes to your repository?</h2><p>Get a readiness score out of 100. Assess the context that guides decisions, reproducible setup, and checks that protect important behavior.</p><p class="help">Clear evidence. Practical next steps.</p></div>
     <p id="history-save-status" role="status" hidden></p>
     <section id="report" aria-label="Repository audit report" hidden></section>
@@ -55,13 +44,13 @@
     <button id="releases-open" type="button" aria-haspopup="dialog" aria-label="Release history">Version</button>
     <button id="page-refresh" type="button" title="Reload and reconnect, keeping your place; check for plugin updates when idle"><span class="refresh-icon" aria-hidden="true">↻</span> Refresh</button>
     <button id="settings-open" type="button" aria-haspopup="dialog">Settings</button>
-    <button id="history-open" type="button" aria-haspopup="dialog">History</button>
+    <button id="history-footer-open" data-history-open type="button" aria-haspopup="dialog">History</button>
     <button id="logs-open" type="button" aria-haspopup="dialog">Show Logs</button>
     <a id="feedback-link" href="https://github.com/AndrewGodlewsky/copilot-repo-auditor/issues/new" target="_blank" rel="noopener noreferrer">Feedback</a>
     <button id="how-open" type="button" aria-haspopup="dialog">How It Works</button>
   </nav><p id="refresh-status" role="status" aria-live="polite"></p></footer>
   <dialog id="history-dialog" class="utility-dialog history-dialog" aria-labelledby="history-title" aria-describedby="history-intro">
-    <div class="utility-heading"><div><h2 id="history-title">Audit history</h2><p id="history-intro">Saved on this device after each audit. Repeat scans are kept separately. Dates use your local time zone.</p></div><button type="button" data-close-dialog aria-label="Close history">×</button></div>
+    <div class="utility-heading"><div><h2 id="history-title">Audit history</h2><p id="history-intro">Saved automatically on this device after each audit. No Save button is needed. Repeat scans are kept separately. Dates use your local time zone.</p></div><button type="button" data-close-dialog aria-label="Close history">×</button></div>
     <div class="history-tools"><p id="history-load-status" role="status"></p><button id="history-reload" type="button">Refresh history</button></div>
     <p id="history-error" class="error" role="alert" hidden></p><p id="history-warning" class="history-warning" hidden></p>
     <div id="history-empty" class="history-empty" hidden><strong>No saved audits yet</strong><p>Run an audit to save its score, date, and full HTML report here. Demo reports are not saved.</p></div>
@@ -84,16 +73,11 @@
         <p class="help">Stops the progress animation. Your system's reduced-motion preference is always respected.</p>
         <div class="settings-divider"></div><h3>Copilot review</h3>
         <label for="settings-model">Default Copilot model</label><select id="settings-model" aria-describedby="settings-model-help"></select>
-        <p id="settings-model-help" class="help">Used for readiness reviews and experiment actors. Automatic chooses an available model.</p>
+        <p id="settings-model-help" class="help">Used for readiness reviews. Automatic chooses an available model.</p>
         <label class="check-label settings-check"><input id="settings-ai" type="checkbox"> Include Copilot review by default</label>
         <p class="help">Turn this off to start with file and CI inspection only.</p>
-        <div class="settings-divider"></div><h3>Context experiments</h3>
-        <label for="settings-judge">Default judge model</label><select id="settings-judge" aria-describedby="settings-judge-help"></select>
-        <p id="settings-judge-help" class="help">The judge must differ from the actor. Automatic picks a different available model.</p>
-        <label for="settings-image">Default Docker image</label><input id="settings-image" type="text" maxlength="201" required autocomplete="off" aria-describedby="settings-image-help">
-        <p id="settings-image-help" class="help">Use a locally installed image with Node 24+ and the repository's dependencies.</p>
       </fieldset>
-      <p class="settings-footnote">Saved on this computer across canvas sessions. Reading preferences apply when saved. Model and experiment defaults apply to new runs; work already running keeps its settings.</p>
+      <p class="settings-footnote">Saved on this computer across canvas sessions. Reading preferences apply when saved. Model defaults apply to new runs; work already running keeps its settings.</p>
       <div class="settings-actions"><button id="settings-reset" type="button">Reset defaults</button><div><button id="settings-cancel" type="button">Cancel</button><button id="settings-save" class="primary" type="submit">Save settings</button></div></div>
     </form>
   </dialog>
@@ -114,8 +98,7 @@
       <li><h3>Read a snapshot</h3><p>We pin the default branch to one commit, inspect a sample of files, and look up its GitHub Actions results. Initial file and CI findings appear first. The readiness audit does not run your code.</p></li>
       <li><h3>Assess what an AI developer needs</h3><p>Optional Copilot review assesses instructions, context, setup, and tests. We check for all six scoring responses and 62 checklist responses, then request missing or rejected answers once. Invalid items are excluded individually; valid results stay visible. Missing answers and insufficient evidence are labeled separately; neither is a confirmed defect.</p></li>
       <li><h3>Build the 0–100 score</h3><p>Eighteen weighted checks contribute points. Unassessed checks earn no points yet and are clearly labeled. More documentation does not automatically mean a higher score.</p></li>
-      <li><h3>Choose what to improve</h3><p>See the highest-priority recommendations, follow evidence links, and export a report. The score describes preparation; it does not certify production safety.</p></li>
+      <li><h3>Choose what to improve</h3><p>See the highest-priority recommendations and follow evidence links. Audits save automatically on this device; select History above the repository field or in the bottom toolbar to see past scores, dates, and HTML downloads. The score describes preparation; it does not certify production safety.</p></li>
     </ol>
-    <div class="how-experiment"><h3>Want to test whether instructions help?</h3><p>The separate context experiment runs tasks in isolated, offline Docker containers with three levels of guidance. A different model judges the results, and you get a proposed patch to review. Start it explicitly from “Test whether your instructions help.”</p></div>
   </dialog>
 </body></html>

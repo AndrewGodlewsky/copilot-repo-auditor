@@ -22,5 +22,4 @@
 [data-theme=dark] .nav-button.active{background:#30445f;color:#d6e3ff}[data-theme=dark] .action-number{background:var(--soft)}
 [data-theme=dark] .badge{background:#354553;color:#d7e3ee}[data-theme=dark] .badge.ready{background:#244c40;color:#a4e6c7}[data-theme=dark] .badge.needs-attention{background:#503f2c;color:#ffdb9f}[data-theme=dark] .badge.blocked{background:#512e39;color:#ffc1c8}[data-theme=dark] .badge.not-applicable{background:#3b414c;color:#d5dbe5}
 [data-theme=dark] .category-table th,[data-theme=dark] .next-step,[data-theme=dark] .evidence a,[data-theme=dark] .evidence span{background:var(--wash)}
-[data-theme=dark] .experiment-verdict,[data-theme=dark] .experiment-table .selected-condition{background:#213c36;border-color:#426558}
 [data-theme=dark] .score-summary{--score-color:#8ed8b2}[data-theme=dark] .score-summary.poor{--score-color:#ffa5af}[data-theme=dark] .score-summary.basic{--score-color:#edc17e}[data-theme=dark] .score-summary.non-production{--score-color:#a5bfff}

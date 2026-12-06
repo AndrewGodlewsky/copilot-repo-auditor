@@ -15,8 +15,7 @@ export function setupSettings({ api, onSaved }) {
   const error = text => { $('#settings-error').textContent = text; $('#settings-error').hidden = !text; };
   const fill = preferences => {
     modelOptions($('#settings-model'), models, preferences.defaultModel, true);
-    modelOptions($('#settings-judge'), models, preferences.judgeModel, true);
-    $('#settings-ai').checked = preferences.includeCopilot; $('#settings-image').value = preferences.dockerImage;
+    $('#settings-ai').checked = preferences.includeCopilot;
     $('#settings-text-size').value = preferences.textSize; $('#settings-view').value = preferences.defaultView;
     $('#settings-details').value = preferences.findingDetails; $('#settings-motion').checked = preferences.reduceMotion;
     $('#settings-theme').value = preferences.theme;
@@ -36,7 +35,7 @@ export function setupSettings({ api, onSaved }) {
   $('#settings-form').addEventListener('submit', async event => {
     event.preventDefault(); error(''); saving = true; controls(true, true);
     try {
-      const result = await api('settings', { defaultModel: $('#settings-model').value, judgeModel: $('#settings-judge').value, includeCopilot: $('#settings-ai').checked, dockerImage: $('#settings-image').value.trim(), textSize: $('#settings-text-size').value, defaultView: $('#settings-view').value, findingDetails: $('#settings-details').value, reduceMotion: $('#settings-motion').checked, theme: $('#settings-theme').value });
+      const result = await api('settings', { defaultModel: $('#settings-model').value, includeCopilot: $('#settings-ai').checked, textSize: $('#settings-text-size').value, defaultView: $('#settings-view').value, findingDetails: $('#settings-details').value, reduceMotion: $('#settings-motion').checked, theme: $('#settings-theme').value });
       onSaved(result.settings); dialog.close(); $('#settings-status').textContent = 'Settings saved. Reading preferences applied; run defaults apply to your next run.'; $('#settings-status').hidden = false;
     } catch (e) { error(e.message); }
     finally { saving = false; controls(false); }
@@ -44,7 +43,7 @@ export function setupSettings({ api, onSaved }) {
   return {
     setModels(value) {
       models = value;
-      if (dialog.open) for (const id of ['settings-model', 'settings-judge']) modelOptions($(`#${id}`), models, $(`#${id}`).value, true);
+      if (dialog.open) modelOptions($('#settings-model'), models, $('#settings-model').value, true);
     },
   };
 }

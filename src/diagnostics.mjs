@@ -5,7 +5,7 @@ const EVENTS = {
   'plugin.update-installing': ['info', 'Copilot is installing an update for Repository Auditor.'],
   'plugin.update-complete': ['info', 'Installed plugin version verified; restartRequired indicates whether a new Copilot session is needed.'],
   'plugin.update-failed': ['error', 'The plugin update could not be confirmed. Inspect the diagnostic error or update through Copilot Customize.'],
-  'plugin.update-deferred': ['info', 'Plugin update deferred while audit or experiment work is running; page reload remains available.'],
+  'plugin.update-deferred': ['info', 'Plugin update deferred while audit work is running; page reload remains available.'],
   'plugin.update-unavailable': ['info', 'This host does not expose the required plugin update APIs. Use Copilot Customize to update the plugin.'],
   'history.saved': ['info', 'Audit report saved to local history.'],
   'history.save-failed': ['error', 'Audit report could not be saved to local history; the live report remains available for download.'],

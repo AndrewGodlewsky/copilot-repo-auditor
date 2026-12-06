@@ -79,32 +79,13 @@ test('cancelling AI review preserves the completed file report', async t => {
   const state = await poll(server, s => s.phase === 'cancelled');
   assert.equal(state.report.findings.length, 5); assert.equal(state.report.review.state, 'cancelled');
 });
-const experimentParent = { rpc: { model: { list: async () => ({ list: ['actor','judge'].map(id => ({id,provider:{kind:'copilot'}})) }) } } };
-test('experiment route requires distinct models and separate execution action; exports preserve full evidence privately', async t => {
-  let calls=0;
-  const result={state:'complete',stage:'complete',inventory:[],trials:[],transcripts:[{content:'private full transcript'}],registration:{plan:{referenceEdits:['hidden']}},patch:'proposed patch\n',limitations:[],pruneRule:'fixed rule'};
-  const server=await startServer({parent:experimentParent,demo:true,experiment:async()=>{calls++; return result;}}); t.after(()=>server.close());
-  await fetch(`${server.url}api/models`);
-  const input={url:'https://github.com/a/b',model:'actor',judgeModel:'judge',image:'node:24',execute:true};
-  const post=value=>fetch(`${server.url}api/experiment`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(value)});
-  assert.equal((await post({...input,execute:false})).status,400);
-  assert.equal((await post({...input,judgeModel:'actor'})).status,400);
-  assert.equal(calls,0);
-  assert.equal((await post(input)).status,202);
-  const state=await poll(server,s=>s.experiment?.state==='complete'); assert.equal(state.report.demo,true); assert.equal(state.experiment.patchAvailable,true); assert.equal(state.experiment.transcripts,undefined); assert.equal(state.experiment.registration.plan,undefined);
-  assert.equal((await (await fetch(`${server.url}api/experiment.json`)).json()).transcripts[0].content,'private full transcript');
-  assert.equal(await (await fetch(`${server.url}api/experiment.patch`)).text(),'proposed patch\n');
-  assert.equal((await fetch(`${server.url}api/experiment.json`,{headers:{Origin:'https://evil.test'}})).status,403);
-});
-test('cancelling an experiment preserves partial evidence and withholds a patch', async t=>{
-  const server=await startServer({parent:experimentParent,experiment:async(parent,input,{signal,update})=>{
-    const report={state:'running',inventory:[],trials:[],transcripts:[],patch:null,limitations:[]}; update(report);
-    await new Promise(resolve=>signal.addEventListener('abort',resolve,{once:true})); return {...report,state:'cancelled'};
-  }}); t.after(()=>server.close());
-  await fetch(`${server.url}api/models`);
-  const post=(path,body)=>fetch(`${server.url}api/${path}`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
-  await post('experiment',{url:'https://github.com/a/b',model:'actor',judgeModel:'judge',image:'node:24',execute:true});
-  await poll(server,s=>s.experiment?.state==='running'); await post('cancel',{});
-  assert.equal((await poll(server,s=>s.phase==='cancelled')).experiment.state,'cancelled');
-  assert.equal((await fetch(`${server.url}api/experiment.patch`)).status,409);
+test('retired experiment entry points and assets are unavailable', async t => {
+  const server = await startServer(); t.after(() => server.close());
+  for (const route of ['experiment', 'experiment-demo']) {
+    const response = await fetch(`${server.url}api/${route}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ url: 'https://github.com/a/b', execute: true }) });
+    assert.equal(response.status, 404);
+  }
+  for (const route of ['api/experiment.json', 'api/experiment.md', 'api/experiment.patch', 'experiment.js', 'experiment.css']) assert.equal((await fetch(`${server.url}${route}`)).status, 404);
+  const state = await (await fetch(`${server.url}api/state`)).json();
+  assert.equal(state.phase, 'idle'); assert.equal(Object.hasOwn(state, 'experiment'), false);
 });

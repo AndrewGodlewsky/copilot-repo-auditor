@@ -18,19 +18,14 @@ async function storeFor(t) {
   const dir = await mkdtemp(join(tmpdir(), 'auditor-settings-server-')); t.after(() => rm(dir, { recursive: true, force: true }));
   return createSettingsStore(join(dir, 'settings.json'));
 }
-test('settings survive server restart, stay same-origin, and provide actual experiment defaults', async t => {
+test('settings survive server restart and stay same-origin', async t => {
   const store = await storeFor(t), first = await startServer({ settingsStore: store }); t.after(() => first.close());
-  const settings = { ...DEFAULT_PREFERENCES, defaultModel: 'model-b', judgeModel: 'model-a', dockerImage: 'local-repo:v2' };
+  const settings = { ...DEFAULT_PREFERENCES, defaultModel: 'model-b' };
   assert.equal((await post(first, 'settings', settings, 'https://evil.test')).status, 403);
   assert.equal((await post(first, 'settings', { ...settings, unexpected: true })).status, 400);
   assert.equal((await post(first, 'settings', settings)).status, 200); await first.close();
-  let input;
-  const second = await startServer({ settingsStore: store, parent, experiment: async (_, value) => { input = value; return { state: 'complete', trials: [], transcripts: [], inventory: [], patch: null }; } }); t.after(() => second.close());
+  const second = await startServer({ settingsStore: store, parent }); t.after(() => second.close());
   assert.deepEqual((await (await fetch(`${second.url}api/settings`)).json()).settings, settings);
-  await fetch(`${second.url}api/models`);
-  assert.equal((await post(second, 'experiment', { url: 'https://github.com/a/b', execute: true })).status, 202);
-  await poll(second, state => state.phase === 'complete');
-  assert.equal(input.model, 'model-b'); assert.equal(input.judgeModel, 'model-a'); assert.equal(input.image, 'local-repo:v2');
 });
 test('saved defaults reach SDK review, active runs retain their model, and per-run overrides still win', async t => {
   const store = await storeFor(t); await store.save({ ...DEFAULT_PREFERENCES, defaultModel: 'model-a' });

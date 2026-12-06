@@ -29,7 +29,7 @@ export function setupHistory({ api, onChange }) {
       if (current === generation && dialog.open) { error(e.message); $('#history-load-status').textContent = 'History is unavailable. Your current report is still available.'; $('#history-empty').hidden = true; }
     } finally { if (current === generation) $('#history-reload').disabled = deleting; }
   }
-  $('#history-open').addEventListener('click', () => { pending = ''; dialog.showModal(); load(); });
+  for (const button of document.querySelectorAll('[data-history-open]')) button.addEventListener('click', () => { pending = ''; dialog.showModal(); load(); });
   $('#history-reload').addEventListener('click', load);
   dialog.addEventListener('close', () => { generation++; });
   $('#history-list').addEventListener('click', async event => {

@@ -6,7 +6,7 @@ Give Repository Auditor a GitHub repository URL and get an **AI development read
 
 The audit assesses the repository's preparation for development by AI across coding agents. It looks for accessible product and domain context, accurate instructions, reproducible setup, meaningful validation, and explicit constraints for production work. Useful context should help agents build the right thing; executable checks should expose mistakes before they reach users. The goal is better aligned changes with less avoidable effort as AI takes on more development work.
 
-The plugin opens inside **GitHub Copilot desktop**, and the **Copilot SDK supplies its AI analysis**. Copilot compatibility is not the readiness standard. The audit combines repeatable file and CI checks with an optional qualitative review, and reads public repositories and private repositories your GitHub account can access. **The ordinary readiness audit never executes repository code.** A separate, explicitly started **context experiment** runs code in offline Docker containers and returns a proposed patch.
+The plugin opens inside **GitHub Copilot desktop**, and the **Copilot SDK supplies its AI analysis**. Copilot compatibility is not the readiness standard. The audit combines repeatable file and CI checks with an optional qualitative review, and reads public repositories and private repositories your GitHub account can access. **The ordinary readiness audit never executes repository code.**
 
 ## What you get
 
@@ -19,10 +19,9 @@ The plugin opens inside **GitHub Copilot desktop**, and the **Copilot SDK suppli
 - An exported inventory of discovered agent-facing Markdown, instruction/rule files, and skills, with Git byte sizes and inspection status. Inventory presence is not evidence that an agent opened or used a file.
 - Downloadable standalone HTML, Markdown, and JSON reports, including the full findings, score breakdown, checklist, and limitations.
 - Local **History** with past repositories, scores, scan dates, and saved HTML downloads. Repeated scans are kept separately and survive closing the plugin.
-- A separate SDK-powered context experiment: claim classification, executable rule replacements, three fresh trials per text condition, blinded judging, exposure logs, and a validated proposed patch.
 - A bottom toolbar with saved settings, audit history, release notes, diagnostic logs, GitHub feedback, and a **How It Works** guide.
 - A blue header with green checkmarks and a glowing pulse along the Guide, Build, and Verify connectors. Saved light, dark, or system appearance, adjustable text size, report views, finding details, motion, and model defaults.
-- An animated activity panel with the actual stage and elapsed time while inspection, AI review, or experiments run.
+- An animated activity panel with the actual stage and elapsed time while inspection or AI review runs.
 - A **62-item Readiness checklist** with deterministic observations and two deeper Copilot quality questions per item, researched against 44 primary sources.
 - Instruction byte/character/line measurements, test-file and declaration-marker counts, duplicate sample detection, and available CI job/step timings, with unverified outcomes explicitly marked.
 
@@ -66,12 +65,6 @@ The progress capture uses a delayed model test fixture for `example/progress`. I
 ![Repository audit report at a 390-pixel viewport](docs/images/audit-mobile.png)
 
 </details>
-
-### Context experiment
-
-![Context experiment with a blinded scorecard, a minimal-guidance decision, claim classifications, and separate file-read and injected-context counts](docs/images/context-experiment.png)
-
-This screenshot uses the synthetic experiment demo. Its scores illustrate the report format; they are not measured outcomes for a real repository.
 
 <details>
 <summary>Detailed readiness checklist: measurements, signals, and Copilot judgments</summary>
@@ -137,16 +130,18 @@ Restart Copilot desktop if GitHub CLI was installed after the app started, so th
    https://github.com/AndrewGodlewsky/copilot-usage-insights
    ```
 
-2. Choose whether to **Include Copilot review**. When available, it is enabled by default; select a model from your account's available Copilot models. Turn it off for file inspection only.
+2. Open **Audit options** below the repository field to change **Include Copilot review** and the model. The collapsed row shows the current review mode and selected model. When available, it is enabled by default; select a model from your account's available Copilot models. Turn it off for file inspection only.
 3. Click **Run audit**. The plugin resolves the default branch to a commit, samples evidence files, and reads GitHub Actions results for that same commit. If enabled, Copilot then reviews the sampled content.
 4. Read the score and band in **Overview**. The **Score breakdown** sits directly below the score card, followed by **Recommended next steps**. Select **How this score is calculated** to jump to the breakdown, or use the **Findings** button above the card for detailed recommendations and evidence. Source links point to the exact commit and line.
 5. Read **Inspection limits** before treating an unknown observation as a missing capability.
 6. Select **Download HTML**, **Export Markdown**, or **JSON**. Exports include the score, band, weighted checks, repository, commit, capture time, rubric version, observations, review status, and limitations. The HTML report opens offline with embedded styling and all report sections.
-7. When the audit finishes, its HTML report and summary are saved in **History** on this device. Open History in the bottom toolbar to revisit past scores and dates or download a saved report later.
+7. When the audit finishes, its HTML report and summary are saved in **History** on this device. Open **History** beside the repository field or in the bottom toolbar to revisit past scores and dates or download a saved report later.
 
 **Cancel** stops the active operation. If file inspection has finished, cancelling or failing AI review preserves and saves that partial report. Starting another audit replaces the current in-memory report; saved HTML remains in History. Download Markdown or JSON before replacing the report or closing the canvas if you need those formats later. Closing the canvas stops its server but retains saved history.
 
 Only `https://github.com/owner/repository` root URLs are accepted. `.git` and a trailing slash are allowed. Branch URLs, pull request URLs, enterprise hosts, credentials, query strings, and fragments are not supported in this version.
+
+![Compact audit options showing the review toggle and selected model](docs/images/audit-options.png)
 
 ## Audit history and HTML downloads
 
@@ -154,7 +149,7 @@ Only `https://github.com/owner/repository` root URLs are accepted. `.git` and a 
 
 Each real audit that produces a report gets its own history entry. Running the same repository again adds another entry; it does not replace the previous score. History shows the repository and commit, 0–100 score and band, scan date in your local time zone, provisional status, and AI review status. Entries appear newest first. **Refresh history** reads the latest saved entries, including scans from another open canvas.
 
-History saves after the audit finishes. A failed or cancelled AI review still saves the validated partial report and labels it accordingly. A failure before repository inspection produces a report does not create a scored entry. Demo reports and context experiments are not added to audit history. History starts with scans made using this version; closed sessions from older versions cannot be recovered.
+**No Save button is needed.** History saves automatically after the audit finishes. A failed or cancelled AI review still saves the validated partial report and labels it accordingly. A failure before repository inspection produces a report does not create a scored entry. Demo reports are not added to audit history. History starts with scans made using version 0.10.0 or later; closed sessions from older versions cannot be recovered.
 
 Choose **Download HTML** from a history row to get the exact report saved for that scan. The file is self-contained: no plugin session, sign-in, server, scripts, or network connection is needed to read it. GitHub evidence links still require network access and permission to the repository. You can use your browser's Print command. The current audit also offers HTML while AI review is running; that download is explicitly labeled as a snapshot in progress. The saved history copy contains the terminal result rather than that earlier snapshot.
 
@@ -301,11 +296,11 @@ The toolbar sits below the plugin content and wraps on narrow screens.
 | Settings | Opens your saved reading preferences and run defaults |
 | Show Logs | Opens live session diagnostics, with Copy logs, Download JSON, and Clear logs |
 | Feedback | Opens a prefilled new issue in this repository on GitHub; review the details and select **Submit new issue** to send it |
-| How It Works | Opens a high-level explanation of the audit, score, recommendations, and separate experiment workflow |
+| How It Works | Opens a high-level explanation of the audit, score, recommendations, and automatic audit history |
 
-Refresh fetches the running page, current session state, saved preferences, and model availability again. It preserves your report tab or category, expanded and collapsed sections, repository URL, per-run model choices, and experiment image. The footer stays in place, including on narrow screens when its status message wraps. If you interact elsewhere while reconnecting, it leaves your new position alone. The circular arrow spins during reconnection and update work; reduced-motion preferences keep it still and retain the status text. Pointer clicks no longer restore a focus outline; keyboard activation restores focus with an underline.
+Refresh fetches the running page, current session state, saved preferences, and model availability again. It preserves your report section, expanded and collapsed sections (including Audit options), repository URL, and per-run model choices. The footer stays in place, including on narrow screens when its status message wraps. If you interact elsewhere while reconnecting, it leaves your new position alone. The circular arrow spins during reconnection and update work; reduced-motion preferences keep it still and retain the status text. Pointer clicks no longer restore a focus outline; keyboard activation restores focus with an underline.
 
-When idle, Refresh uses the [Copilot SDK plugin APIs](https://github.com/github/copilot-sdk/blob/main/nodejs/src/generated/rpc.ts) to refresh the `copilot-repo-auditor` marketplace catalog, check its installed version, and update **only** `copilot-repo-auditor@copilot-repo-auditor` if needed. It verifies the installed version afterward and displays any manifest warnings. Repeated clicks share a pending update. New audits wait while installation is pending. During an audit, experiment, or report save, Refresh reconnects and defers the update check until you click again after work finishes.
+When idle, Refresh uses the [Copilot SDK plugin APIs](https://github.com/github/copilot-sdk/blob/main/nodejs/src/generated/rpc.ts) to refresh the `copilot-repo-auditor` marketplace catalog, check its installed version, and update **only** `copilot-repo-auditor@copilot-repo-auditor` if needed. It verifies the installed version afterward and displays any manifest warnings. Repeated clicks share a pending update. New audits wait while installation is pending. During an audit or report save, Refresh reconnects and defers the update check until you click again after work finishes.
 
 **Installing an update does not replace code already running in this Copilot session.** If a newer version was installed, the footer names both versions and asks you to start a **new Copilot session** and open Repository Auditor there. The version badge continues to show the running code. Refresh does not restart every extension in your session or discard the report you are viewing. History and settings survive the new session; download any Markdown/JSON reports you need before leaving. Use **Run audit** to collect fresh repository evidence.
 
@@ -316,7 +311,7 @@ When idle, Refresh uses the [Copilot SDK plugin APIs](https://github.com/github/
 
 ![Release history popup showing version summaries](docs/images/plugin-releases.png)
 
-![How It Works popup explaining the read-only audit and separate context experiments](docs/images/plugin-how-it-works.png)
+![How It Works popup explaining the read-only audit and automatic history](docs/images/plugin-how-it-works.png)
 
 </details>
 
@@ -334,11 +329,11 @@ Open **Show Logs** after a failure, then use **Copy logs** or **Download JSON**.
 
 For example, `sdk-generate` with HTTP 429 identifies a provider limit; `review-validation` with `REVIEW_JSON` identifies invalid response JSON. `REVIEW_CITATION` explains whether a file or line was outside supplied evidence. If cleanup also fails, the original failure remains earlier in the log. These details are available on the next run after updating; older generic logs cannot be reconstructed.
 
-Audit collection, model discovery, experiment stages, cancellation, settings saves, history saves/removals and storage failures, rejected requests, and page script failures are also recorded. Detailed SDK operation tracing currently applies to the ordinary readiness audit; separate experiments retain their stage logs and downloadable experiment evidence.
+Audit collection, model discovery, cancellation, settings saves, history saves/removals and storage failures, rejected requests, and page script failures are also recorded. SDK operation tracing records each stage of the readiness review.
 
 The most recent **500 entries** stay in memory for the current canvas session, across page refreshes. The log window updates every two seconds while open. Download or copy them before closing the canvas; logs are not written automatically to disk. **Clear logs** clears this session's entries and records that they were cleared.
 
-Diagnostics do not deliberately record repository names, file paths, source contents, prompts, raw model responses, or command output. Error messages are bounded and redacted for known credential patterns, URLs, paths, quoted/structured payloads, and known prompt text. **Review logs before sharing**: redaction cannot guarantee that every possible third-party error contains no sensitive information. They are separate from the full experiment JSON, which can contain sensitive transcripts and repository content. Feedback includes the plugin version and a blank issue template; it does not attach logs, reports, settings, or repository details automatically. GitHub sign-in is required to submit an issue. If clipboard access is unavailable in the desktop host, use **Download JSON**.
+Diagnostics do not deliberately record repository names, file paths, source contents, prompts, raw model responses, or command output. Error messages are bounded and redacted for known credential patterns, URLs, paths, quoted/structured payloads, and known prompt text. **Review logs before sharing**: redaction cannot guarantee that every possible third-party error contains no sensitive information. Feedback includes the plugin version and a blank issue template; it does not attach logs, reports, settings, or repository details automatically. GitHub sign-in is required to submit an issue. If clipboard access is unavailable in the desktop host, use **Download JSON**.
 
 ## Settings and default models
 
@@ -346,23 +341,21 @@ Select **Settings** in the bottom toolbar. Choose your preferences and select **
 
 | Setting | Default | Applies to |
 | --- | --- | --- |
-| Color theme | Follow system | Light or dark appearance across the header, reports, experiments, and dialogs; follows system changes unless you choose an explicit theme |
+| Color theme | Follow system | Light or dark appearance across the header, reports, and dialogs; follows system changes unless you choose an explicit theme |
 | Text size | Standard | Small, Standard, Large, or Extra large text throughout the plugin and dialogs |
 | Default report view | Overview | Starting section when opening a report or starting a new audit; older Score breakdown preferences now open Overview |
 | Finding details | Expand the first two | Start findings collapsed, expand the first two, or expand all; individual findings can still be toggled |
 | Reduce motion | Off | Stops header pulses, the refresh spinner, and progress animation; the system's reduced-motion preference is always respected |
-| Default Copilot model | Automatic | Readiness reviews and experiment actors |
+| Default Copilot model | Automatic | Readiness reviews |
 | Include Copilot review by default | On when Copilot models are available | Initial state of the audit's review checkbox |
-| Default judge model | Automatic | Independent experiment judging; must differ from the actor |
-| Default Docker image | `node:24-bookworm-slim` | The image field for new context experiments |
 
-Model choices come from your current Copilot account. **Automatic** uses an available model and keeps the experiment actor and judge distinct. Selecting a named model keeps that choice across sessions. If it becomes unavailable, the saved choice is labeled **unavailable**; the plugin does not silently substitute another model. Choose an available per-run override or update Settings.
+Model choices come from your current Copilot account. **Automatic** uses an available model. Selecting a named model keeps that choice across sessions. If it becomes unavailable, the saved choice is labeled **unavailable**; the plugin does not silently substitute another model. Choose an available per-run override or update Settings.
 
-The existing controls beside **Run audit** and in the experiment form remain per-run overrides. Changing them does not overwrite your saved defaults. Reading preferences apply immediately on Save. Saving Settings also updates the defaults shown in the run controls and affects subsequent runs; work already running keeps its original model and experiment options. **Cancel**, the close button, and Escape discard unsaved edits. **Reset defaults** resets the form; select Save to persist the reset.
+The controls inside **Audit options** are per-run overrides. Changing them does not overwrite your saved defaults. Reading preferences apply immediately on Save. Saving Settings also updates the defaults shown in the run controls and affects subsequent runs; work already running keeps its original model. **Cancel**, the close button, and Escape discard unsaved edits. **Reset defaults** resets the form; select Save to persist the reset.
 
 Use **Dark mode / Light mode** in the header to switch and save an explicit theme immediately. This preserves your current report tab and per-run model choices. Choose **Follow system** in Settings to resume following your operating system's appearance.
 
-![Plugin settings dialog with color theme, text size, report view, finding details, motion, model defaults, and Docker image](docs/images/plugin-settings.png)
+![Plugin settings dialog with color theme, text size, report view, finding details, motion, and review model defaults](docs/images/plugin-settings.png)
 
 This is a capture of the implemented settings UI in Brave. The example model names are test fixtures; your installed plugin lists the models available through your Copilot account.
 
@@ -374,77 +367,6 @@ Preferences are stored separately from audited repositories and reports:
 
 No credentials, repository contents, or audit history are stored in that settings file. If it cannot be read, the plugin shows a warning and built-in defaults; it does not replace the file until you save. A failed save leaves the dialog open with an error.
 
-## Run an isolated context experiment
-
-This is the separate workflow for the [full context-audit prompt](prompts/context-audit.md). It uses the **same GitHub Copilot SDK integration as the readiness review**, with fresh isolated sessions for planning, each trial, and each judge request. Copilot communicates through logged file-read/edit actions; the harness controls execution and scoring.
-
-### Prepare the execution image
-
-You need Git on the desktop process's `PATH`, a running **local Linux Docker engine**, and two different available Copilot models. On Windows, use Docker Desktop in Linux-container mode. Remote Docker contexts are rejected. Pull an image before starting:
-
-```sh
-docker pull node:24-bookworm-slim
-```
-
-That image works for Node projects with no external dependencies. For other repos, prepare a **credential-free image containing Node 24+, the project's runtime, and its dependencies**. The harness does not pull images or install packages. Network access is disabled during execution, and the image root filesystem is read-only.
-
-The repository is copied into `/work/repo`; `/work`, `/tmp`, and `/probes` are temporary filesystems. Do not put preinstalled dependencies under those paths. For Node, `/node_modules` is an ancestor module-resolution location. For example, build this image from a trusted project checkout with a package lock:
-
-```dockerfile
-FROM node:24-bookworm-slim
-WORKDIR /opt/deps
-COPY package.json package-lock.json ./
-RUN npm ci --ignore-scripts && mv node_modules /node_modules
-WORKDIR /
-```
-
-```sh
-docker build -t my-repo-experiment .
-```
-
-Adjust the image for packages that require installation scripts, native tools, or additional services. Such setup happens when **you build the image**, outside the experiment. Repos needing network services or writable system-level caches may not work in this first version. The reference-solution controls must pass before trials begin.
-
-### Start and inspect a run
-
-1. Enter the repository URL in the canvas.
-2. Expand **Test whether your instructions help**.
-3. Select an **actor model** and a **different judge model**. Enter the local image name.
-4. Select **Run isolated experiment**. This executes repository commands in disposable containers. It does not modify or push the target repository.
-5. Watch the inventory, planning, control, trial, judging, and validation stages. **Cancel** stops the current SDK/container work; partial evidence remains exportable.
-6. Download the **Report**, **Evidence & transcripts** JSON, and, after successful final validation, **Proposed patch**. Save exports before closing the canvas.
-
-The experiment inventories every eligible agent-facing text file and rejects uncovered nonblank lines in Copilot's classifications. Enforceable claims must map to changed executable files and a recognized normal validation entrypoint: npm test/check/lint scripts, Make validation targets, configured pytest discovery, Go tests, or Cargo checks. A standalone check that is not wired into a project entrypoint cannot justify deleting prose. The runner also corrupts each claimed enforcement file in a disposable copy: its normal check must then fail without timing out. Excluded tests and unreferenced source files cannot qualify merely because their filenames look right.
-
-The shared enforcement changes are applied to all three conditions. A retains full current text; B keeps domain guidance; C keeps only minimal root `AGENTS.md`. Non-text file fingerprints must match. The runner records clean Git commits and freezes the plan, task descriptions, objective probes, reference solutions, actor/judge models, image ID, and prune rule **before trials**. Each task must fail a probe on the unfinished baseline and pass all probes with its reference solution.
-
-There are **three fresh sessions per condition per task**: nine trials for one task or eighteen for two. The fixed score is **0–10**, separate from the repository's 0–100 readiness rating: half automated probe success and half the blinded judge score; any failed probe caps the total at four. Starting with the smallest condition, a larger text set is retained only if its pooled median is at least **two points higher**. Individual scores and per-task medians remain visible. Incomplete trials, invalid controls, detected exposure leaks, invalid judgments, or failed final checks withhold pruning and the patch.
-
-Only root `AGENTS.md` is injected into trial system context. Other docs and skill definitions are available through logged reads; automatic SDK discovery is disabled. Repository commands run with agent-facing text absent, so those commands cannot silently expose that text. The report distinguishes **file opens**, **injected context**, and text **never exposed in these trials**. A zero read count alone does not mean a document was unused.
-
-Hidden probes live outside the writable repo, in protected `/probes` files. The harness launches their Node entrypoint directly and requires a completion marker after module evaluation; a candidate exiting with code zero before assertions finish is a failure. The judge receives only task/rubric, a diff without Git index identifiers, built UTF-8 artifacts when requested, and probe outcomes. It receives no condition labels, branch names, transcripts, or implementation notes. Ordinary source code is preserved during blinding.
-
-Protected probes may import candidate code into the same interpreter. Completion markers detect early exits and direct tampering; they are **not a hostile-code grading boundary** against interpreter introspection or deliberately fabricated behavior. The container isolates execution from the host, but that does not make a model-generated test oracle infallible. Review suspicious implementation diffs and probe quality in the evidence export.
-
-The proposed patch includes enforcement changes, the selected text condition, and validated regression checks for recurring failures when the model can produce them. **Trial task implementations are excluded.** To review and apply it, use a clean checkout at the report's original commit:
-
-```sh
-git switch --detach <original-commit-from-report>
-git apply --check context-experiment.patch
-git apply context-experiment.patch
-```
-
-Review the diff and run your normal checks before committing. The experiment has limited statistical power, and its model-generated probes are not a proof of correctness. Comparing whole text sets cannot establish whether an individual document caused improvement. Empty regression proposals and their reasons are recorded; they are not presented as new tests.
-
-### Experiment limits
-
-- Complete snapshots only: at most **600 regular files / 10 MiB**, at most **1 MiB per file**, and **60 agent-facing text files / 24 KiB each**. Oversized/incomplete inputs, symlinks, submodules, recognized secret files, and vendor/build folders stop the experiment rather than silently narrowing its scope. Git LFS payloads are not downloaded.
-- At most **20 turns and 180,000 read characters per model session**, with bounded reads and responses. A model exhausting its budget stops the experiment; it cannot invent completion.
-- Containers have no host mounts, credentials passed from the desktop, or network. Repository commands run as UID/GID 65534, with a 1 GiB memory limit, two CPUs, 128 processes, and 60 seconds per command. A restricted bootstrap prepares files and protected probes before dropping command privileges.
-- Each command action starts from current tracked edits in a new container. Files changed by commands do not persist into the next action. Fixed validation commands and a final probe run sequentially inside one probe container.
-- Planning, nine/eighteen trials, judging, and possible regression work can take tens of minutes and make many model requests. Copilot credits apply; no cost estimate is available.
-
-See [experiment design](docs/experiments.md) for the isolation model and evaluation constraints.
-
 ## Data, privacy, and cost
 
 - File inspection reads GitHub API data. No repository is cloned, checked out, modified, or executed. No issues, commits, or pull requests are created.
@@ -452,9 +374,8 @@ See [experiment design](docs/experiments.md) for the isolation model and evaluat
 - Enabling Copilot review sends bounded excerpts and metadata to the selected Copilot model: at most **45,000 content characters**, at most **5,000 per file**, with a **98,000-character total prompt cap** including objectives, metadata, and JSON encoding. Excerpts may shrink further to fit. The budget is shared across selected files so long documents do not exclude all test/source evidence. Selected files can contain private or sensitive information. Copilot account policies and AI-credit usage apply. The plugin does not estimate charges.
 - AI review runs in an isolated temporary workspace with no available tools, hooks, skills, custom instructions, or target checkout. The helper's account and model are checked before sending evidence. Repository instructions are treated as data to evaluate.
 - The report server listens on `127.0.0.1`, uses an unguessable URL token, rejects cross-origin API requests, and loads no remote fonts, scripts, or analytics. Treat its URL as sensitive while the canvas is open.
-- Reports are not written to disk automatically. The Copilot helper may create temporary session artifacts; successful cleanup removes its owned temporary directory. If stopping or cleanup fails, temporary artifacts may remain under the operating system's temp directory with a `copilot-repo-audit-` prefix. Normal Copilot service retention policies still apply.
+- Finished reports and scan metadata are saved automatically to the local history folder. Saved HTML can contain private repository information and remains there until removed. The Copilot helper may create temporary session artifacts; successful cleanup removes its owned temporary directory. If stopping or cleanup fails, temporary artifacts may remain under the operating system's temp directory with a `copilot-repo-audit-` prefix. Normal Copilot service retention policies still apply.
 - Exports include paths and generated findings. Review them before sharing, especially for private repositories.
-- **Context experiments differ from file inspection:** they retrieve complete eligible blobs, create temporary local Git commits, execute code in local Docker, and send inspected text/code to the chosen actor and judge. Their JSON exports include prompts, source excerpts, generated edits, commands, outputs, and transcripts. Treat those exports as repository data. Owned temporary Git directories use the `copilot-context-experiment-` prefix and are removed after the run; cleanup failures are reported and withhold the patch.
 
 ## Troubleshooting
 
@@ -472,9 +393,6 @@ See [experiment design](docs/experiments.md) for the isolation model and evaluat
 | CI is unknown | GitHub Actions may be unavailable to the token or have no run at the selected commit. External CI is not inspected. |
 | Many quality categories are unknown | This is expected for file-only inspection. Run Copilot review, inspect its labeled findings, or review the evidence yourself. |
 | Empty repository | There is no commit to inspect. Create the initial project commit before auditing. |
-| Docker/image preflight failed | Start a local Linux Docker engine, pull/build the image first, and ensure it contains Node 24+ with no declared Docker volumes. Remote contexts are unsupported. |
-| Reference controls or shared checks failed | Inspect the JSON control outputs. Prepare an offline image with missing dependencies/tools. The plugin does not run trials on a broken control. |
-| Experiment stopped without a patch | Export partial evidence. Invalid model plans, uncovered claims, unsupported validation wiring, failed probes, or exhausted budgets stop the run explicitly. |
 | Report could not be saved to history | Download the current report before closing. Check access and free space in the local history folder, then inspect Show Logs. |
 | Saved reports could not be read | Use Refresh history. Check permissions or damaged files in the history folder; other valid entries remain available. |
 
@@ -506,7 +424,7 @@ npm test
 npm run check
 ```
 
-For a real Docker/Git harness smoke test after pulling the image:
+The retired context-experiment harness remains available for development, with no launch routes or controls in the plugin. See [experiment design](docs/experiments.md). For its Docker/Git fixture smoke test after pulling a compatible image:
 
 ```sh
 npm run test:experiment
@@ -540,7 +458,7 @@ Playwright is a development-only dependency. The screenshot script explicitly la
 | `src/html-report.mjs` | Escaped, self-contained HTML reports with offline styling and print layout |
 | `src/diagnostics.mjs`, `panel/toolbar.js` | Bounded session diagnostics and footer actions/dialogs |
 | `src/releases.mjs`, `CHANGELOG.md` | Installed version and release summaries |
-| `src/experiment*.mjs` | Complete snapshots, controlled SDK conversations, Docker probes, preregistration, blind scoring, and patch generation |
+| `src/experiment*.mjs` | Retired experiment engine, retained for developer harness tests; not exposed by the plugin |
 | `src/server.mjs`, `src/canvas.mjs` | Local server, audit lifecycle, desktop canvas registration |
 | `panel/` | Shared report UI for desktop and standalone preview |
 | `src/demo.mjs`, `scripts/screenshots.mjs` | Synthetic report and reproducible screenshots |
@@ -550,14 +468,10 @@ There is no bundler or generated UI build. For every release, add a dated summar
 
 ### Validation status for this implementation
 
-The automated suite, headless Brave report checks, real Git/Docker fixture experiments, and a live file-only audit of the public Copilot Usage Insights repository were exercised during development. **Marketplace installation, rendering inside the actual desktop host, and a real authenticated Copilot review/experiment still require a manual desktop smoke test.** Tests using a mock SDK verify the requested isolation contract, not the host's implementation of it.
+The automated suite, headless Brave report checks, real Git/Docker fixture experiments, and a live file-only audit of the public Copilot Usage Insights repository were exercised during development. **Marketplace installation, rendering inside the actual desktop host, and a real authenticated Copilot review still require a manual desktop smoke test.** Tests using a mock SDK verify the requested isolation contract, not the host's implementation of it.
 
-Manual smoke test: install from `main`, open the canvas, run a public file audit, run an authorized private file audit, select a model and complete AI review, download HTML/Markdown/JSON, cancel a review, and close/reopen the canvas. Confirm that History retains the scores and dates, its HTML download opens after closing the plugin, evidence links match the displayed commit, and the file report survives an AI failure. Test Remove/Keep report before deleting an unneeded saved entry. For experiments, use a small repo and a prepared offline image, select two models, inspect controls and nine trial records, download the patch, and verify `git apply --check` against its pinned original commit.
+Manual smoke test: install from `main`, open the canvas, run a public file audit, run an authorized private file audit, select a model and complete AI review, download HTML/Markdown/JSON, cancel a review, and close/reopen the canvas. Confirm that History retains the scores and dates, its HTML download opens after closing the plugin, evidence links match the displayed commit, and the file report survives an AI failure. Test Remove/Keep report before deleting an unneeded saved entry.
 
 ## References and credits
-
-The requested workflow is preserved verbatim in [the context audit prompt](prompts/context-audit.md) and sent through the SDK during experiment inventory and planning. The ordinary readiness review remains separate. The experiment harness controls actual execution and measurements; model text alone cannot establish that a trial ran.
-
-The container controls follow [Docker's run reference](https://docs.docker.com/reference/cli/docker/container/run). The explicit exposure ledger accounts for [SDK skills being injected into context](https://docs.github.com/en/copilot/how-tos/copilot-sdk/features/skills), which would otherwise be missed by counting file-open events alone.
 
 The desktop integration was guided by [Copilot Usage Insights](https://github.com/AndrewGodlewsky/copilot-usage-insights) and [GitHub's canvas documentation](https://docs.github.com/en/copilot/how-tos/github-copilot-app/working-with-canvas-extensions). See [methodology](docs/methodology.md) for the research basis and [third-party notices](THIRD_PARTY_NOTICES.md) for upstream integration attribution.

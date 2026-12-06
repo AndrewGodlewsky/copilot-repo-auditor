@@ -10,18 +10,18 @@ test('settings persist across store instances and invalid updates preserve the s
   const directory = await mkdtemp(join(tmpdir(), 'auditor-settings-test-')); t.after(() => rm(directory, { recursive: true, force: true }));
   const path = join(directory, 'settings.json'), store = createSettingsStore(path);
   assert.deepEqual((await store.load()).settings, DEFAULT_PREFERENCES);
-  const settings = { ...DEFAULT_PREFERENCES, defaultModel: 'model-a', judgeModel: 'model-b', includeCopilot: false, dockerImage: 'my-image:latest', textSize: 'extra-large', defaultView: 'findings', findingDetails: 'expanded', reduceMotion: true, theme: 'dark' };
+  const settings = { ...DEFAULT_PREFERENCES, defaultModel: 'model-a', includeCopilot: false, textSize: 'extra-large', defaultView: 'findings', findingDetails: 'expanded', reduceMotion: true, theme: 'dark' };
   await store.save(settings);
   assert.deepEqual((await createSettingsStore(path).load()).settings, settings);
-  assert.throws(() => store.save({ ...settings, dockerImage: '--privileged' }));
+  assert.throws(() => store.save({ ...settings, defaultModel: 'bad model' }));
   assert.deepEqual((await store.load()).settings, settings);
   await writeFile(path, '{invalid');
   assert.match((await store.load()).warning, /could not be read/);
   assert.equal(await readFile(path, 'utf8'), '{invalid');
   await store.save(DEFAULT_PREFERENCES); assert.equal((await store.load()).warning, '');
 });
-test('preferences reject unknown keys, malformed values, and identical explicit actor/judge defaults', () => {
-  for (const value of [null, [], { includeCopilot: 'false' }, { defaultModel: 'bad model' }, { defaultModel: 'same', judgeModel: 'same' }, { execute: true }, { dockerImage: '' }, { textSize: 'giant' }, { defaultView: 'unknown' }, { findingDetails: true }, { reduceMotion: 'true' }, { theme: 'invalid' }]) assert.throws(() => validatePreferences(value));
+test('preferences reject unknown keys, malformed values, and removed experiment settings', () => {
+  for (const value of [null, [], { includeCopilot: 'false' }, { defaultModel: 'bad model' }, { judgeModel: 'retired' }, { execute: true }, { dockerImage: '' }, { textSize: 'giant' }, { defaultView: 'unknown' }, { findingDetails: true }, { reduceMotion: 'true' }, { theme: 'invalid' }]) assert.throws(() => validatePreferences(value));
 });
 
 test('settings from older versions acquire reading defaults without losing model choices', async t => {
@@ -32,12 +32,12 @@ test('settings from older versions acquire reading defaults without losing model
   assert.equal(loaded.warning, ''); assert.equal(loaded.settings.defaultModel, 'model-a'); assert.equal(loaded.settings.includeCopilot, false);
   assert.equal(loaded.settings.textSize, 'standard'); assert.equal(loaded.settings.findingDetails, 'first-two');
   assert.equal(loaded.settings.theme, 'system');
+  assert.equal(Object.hasOwn(loaded.settings, 'judgeModel'), false); assert.equal(Object.hasOwn(loaded.settings, 'dockerImage'), false);
 });
-test('automatic model choices stay distinct and missing saved models are never silently replaced', () => {
+test('automatic review models use availability while missing saved models are never silently replaced', () => {
   const models = [{ id: 'first' }, { id: 'second' }];
-  assert.deepEqual(preferredModels(DEFAULT_PREFERENCES, models), { audit: 'first', actor: 'first', judge: 'second' });
-  assert.deepEqual(preferredModels({ ...DEFAULT_PREFERENCES, judgeModel: 'first' }, models), { audit: 'first', actor: 'second', judge: 'first' });
-  assert.deepEqual(preferredModels({ ...DEFAULT_PREFERENCES, defaultModel: 'missing', judgeModel: 'removed' }, models), { audit: 'missing', actor: 'missing', judge: 'removed' });
+  assert.deepEqual(preferredModels(DEFAULT_PREFERENCES, models), { audit: 'first' });
+  assert.deepEqual(preferredModels({ ...DEFAULT_PREFERENCES, defaultModel: 'missing' }, models), { audit: 'missing' });
 });
 
 test('a saved score breakdown preference opens the combined overview without losing other settings', async t => {

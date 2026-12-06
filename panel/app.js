@@ -1,4 +1,3 @@
-import { setupExperiment } from './experiment.js';
 import { setupSettings, modelOptions } from './settings.js';
 import { preferredModels } from './preferences.mjs';
 import { setupToolbar } from './toolbar.js';
@@ -56,11 +55,10 @@ function renderReport(keepDetails = false) {
 async function refresh() {
   try {
     const previousRun = state?.runStartedAt;
-    state = await api('state'); const busy = ['inspecting', 'reviewing', 'experimenting'].includes(state.phase) || state.history?.state === 'saving' || ['checking', 'installing'].includes(state.pluginUpdate?.state);
+    state = await api('state'); const busy = ['inspecting', 'reviewing'].includes(state.phase) || state.history?.state === 'saving' || ['checking', 'installing'].includes(state.pluginUpdate?.state);
     renderActivity(state);
     if (initialized) showRefreshStatus();
-    $('#run').disabled = busy || !initialized; $('#cancel').hidden = !['inspecting', 'reviewing', 'experimenting'].includes(state.phase);
-    experimentUI.render(state, busy, previousRun === state.runStartedAt);
+    $('#run').disabled = busy || !initialized; $('#cancel').hidden = !['inspecting', 'reviewing'].includes(state.phase);
     error(state.error);
     historyUI.update(state);
     const key = JSON.stringify(state.report); if (key !== reportKey) { reportKey = key; renderReport(previousRun === state.runStartedAt); }
@@ -80,8 +78,12 @@ $('#report').addEventListener('click', event => {
   $('#report .report-content h2')?.setAttribute('tabindex', '-1'); $('#report .report-content h2')?.focus({ preventScroll: true });
   if (jumpToSection) $('#report .report-nav').scrollIntoView({ block: 'start', behavior: 'instant' });
 });
-$('#ai').addEventListener('change', () => { $('#model').disabled = !$('#ai').checked; });
-const experimentUI = setupExperiment({ api, refresh, error });
+function updateAuditOptions() {
+  $('#model').disabled = !$('#ai').checked;
+  $('#audit-option-summary').textContent = $('#ai').checked ? `AI review · ${$('#model').selectedOptions[0]?.textContent || 'Choose a model'}` : 'File inspection only';
+}
+$('#ai').addEventListener('change', updateAuditOptions);
+$('#model').addEventListener('change', updateAuditOptions);
 function applyReadingPreferences(preferences, view) {
   document.documentElement.dataset.textSize = preferences.textSize;
   document.documentElement.dataset.reduceMotion = String(preferences.reduceMotion);
@@ -95,9 +97,9 @@ function applyPreferences(preferences, reading = true) {
   modelOptions($('#model'), models, selected.audit);
   $('#ai').checked = preferences.includeCopilot && state.aiAvailable && models.length > 0;
   $('#ai').disabled = !models.length; $('#model').disabled = !$('#ai').checked;
-  experimentUI.setModels(models, preferences);
+  updateAuditOptions();
+  if (state.modelError || selected.audit && !models.some(m => m.id === selected.audit)) $('#audit-options').open = true;
   $('#ai-help').textContent = !state.aiAvailable ? 'Standalone preview supports file inspection. Open this plugin in Copilot desktop to include AI review.' : state.modelError || (selected.audit && !models.some(m => m.id === selected.audit) ? 'Your saved default model is unavailable. Choose an available model for this run or update Settings.' : 'Copilot review sends sampled file contents to your selected Copilot model and may use AI credits.');
-  if (['inspecting', 'reviewing', 'experimenting'].includes(state.phase) || state.history?.state === 'saving') $('#experiment-run').disabled = true;
 }
 const settingsUI = setupSettings({ api, onSaved: applyPreferences });
 const historyUI = setupHistory({ api, onChange: refresh });
@@ -126,15 +128,15 @@ if (state) {
     const result = await api('models').catch(() => ({ models: [], error: 'Could not load Copilot models.' }));
     models = result.models; state.modelError = result.error;
   }
-  const choices = refreshView && { ...refreshView, ai: $('#ai').checked, values: { ...refreshView.values, 'experiment-image': $('#experiment-image').value } };
+  const choices = refreshView && { ...refreshView, ai: $('#ai').checked, values: { ...refreshView.values } };
   settingsUI.setModels(models); applyPreferences(state.settings, false);
-  restoreRunChoices(choices, models);
+  restoreRunChoices(choices, models); updateAuditOptions();
   reconnectEvents.abort();
   if (refreshView) {
     showRefreshStatus();
     if (!interacted) restorePosition(refreshView, false);
   }
-  const busy = ['inspecting', 'reviewing', 'experimenting'].includes(state.phase) || state.history?.state === 'saving' || ['checking', 'installing'].includes(state.pluginUpdate?.state);
-  initialized = true; $('#run').disabled = busy; experimentUI.render(state, busy, true);
+  const busy = ['inspecting', 'reviewing'].includes(state.phase) || state.history?.state === 'saving' || ['checking', 'installing'].includes(state.pluginUpdate?.state);
+  initialized = true; $('#run').disabled = busy;
   if (state.settingsWarning) { $('#settings-status').textContent = state.settingsWarning; $('#settings-status').hidden = false; }
 } else if (refreshView) refreshStatus('Could not reconnect. Try Refresh again or close and reopen the plugin.');
