@@ -20,17 +20,29 @@ The plugin opens inside **GitHub Copilot desktop**, and the **Copilot SDK suppli
 - Downloadable Markdown and JSON reports. The working report stays in memory until you export it.
 - A separate SDK-powered context experiment: claim classification, executable rule replacements, three fresh trials per text condition, blinded judging, exposure logs, and a validated proposed patch.
 - A bottom toolbar with saved settings, release notes, diagnostic logs, GitHub feedback, and a **How It Works** guide.
-- Adjustable text size, starting report view, expanded findings, and motion, alongside saved model and experiment defaults.
+- A checkmark header with saved light, dark, or system appearance. Adjustable text size, starting report view, expanded findings, and motion, alongside saved model and experiment defaults.
+- An animated activity panel with the actual stage and elapsed time while inspection, AI review, or experiments run.
 - A **62-item Readiness checklist** with deterministic observations and two deeper Copilot quality questions per item, researched against 44 primary sources.
 - Instruction byte/character/line measurements, test-file and declaration-marker counts, duplicate sample detection, and available CI job/step timings, with unverified outcomes explicitly marked.
 
 ## Screenshots
 
-These are actual captures of the implemented report UI in headless Brave. They use the bundled **synthetic demo**, including illustrative Copilot findings; they are not claimed results for a real repository. The standalone preview uses the same HTML, CSS, JavaScript, and report server as the desktop canvas. Copilot's surrounding desktop chrome is not shown.
+These are actual captures of the implemented report UI in headless Brave. They use the bundled **synthetic demo** or the labeled progress test fixture, including illustrative Copilot findings; they are not claimed results for a real repository. The standalone preview uses the same HTML, CSS, JavaScript, and report server as the desktop canvas. Copilot's surrounding desktop chrome is not shown.
 
 ### Audit overview
 
 ![High-level audit overview with a single agent-readiness score, four bands, and recommended next steps](docs/images/audit-overview.png)
+
+<details>
+<summary>Dark appearance and active AI review</summary>
+
+![Dark appearance with the checkmark header and complete demo report](docs/images/audit-dark.png)
+
+![Active AI review showing the current stage, elapsed time, and preliminary report](docs/images/audit-progress.png)
+
+The progress capture uses a delayed model test fixture for `example/progress`. It shows the real progress UI while a request is pending; it is not a live Copilot run.
+
+</details>
 
 <details>
 <summary>Score breakdown: every check, weight, and explanation</summary>
@@ -163,6 +175,10 @@ This first scoring rubric targets software repositories and the supported discov
 
 ### Why findings appear while Copilot is still reviewing
 
+The activity panel stays above the report while work runs. Its moving line indicates an active request; the stage labels show when file and CI inspection has finished and AI review is underway. Initial findings remain available to browse. If a follow-up is needed, the panel changes its message and shows the response counts received so far.
+
+Elapsed time measures the whole run and survives page refreshes in the same canvas session. It is not a time estimate or percentage complete, and the animation does not represent live model tokens. Completion, cancellation, or failure ends the animation. If the progress connection is lost, the panel stops animating and explains that the current stage cannot be confirmed. **Reduce motion** in Settings, or the system preference, stops movement while keeping the status text visible.
+
 The audit has two stages. **File inspection** first checks the repository tree, sampled files, configuration, and available CI evidence. Its findings appear immediately. Some are observations or questions to investigate; an **Unknown** item is not a confirmed defect.
 
 If enabled, **Copilot assessment** then reviews the sampled content for instruction accuracy, useful context, test relevance, and other quality criteria. An **AI review in progress** notice marks the initial report. When the review finishes, its cited findings are added alongside the file findings, the six qualitative score checks are updated where evidence supports an assessment, and the total is recalculated. The original observations stay in the report, so related items from the two sources can overlap. The number of findings does not determine the score.
@@ -266,6 +282,7 @@ Select **Settings** in the bottom toolbar. Choose your preferences and select **
 
 | Setting | Default | Applies to |
 | --- | --- | --- |
+| Color theme | Follow system | Light or dark appearance across the header, reports, experiments, and dialogs; follows system changes unless you choose an explicit theme |
 | Text size | Standard | Small, Standard, Large, or Extra large text throughout the plugin and dialogs |
 | Default report view | Overview | Starting tab when opening a report or starting a new audit; also applied when saved |
 | Finding details | Expand the first two | Start findings collapsed, expand the first two, or expand all; individual findings can still be toggled |
@@ -279,7 +296,9 @@ Model choices come from your current Copilot account. **Automatic** uses an avai
 
 The existing controls beside **Run audit** and in the experiment form remain per-run overrides. Changing them does not overwrite your saved defaults. Reading preferences apply immediately on Save. Saving Settings also updates the defaults shown in the run controls and affects subsequent runs; work already running keeps its original model and experiment options. **Cancel**, the close button, and Escape discard unsaved edits. **Reset defaults** resets the form; select Save to persist the reset.
 
-![Plugin settings dialog with text size, report view, finding details, motion, model defaults, and Docker image](docs/images/plugin-settings.png)
+Use **Dark mode / Light mode** in the header to switch and save an explicit theme immediately. This preserves your current report tab and per-run model choices. Choose **Follow system** in Settings to resume following your operating system's appearance.
+
+![Plugin settings dialog with color theme, text size, report view, finding details, motion, model defaults, and Docker image](docs/images/plugin-settings.png)
 
 This is a capture of the implemented settings UI in Brave. The example model names are test fixtures; your installed plugin lists the models available through your Copilot account.
 

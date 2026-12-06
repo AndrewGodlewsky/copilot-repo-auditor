@@ -1,4 +1,4 @@
-export const DEFAULT_PREFERENCES = Object.freeze({ defaultModel: '', judgeModel: '', includeCopilot: true, dockerImage: 'node:24-bookworm-slim', textSize: 'standard', defaultView: 'overview', findingDetails: 'first-two', reduceMotion: false });
+export const DEFAULT_PREFERENCES = Object.freeze({ defaultModel: '', judgeModel: '', includeCopilot: true, dockerImage: 'node:24-bookworm-slim', textSize: 'standard', defaultView: 'overview', findingDetails: 'first-two', reduceMotion: false, theme: 'system' });
 export function validatePreferences(value) {
   if (!value || typeof value !== 'object' || Array.isArray(value) || Object.keys(value).some(key => !Object.hasOwn(DEFAULT_PREFERENCES, key))) throw new Error('Unknown or invalid plugin setting.');
   const result = { ...DEFAULT_PREFERENCES, ...value };
@@ -10,6 +10,7 @@ export function validatePreferences(value) {
   if (!['overview', 'score', 'findings', 'limits', 'readiness'].includes(result.defaultView)) throw new Error('Choose a supported default report view.');
   if (!['collapsed', 'first-two', 'expanded'].includes(result.findingDetails)) throw new Error('Choose how finding details should open.');
   if (typeof result.reduceMotion !== 'boolean') throw new Error('Reduced motion must be on or off.');
+  if (!['system', 'light', 'dark'].includes(result.theme)) throw new Error('Choose System, Light, or Dark for the color theme.');
   return result;
 }
 export function preferredModels(preferences, models) {

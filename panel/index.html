@@ -1,8 +1,19 @@
 <!doctype html>
 <html lang="en">
-<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Repository Auditor</title><link rel="stylesheet" href="app.css"><link rel="stylesheet" href="experiment.css"><link rel="stylesheet" href="settings.css"><link rel="stylesheet" href="toolbar.css"><link rel="stylesheet" href="readiness.css"><script type="module" src="app.js"></script></head>
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Repository Auditor</title><link rel="stylesheet" href="app.css"><link rel="stylesheet" href="experiment.css"><link rel="stylesheet" href="settings.css"><link rel="stylesheet" href="toolbar.css"><link rel="stylesheet" href="readiness.css"><link rel="stylesheet" href="appearance.css"><script type="module" src="app.js"></script></head>
 <body>
-  <header class="topbar"><a class="brand" href="https://github.com/AndrewGodlewsky/copilot-repo-auditor" target="_blank" rel="noopener noreferrer" aria-label="Repository Auditor on GitHub"><img class="brandmark" src="repo-auditor.png" width="42" height="42" alt=""><span>Repository Auditor<small>AI development readiness</small></span></a><span class="read-only">Evidence before recommendations</span></header>
+  <header class="plugin-header">
+    <div class="header-copy"><a class="brand" href="https://github.com/AndrewGodlewsky/copilot-repo-auditor" target="_blank" rel="noopener noreferrer" aria-label="Repository Auditor on GitHub"><img class="brandmark" src="repo-auditor.png" width="60" height="60" alt=""><span>Repository Auditor<small>AI development readiness</small></span></a><p>Clear context. Trustworthy checks. Better AI changes.</p></div>
+    <svg class="header-map" viewBox="0 0 440 172" fill="none" aria-hidden="true">
+      <path class="map-path" d="M105 34H167Q187 34 187 54V66Q187 86 207 86H300M105 86H300M105 138H167Q187 138 187 118V106Q187 86 207 86"/>
+      <g class="map-card"><rect x="12" y="14" width="93" height="40" rx="7"/><rect x="12" y="66" width="93" height="40" rx="7"/><rect x="12" y="118" width="93" height="40" rx="7"/></g>
+      <g class="map-mark" stroke-linecap="round" stroke-linejoin="round"><path d="M25 27H40M25 33H35M25 39H38M30 79L24 86L30 93M38 79L44 86L38 93M25 138L30 143L40 132"/></g>
+      <g class="map-label"><text x="51" y="38">Guide</text><text x="51" y="90">Build</text><text x="51" y="142">Verify</text></g>
+      <circle class="map-orbit" cx="330" cy="86" r="62"/><circle class="map-result" cx="330" cy="86" r="38"/><path class="map-check" d="M311 86L324 99L350 71" stroke-linecap="round" stroke-linejoin="round"/>
+      <circle class="map-junction" cx="187" cy="86" r="5"/>
+    </svg>
+    <button id="theme-toggle" class="theme-toggle" type="button" aria-label="Switch to dark mode" disabled><svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><circle cx="12" cy="12" r="8"/><path d="M12 4A8 8 0 0 1 12 20Z"/></svg><span>Dark mode</span></button>
+  </header>
   <main>
     <section class="intro" aria-labelledby="intro-title"><div><h1 id="intro-title">Prepare your repository for AI development.</h1><p>Give agents the context, setup, and checks to make useful, maintainable changes.</p></div><button class="text-button" id="demo">Explore demo report</button></section>
     <p id="settings-status" class="settings-status" role="status" hidden></p>
@@ -23,7 +34,15 @@
         <p class="help" id="experiment-help">Choose two available Copilot models. The result is a scorecard and a proposed patch for review.</p>
       </form>
     </details>
-    <div id="activity" class="activity" role="status" aria-live="polite"></div><div id="error" class="error" role="alert" hidden></div>
+    <div id="activity" class="activity" role="status" aria-live="polite"></div>
+    <section id="work-status" class="work-status" aria-label="Active work" hidden>
+      <div class="work-heading"><h2 id="work-title" aria-live="polite" aria-atomic="true"></h2><span id="work-elapsed" role="timer" aria-live="off"></span></div>
+      <p id="work-detail"></p>
+      <div class="work-track" aria-hidden="true"><span></span></div>
+      <ol id="work-steps" class="work-steps" aria-label="Audit stages"><li id="step-inspect"></li><li id="step-review"></li></ol>
+      <p id="work-message"></p><p id="work-coverage" hidden></p>
+    </section>
+    <div id="error" class="error" role="alert" hidden></div>
     <section id="experiment-report" aria-label="Context experiment report" hidden></section>
     <div id="empty" class="empty"><span class="empty-symbol" aria-hidden="true">⌕</span><h2>Can AI make reliable changes to your repository?</h2><p>Get a readiness score out of 100. Assess the context that guides decisions, reproducible setup, and checks that protect important behavior.</p><p class="help">Clear evidence. Practical next steps.</p></div>
     <section id="report" aria-label="Repository audit report" hidden></section>
@@ -45,6 +64,7 @@
       <fieldset id="settings-fields">
         <legend class="visually-hidden">Default preferences</legend>
         <h3>Reading and accessibility</h3>
+        <label for="settings-theme">Color theme</label><select id="settings-theme"><option value="system">Follow system</option><option value="light">Light</option><option value="dark">Dark</option></select>
         <label for="settings-text-size">Text size</label><select id="settings-text-size"><option value="small">Small</option><option value="standard">Standard</option><option value="large">Large</option><option value="extra-large">Extra large</option></select>
         <label for="settings-view">Default report view</label><select id="settings-view"><option value="overview">Overview</option><option value="score">Score breakdown</option><option value="findings">Findings</option><option value="readiness">Readiness checklist</option><option value="limits">Inspection limits</option></select>
         <label for="settings-details">Finding details</label><select id="settings-details"><option value="first-two">Expand the first two</option><option value="collapsed">Start collapsed</option><option value="expanded">Expand all</option></select>

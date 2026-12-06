@@ -26,7 +26,7 @@ export async function startServer({ parent, demo = false, collect = collectRepos
   const logs = createDiagnostics(); let run = 0;
   logs.record('session.started'); if (saved.warning) logs.record('settings.warning');
   const state = { phase: 'idle', message: 'Ready to inspect a repository', report: demo ? demoReport() : null, experiment: null, error: '', models: [], aiAvailable: !!parent, modelError: '', demo, settings: saved.settings, settingsWarning: saved.warning };
-  const assets = new Map(await Promise.all(['index.html', 'app.css', 'app.js', 'experiment.js', 'experiment.css', 'settings.js', 'settings.css', 'toolbar.js', 'toolbar.css', 'readiness.js', 'readiness.css'].map(async name => [name, await readFile(new URL(`../panel/${name}`, import.meta.url))])));
+  const assets = new Map(await Promise.all(['index.html', 'app.css', 'app.js', 'experiment.js', 'experiment.css', 'settings.js', 'settings.css', 'toolbar.js', 'toolbar.css', 'readiness.js', 'readiness.css', 'appearance.css', 'activity.js', 'theme.js'].map(async name => [name, await readFile(new URL(`../panel/${name}`, import.meta.url))])));
   assets.set('preferences.mjs', await readFile(new URL('./preferences.mjs', import.meta.url)));
   assets.set('releases.mjs', await readFile(new URL('./releases.mjs', import.meta.url)));
   assets.set('assessment.mjs', await readFile(new URL('./assessment.mjs', import.meta.url)));
@@ -147,7 +147,7 @@ export async function startServer({ parent, demo = false, collect = collectRepos
         if (input.execute !== true) return send(400, { error: 'Use the separate experiment action to execute repository commands in Docker.' });
         if (typeof input.image !== 'string' || !/^[a-zA-Z0-9][a-zA-Z0-9._/@:-]{0,200}$/.test(input.image)) return send(400, { error: 'Enter a local Docker image name.' });
         if (closed) return send(503, { error: 'Canvas is closing.' });
-        Object.assign(state, { experiment: null, phase: 'experimenting', error: '', message: 'Starting isolated context experiment' });
+        Object.assign(state, { experiment: null, phase: 'experimenting', runStartedAt: Date.now(), runIncludesAI: true, error: '', message: 'Starting isolated context experiment' });
         logs.record('experiment.started', { run: ++run });
         const controller = new AbortController(); active = { controller };
         active.promise = experimentJob(input, controller.signal); return send(202, { ok: true });
@@ -158,7 +158,7 @@ export async function startServer({ parent, demo = false, collect = collectRepos
         parseRepository(input.url);
         if (input.ai && (!parent || !state.models.some(m => m.id === input.model))) return send(400, { error: 'Select an available Copilot model, or turn off AI review.' });
         if (closed) return send(503, { error: 'Canvas is closing.' });
-        Object.assign(state, { report: null, phase: 'inspecting', error: '', message: 'Starting inspection', demo: false });
+        Object.assign(state, { report: null, phase: 'inspecting', runStartedAt: Date.now(), runIncludesAI: !!input.ai, error: '', message: 'Starting inspection', demo: false });
         logs.record('audit.started', { run: ++run, stage: 'inspection' });
         const controller = new AbortController(); active = { controller };
         active.promise = audit(input, controller.signal);

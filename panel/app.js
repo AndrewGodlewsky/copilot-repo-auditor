@@ -4,6 +4,8 @@ import { preferredModels } from './preferences.mjs';
 import { setupToolbar } from './toolbar.js';
 import { renderReadiness } from './readiness.js';
 import { assessmentLabel, assessmentReason } from './assessment.mjs';
+import { renderActivity, disconnectActivity } from './activity.js';
+import { setupTheme } from './theme.js';
 const $ = selector => document.querySelector(selector);
 const escape = value => String(value ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 const slug = status => status.toLowerCase().replaceAll(' ', '-');
@@ -30,7 +32,6 @@ function renderReport() {
   const summary = r.review.summary || (r.review.state === 'running' ? 'File and CI inspection has finished. Copilot is assessing the quality of the sampled instructions, project context, and tests.' : 'The file checks establish a starting point. Include Copilot review to assess the quality of the instructions, project context, and sampled tests.');
   const reviewCoverage = `${score.checks.filter(c => c.review && c.reviewed).length} / ${score.checks.filter(c => c.review).length} scoring responses; ${r.readiness.checks.filter(c => c.assessment.reviewed).length} / ${r.readiness.checks.length} checklist responses. Responses may identify insufficient evidence.`;
   const reviewMessage = {
-    running: r.review.attempts > 1 ? ['Completing missing AI assessments', 'Copilot omitted some items. One targeted follow-up is running; validated findings and assessments are preserved.'] : ['Initial findings available — AI review in progress', 'File and CI inspection is complete. Copilot is reviewing the sampled content; the score may still change.'],
     incomplete: ['AI review incomplete', 'Some assessments are still missing after the follow-up. Validated results are preserved. Rerun the audit with an available model to try again.'],
     failed: ['AI review failed', r.review.error],
     cancelled: ['AI review cancelled', r.review.error],
@@ -49,13 +50,14 @@ function renderReport() {
 async function refresh() {
   try {
     state = await api('state'); const busy = ['inspecting', 'reviewing', 'experimenting'].includes(state.phase);
-    $('#activity').textContent = state.message; $('#activity').classList.toggle('busy', busy);
+    renderActivity(state);
     $('#run').disabled = busy || !initialized; $('#cancel').hidden = !busy; $('#demo').disabled = busy;
     experimentUI.render(state, busy);
     error(state.error);
     const key = JSON.stringify(state.report); if (key !== reportKey) { reportKey = key; renderReport(); }
+    $('#empty').hidden = busy || !!state.report;
     clearTimeout(polling); if (busy) polling = setTimeout(refresh, 700);
-  } catch (e) { error(`The canvas connection was lost. Close and reopen Repository Auditor. ${e.message}`); }
+  } catch (e) { disconnectActivity(); error(`The canvas connection was lost. Close and reopen Repository Auditor. ${e.message}`); }
 }
 $('#audit-form').addEventListener('submit', async event => {
   event.preventDefault(); error('');
@@ -73,6 +75,7 @@ const experimentUI = setupExperiment({ api, refresh, error });
 function applyReadingPreferences(preferences) {
   document.documentElement.dataset.textSize = preferences.textSize;
   document.documentElement.dataset.reduceMotion = String(preferences.reduceMotion);
+  themeUI.apply(preferences.theme);
   tab = preferences.defaultView; category = ''; renderReport();
 }
 function applyPreferences(preferences) {
@@ -86,6 +89,7 @@ function applyPreferences(preferences) {
   if (['inspecting', 'reviewing', 'experimenting'].includes(state.phase)) $('#experiment-run').disabled = true;
 }
 const settingsUI = setupSettings({ api, onSaved: applyPreferences });
+const themeUI = setupTheme({ api, onSaved: preferences => { state.settings = preferences; }, onError: error });
 setupToolbar({ api });
 await refresh();
 if (state) {

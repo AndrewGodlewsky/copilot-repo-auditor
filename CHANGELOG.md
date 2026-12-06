@@ -2,6 +2,12 @@
 
 These notes record versions published to the marketplace's `main` branch. The installed plugin displays the same summaries in its **Release history** popup. Version numbers do not imply a separate GitHub Release or tag.
 
+## 0.9.0 — 2026-12-05
+
+Added a distinct checkmark header, saved light/dark/system themes, and an animated activity panel with real audit stages and elapsed time. Initial findings remain usable during AI review; reduced motion and interrupted connections are handled explicitly.
+
+The elapsed timer survives page refreshes within the same canvas session. The animation indicates an active request, not a percentage complete or a stream of model reasoning. Themes apply to reports, experiments, and dialogs; the header toggle saves an explicit light or dark choice, and Settings can restore system appearance.
+
 ## 0.8.0 — 2026-12-05
 
 AI reviews now verify every requested assessment, retry omitted items once, and preserve validated results. Reports distinguish pending, missing, and insufficient-evidence assessments and show response counts.
