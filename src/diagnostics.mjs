@@ -1,6 +1,12 @@
 const EVENTS = {
   'session.started': ['info', 'Canvas session started.'],
   'page.loaded': ['info', 'Plugin page loaded; reconnecting to the current canvas session.'],
+  'history.saved': ['info', 'Audit report saved to local history.'],
+  'history.save-failed': ['error', 'Audit report could not be saved to local history; the live report remains available for download.'],
+  'history.list-failed': ['error', 'Saved audit history could not be listed.'],
+  'history.read-failed': ['error', 'A saved HTML report could not be read.'],
+  'history.removed': ['info', 'A saved audit report was removed from local history.'],
+  'history.remove-failed': ['error', 'A saved audit report could not be removed.'],
   'settings.warning': ['warn', 'Saved settings could not be read. Defaults are in use; check the settings folder.'],
   'settings.saved': ['info', 'Plugin settings saved.'],
   'models.loaded': ['info', 'Available Copilot models loaded.'],

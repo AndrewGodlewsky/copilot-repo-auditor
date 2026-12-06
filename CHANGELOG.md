@@ -2,6 +2,12 @@
 
 These notes record versions published to the marketplace's `main` branch. The installed plugin displays the same summaries in its **Release history** popup. Version numbers do not imply a separate GitHub Release or tag.
 
+## 0.10.0 — 2026-12-06
+
+Added local audit history with repository names, scores, scan dates, and saved HTML downloads. Standalone HTML reports open offline and include the full findings, score breakdown, checklist, and limitations. Repeat scans and partial AI reviews remain distinct; saved entries can be removed explicitly.
+
+History persists beside plugin preferences across canvas sessions and updates. Each scan publishes its summary and complete HTML together; saved HTML does not depend on later renderer versions. A storage failure keeps the current report available, displays a warning, and records a diagnostic. Demo reports and separate experiments are excluded. Older closed sessions cannot be recovered. The History dialog and HTML report support narrow screens, and the HTML needs no scripts or remote assets.
+
 ## 0.9.3 — 2026-12-06
 
 Refresh now reloads the plugin page and reconnects while keeping your report tab, expanded sections, form choices, and position. A footer confirmation and page-load log make the reload visible; active audits continue without starting another run.

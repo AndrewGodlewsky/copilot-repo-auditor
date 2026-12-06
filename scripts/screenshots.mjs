@@ -1,6 +1,6 @@
 import { chromium } from 'playwright';
-import { access, mkdir, mkdtemp, rm } from 'node:fs/promises';
-import { fileURLToPath } from 'node:url';
+import { access, mkdir, mkdtemp, rm, readFile } from 'node:fs/promises';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { join, relative } from 'node:path';
 import { tmpdir } from 'node:os';
 import assert from 'node:assert/strict';
@@ -9,13 +9,16 @@ import { createSettingsStore } from '../src/settings.mjs';
 import { VERSION, REPOSITORY_URL, RELEASES } from '../src/releases.mjs';
 import { RUBRIC } from '../src/score.mjs';
 import { READINESS_CHECKLIST } from '../src/readiness.mjs';
+import { createHistoryStore } from '../src/history.mjs';
+import { demoReport } from '../src/demo.mjs';
 
 const executablePath = process.env.BRAVE_PATH || 'C:\\Program Files\\BraveSoftware\\Brave-Browser\\Application\\brave.exe';
 await access(executablePath).catch(() => { throw new Error('Brave was not found. Set BRAVE_PATH to its executable; this script does not fall back to another browser.'); });
 await mkdir(new URL('../docs/images/', import.meta.url), { recursive: true });
 const settingsDirectory = await mkdtemp(join(tmpdir(), 'repo-auditor-ui-'));
 assert.ok(relative(tmpdir(), settingsDirectory).startsWith('repo-auditor-ui-'));
-const server = await startServer({ demo: true, settingsStore: createSettingsStore(join(settingsDirectory, 'preview.json')) });
+const historyStore = createHistoryStore(join(settingsDirectory, 'history'));
+const server = await startServer({ demo: true, historyStore, settingsStore: createSettingsStore(join(settingsDirectory, 'preview.json')) });
 let browser, settingsServer, progressServer;
 try {
   browser = await chromium.launch({ executablePath, headless: true });
@@ -44,6 +47,37 @@ try {
   assert.ok(await page.locator('.brandmark').evaluate(image => image.naturalWidth > 0 && image.naturalWidth === image.naturalHeight));
   assert.equal(await page.locator('.score-number strong').textContent(), '88');
   await page.waitForFunction(() => !document.querySelector('#run').disabled);
+  await page.getByRole('button', { name: 'History', exact: true }).click();
+  await page.getByText('No saved audits yet', { exact: true }).waitFor();
+  await page.getByRole('button', { name: 'Close history', exact: true }).click();
+  const htmlDownload = page.waitForEvent('download');
+  await page.getByRole('link', { name: 'Download HTML', exact: true }).click();
+  const htmlFile = await htmlDownload; assert.equal(htmlFile.suggestedFilename(), 'repo-audit.html');
+  const standalonePath = join(settingsDirectory, 'standalone-report.html'); await htmlFile.saveAs(standalonePath);
+  const offline = await browser.newPage({ viewport: { width: 1440, height: 1180 } });
+  await offline.context().setOffline(true);
+  const remoteRequests = []; offline.on('request', request => { if (/^https?:/.test(request.url())) remoteRequests.push(request.url()); });
+  await offline.goto(pathToFileURL(standalonePath).href);
+  assert.ok(await offline.getByRole('heading', { name: 'example/fieldnotes', exact: true }).isVisible());
+  assert.equal(await offline.locator('[id^="check-"]').count(), 62);
+  assert.equal(await offline.locator('script,link[rel="stylesheet"],img,iframe').count(), 0);
+  assert.equal(await offline.locator('a[href^="api/"]').count(), 0);
+  await offline.screenshot({ path: fileURLToPath(new URL('../docs/images/html-report.png', import.meta.url)) });
+  await offline.setViewportSize({ width: 390, height: 844 });
+  assert.equal(await offline.evaluate(() => document.documentElement.scrollWidth > innerWidth), false, 'Standalone report must fit a narrow viewport');
+  await offline.getByRole('link', { name: 'Inspection limits', exact: true }).click();
+  assert.ok(await offline.getByRole('heading', { name: 'Inspection limits', exact: true }).isVisible());
+  assert.deepEqual(remoteRequests, []); await offline.close();
+  const savedFixture = await historyStore.save({ ...demoReport(), demo: false });
+  await page.getByRole('button', { name: 'History', exact: true }).click();
+  await page.locator('#history-list tr').waitFor();
+  assert.equal(await page.locator('#history-list tr').count(), 1);
+  const savedDownload = page.waitForEvent('download');
+  await page.locator('#history-dialog').getByRole('link', { name: 'Download HTML', exact: true }).click();
+  const savedFile = await savedDownload, savedPath = join(settingsDirectory, 'saved-report.html');
+  await savedFile.saveAs(savedPath);
+  assert.equal(await readFile(savedPath, 'utf8'), (await historyStore.read(savedFixture.id)).html);
+  await page.getByRole('button', { name: 'Close history', exact: true }).click();
   const originalFontSize = await page.locator('.overview-summary').evaluate(el => parseFloat(getComputedStyle(el).fontSize));
   assert.equal(await page.locator('header #settings-open').count(), 0);
   assert.equal(await page.locator('footer #settings-open').count(), 1);
@@ -130,7 +164,7 @@ try {
   await page.setViewportSize({ width: 390, height: 844 });
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false, 'Experiment layout must not overflow');
   let models = [{ id: 'example-a', name: 'Example model A' }, { id: 'example-b', name: 'Example model B' }];
-  settingsServer = await startServer({ demo: true, settingsStore: createSettingsStore(join(settingsDirectory, 'settings.json')), parent: { rpc: { model: { list: async () => ({ list: models.map(model => ({ ...model, provider: { kind: 'copilot' } })) }) } } } });
+  settingsServer = await startServer({ demo: true, historyStore, settingsStore: createSettingsStore(join(settingsDirectory, 'settings.json')), parent: { rpc: { model: { list: async () => ({ list: models.map(model => ({ ...model, provider: { kind: 'copilot' } })) }) } } } });
   await page.setViewportSize({ width: 1440, height: 1180 }); await page.goto(settingsServer.url);
   await page.waitForFunction(() => document.querySelector('#model')?.value === 'example-a');
   const sharedStore = createSettingsStore(join(settingsDirectory, 'settings.json'));
@@ -218,7 +252,7 @@ try {
   }
   assert.equal(await page.locator('#experiment-image').inputValue(), 'my-repo-experiment:latest');
   assert.equal(await page.locator('#ai').isChecked(), false);
-  for (const [button, dialogId] of [['How It Works', 'how-dialog'], ['Show Logs', 'logs-dialog']]) {
+  for (const [button, dialogId] of [['How It Works', 'how-dialog'], ['Show Logs', 'logs-dialog'], ['History', 'history-dialog']]) {
     await page.getByRole('button', { name: button, exact: true }).click();
     assert.equal(await page.locator(`#${dialogId}`).evaluate(el => el.scrollWidth > el.clientWidth), false, `${button} must fit at extra-large text`);
     await page.keyboard.press('Escape');
@@ -252,7 +286,7 @@ try {
   assert.equal(await page.locator('#model').inputValue(), 'example-b');
   const progressSnapshot = { repository: { fullName: 'example/progress', url: 'https://github.com/example/progress', sha: 'a'.repeat(40), private: false, branch: 'main' }, entries: [{ path: 'AGENTS.md', type: 'blob' }], files: [{ path: 'AGENTS.md', content: 'Run npm test.', truncated: false }], ci: { available: false, runs: [] }, coverage: { treeComplete: true, skipped: [], limit: 60 }, capturedAt: new Date().toISOString() };
   let finishReview, finishInspection, holdInspection = true, omitAll = false, reviewCalls = 0;
-  progressServer = await startServer({ settingsStore: createSettingsStore(join(settingsDirectory, 'progress.json')), parent: { rpc: { model: { list: async () => ({ list: [{ id: 'fixture-model', provider: { kind: 'copilot' } }] }) } } }, collect: async (_url, { signal }) => holdInspection ? new Promise((resolve, reject) => { finishInspection = () => resolve(progressSnapshot); signal.addEventListener('abort', () => reject(signal.reason), { once: true }); }) : progressSnapshot, review: async (_parent, _model, _prompt, { signal }) => { reviewCalls++; return omitAll ? JSON.stringify({ summary: 'Fixture omitted its assessments.', findings: [] }) : new Promise((resolve, reject) => { finishReview = resolve; signal.addEventListener('abort', () => reject(signal.reason), { once: true }); }); } });
+  progressServer = await startServer({ historyStore, settingsStore: createSettingsStore(join(settingsDirectory, 'progress.json')), parent: { rpc: { model: { list: async () => ({ list: [{ id: 'fixture-model', provider: { kind: 'copilot' } }] }) } } }, collect: async (_url, { signal }) => holdInspection ? new Promise((resolve, reject) => { finishInspection = () => resolve(progressSnapshot); signal.addEventListener('abort', () => reject(signal.reason), { once: true }); }) : progressSnapshot, review: async (_parent, _model, _prompt, { signal }) => { reviewCalls++; return omitAll ? JSON.stringify({ summary: 'Fixture omitted its assessments.', findings: [] }) : new Promise((resolve, reject) => { finishReview = resolve; signal.addEventListener('abort', () => reject(signal.reason), { once: true }); }); } });
   await page.goto(progressServer.url);
   await page.waitForFunction(() => document.querySelector('#model')?.value === 'fixture-model' && !document.querySelector('#run').disabled);
   await page.getByLabel('GitHub repository URL').fill('https://github.com/example/progress');
@@ -324,6 +358,33 @@ try {
   await page.getByRole('button', { name: 'Overview', exact: true }).click();
   assert.ok(Number(await page.locator('.score-number strong').textContent()) > initialScore);
   assert.ok(await page.getByText('Provisional score', { exact: true }).isVisible(), 'Review completion does not imply all evidence gaps are resolved');
+  await page.getByText('Saved to History on this device.', { exact: true }).waitFor();
+  const savedState = await (await page.request.get(`${progressServer.url}api/state`)).json();
+  await page.getByRole('button', { name: 'History', exact: true }).click();
+  await page.waitForFunction(() => document.querySelectorAll('#history-list tr').length === 2);
+  const currentRow = page.locator(`[data-history-id="${savedState.history.id}"]`);
+  assert.ok(await currentRow.getByText('example/progress', { exact: true }).isVisible());
+  assert.equal(await currentRow.locator('.history-score>strong').textContent(), `${savedState.report.score.value}/100`);
+  assert.equal(await currentRow.locator('time').getAttribute('datetime'), savedState.report.capturedAt);
+  assert.ok(await currentRow.getByText('Provisional', { exact: true }).isVisible());
+  const currentHistoryDownload = page.waitForEvent('download'); await currentRow.getByRole('link', { name: 'Download HTML', exact: true }).click();
+  const currentHistoryPath = join(settingsDirectory, 'current-history.html'); await (await currentHistoryDownload).saveAs(currentHistoryPath);
+  assert.equal(await readFile(currentHistoryPath, 'utf8'), await (await page.request.get(`${progressServer.url}api/export.html`)).text());
+  await page.setViewportSize({ width: 1440, height: 1180 });
+  await page.locator('#history-dialog').screenshot({ path: fileURLToPath(new URL('../docs/images/audit-history.png', import.meta.url)) });
+  await page.setViewportSize({ width: 390, height: 844 });
+  assert.equal(await page.locator('#history-dialog').evaluate(el => el.scrollWidth > el.clientWidth), false, 'History must fit a narrow viewport');
+  await page.locator('#history-dialog').screenshot({ path: fileURLToPath(new URL('../docs/images/audit-history-mobile.png', import.meta.url)) });
+  const oldRow = page.locator(`[data-history-id="${savedFixture.id}"]`);
+  await oldRow.getByRole('button', { name: 'Remove', exact: true }).click();
+  await oldRow.getByRole('button', { name: 'Keep report', exact: true }).click();
+  assert.equal(await page.locator('#history-list tr').count(), 2);
+  await oldRow.getByRole('button', { name: 'Remove', exact: true }).click();
+  await oldRow.getByRole('button', { name: 'Remove report', exact: true }).click();
+  await oldRow.waitFor({ state: 'detached' });
+  assert.equal(await page.locator('#history-list tr').count(), 1);
+  assert.equal((await page.request.get(`${progressServer.url}api/history/${savedFixture.id}.html`)).status(), 404);
+  await page.getByRole('button', { name: 'Close history', exact: true }).click();
   omitAll = true;
   await page.getByRole('button', { name: 'Run audit', exact: true }).click();
   await page.getByText('AI review incomplete.', { exact: true }).waitFor();
@@ -387,5 +448,5 @@ try {
   assert.equal(await page.locator('.score-check').first().getAttribute('open'), '', 'Failed reconnect retries must preserve pending detail choices');
   assert.equal(reviewCalls, callsBeforeReconnect);
   assert.deepEqual(errors, []);
-  console.log('Brave UI checks passed: reports, checklist, toolbar, dialogs, saved preferences, full page refresh preserving views/position/overrides, reload requests and logs, active-review reconnection without duplicate runs, reconnect errors, real-stage progress, cancellation, keyboard focus, and narrow layouts; twelve screenshots captured. Model choices and responses are fixtures.');
+  console.log('Brave UI checks passed: reports, checklist, toolbar, dialogs, saved preferences, full page refresh preserving views/position/overrides, reload requests and logs, active-review reconnection without duplicate runs, reconnect errors, persistent audit history, saved HTML downloads, offline HTML rendering, explicit removal, real-stage progress, cancellation, keyboard focus, and narrow layouts; fifteen screenshots captured. Model choices and responses are fixtures.');
 } finally { await browser?.close(); await progressServer?.close(); await settingsServer?.close(); await server.close(); await rm(settingsDirectory, { recursive: true, force: true }); }

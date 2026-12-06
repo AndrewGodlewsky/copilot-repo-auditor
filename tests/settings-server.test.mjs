@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { startServer } from '../src/server.mjs';
+import { startServer } from './helpers/server.mjs';
 import { createSettingsStore } from '../src/settings.mjs';
 import { DEFAULT_PREFERENCES } from '../src/preferences.mjs';
 

@@ -4,7 +4,7 @@ import { auditSnapshot } from '../src/audit.mjs';
 import { prepareReview, applyReview } from '../src/review.mjs';
 import { RUBRIC } from '../src/score.mjs';
 import { READINESS_CHECKLIST } from '../src/readiness.mjs';
-import { startServer } from '../src/server.mjs';
+import { startServer } from './helpers/server.mjs';
 import { markdownReport } from '../src/export.mjs';
 const snapshot = { repository: { fullName: 'a/b', url: 'https://github.com/a/b', sha: 'a'.repeat(40) }, entries: [{ path: 'AGENTS.md', type: 'blob' }], files: [{ path: 'AGENTS.md', content: 'Run npm test.', truncated: false }], coverage: { treeComplete: true, skipped: [] }, ci: { available: false, runs: [] } };
 const response = { summary: 'Review of the supplied instructions.', findings: [] };

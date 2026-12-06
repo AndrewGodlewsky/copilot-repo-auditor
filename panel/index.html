@@ -1,6 +1,6 @@
 <!doctype html>
 <html lang="en">
-<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Repository Auditor</title><link rel="stylesheet" href="app.css"><link rel="stylesheet" href="experiment.css"><link rel="stylesheet" href="settings.css"><link rel="stylesheet" href="toolbar.css"><link rel="stylesheet" href="readiness.css"><link rel="stylesheet" href="appearance.css"><script type="module" src="app.js"></script></head>
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Repository Auditor</title><link rel="stylesheet" href="app.css"><link rel="stylesheet" href="experiment.css"><link rel="stylesheet" href="settings.css"><link rel="stylesheet" href="toolbar.css"><link rel="stylesheet" href="readiness.css"><link rel="stylesheet" href="appearance.css"><link rel="stylesheet" href="history.css"><script type="module" src="app.js"></script></head>
 <body>
   <header class="plugin-header">
     <div class="header-copy"><a class="brand" href="https://github.com/AndrewGodlewsky/copilot-repo-auditor" target="_blank" rel="noopener noreferrer" aria-label="Repository Auditor on GitHub"><img class="brandmark" src="repo-auditor.png" width="60" height="60" alt=""><span>Repository Auditor<small>AI development readiness</small></span></a><p>Clear context. Trustworthy checks. Better AI changes.</p></div>
@@ -45,6 +45,7 @@
     <div id="error" class="error" role="alert" hidden></div>
     <section id="experiment-report" aria-label="Context experiment report" hidden></section>
     <div id="empty" class="empty"><span class="empty-symbol" aria-hidden="true">⌕</span><h2>Can AI make reliable changes to your repository?</h2><p>Get a readiness score out of 100. Assess the context that guides decisions, reproducible setup, and checks that protect important behavior.</p><p class="help">Clear evidence. Practical next steps.</p></div>
+    <p id="history-save-status" role="status" hidden></p>
     <section id="report" aria-label="Repository audit report" hidden></section>
   </main>
   <footer class="plugin-footer"><nav aria-label="Plugin tools">
@@ -52,10 +53,19 @@
     <button id="releases-open" type="button" aria-haspopup="dialog" aria-label="Release history">Version</button>
     <button id="page-refresh" type="button" title="Reload the plugin page and reconnect, keeping your place"><span aria-hidden="true">↻</span> Refresh</button>
     <button id="settings-open" type="button" aria-haspopup="dialog">Settings</button>
+    <button id="history-open" type="button" aria-haspopup="dialog">History</button>
     <button id="logs-open" type="button" aria-haspopup="dialog">Show Logs</button>
     <a id="feedback-link" href="https://github.com/AndrewGodlewsky/copilot-repo-auditor/issues/new" target="_blank" rel="noopener noreferrer">Feedback</a>
     <button id="how-open" type="button" aria-haspopup="dialog">How It Works</button>
   </nav><p id="refresh-status" role="status" aria-live="polite"></p></footer>
+  <dialog id="history-dialog" class="utility-dialog history-dialog" aria-labelledby="history-title" aria-describedby="history-intro">
+    <div class="utility-heading"><div><h2 id="history-title">Audit history</h2><p id="history-intro">Saved on this device after each audit. Repeat scans are kept separately. Dates use your local time zone.</p></div><button type="button" data-close-dialog aria-label="Close history">×</button></div>
+    <div class="history-tools"><p id="history-load-status" role="status"></p><button id="history-reload" type="button">Refresh history</button></div>
+    <p id="history-error" class="error" role="alert" hidden></p><p id="history-warning" class="history-warning" hidden></p>
+    <div id="history-empty" class="history-empty" hidden><strong>No saved audits yet</strong><p>Run an audit to save its score, date, and full HTML report here. Demo reports are not saved.</p></div>
+    <div id="history-table-wrap" hidden><table class="history-table"><caption class="visually-hidden">Saved repository audits</caption><thead><tr><th scope="col">Repository</th><th scope="col">Readiness</th><th scope="col">Scanned</th><th scope="col">Report</th></tr></thead><tbody id="history-list"></tbody></table></div>
+    <p class="help">HTML reports open offline. Removing an entry deletes its saved report from this device; downloaded copies are unaffected.</p>
+  </dialog>
   <dialog id="settings-dialog" aria-labelledby="settings-title" aria-describedby="settings-intro">
     <form id="settings-form">
       <div class="settings-heading"><div><h2 id="settings-title">Plugin settings</h2><p id="settings-intro">Reading preferences and defaults for new runs.</p></div><button id="settings-close" type="button" aria-label="Close settings">×</button></div>

@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { get } from 'node:http';
-import { startServer } from '../src/server.mjs';
+import { startServer } from './helpers/server.mjs';
 import { registerCanvas } from '../src/canvas.mjs';
 import { RUBRIC } from '../src/score.mjs';
 import { READINESS_CHECKLIST } from '../src/readiness.mjs';

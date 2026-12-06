@@ -12,6 +12,8 @@ import { createSettingsStore } from './settings.mjs';
 import { DEFAULT_PREFERENCES, preferredModels } from './preferences.mjs';
 import { createDiagnostics, diagnosticError } from './diagnostics.mjs';
 import { VERSION } from './releases.mjs';
+import { htmlReport } from './html-report.mjs';
+import { createHistoryStore } from './history.mjs';
 
 async function body(req) {
   if (!req.headers['content-type']?.startsWith('application/json')) throw new Error('Send application/json.');
@@ -19,14 +21,14 @@ async function body(req) {
   for await (const part of req) { size += part.length; if (size > 4096) throw new Error('Request is too large.'); parts.push(part); }
   return JSON.parse(Buffer.concat(parts).toString('utf8'));
 }
-export async function startServer({ parent, demo = false, collect = collectRepository, review = reviewWithCopilot, experiment = runExperiment, settingsStore = createSettingsStore() } = {}) {
+export async function startServer({ parent, demo = false, collect = collectRepository, review = reviewWithCopilot, experiment = runExperiment, settingsStore = createSettingsStore(), historyStore = createHistoryStore() } = {}) {
   const token = randomBytes(32).toString('hex'), prefix = `/${token}/`;
-  let active, closed = false, settingsRevision = 0; const settingsWrites = new Set();
+  let active, closed = false, settingsRevision = 0; const settingsWrites = new Set(), historyWrites = new Set();
   const saved = await settingsStore.load();
   const logs = createDiagnostics(); let run = 0;
   logs.record('session.started', { platform: process.platform, arch: process.arch, nodeVersion: process.versions.node }); if (saved.warning) logs.record('settings.warning');
-  const state = { phase: 'idle', message: 'Ready to inspect a repository', report: demo ? demoReport() : null, experiment: null, error: '', models: [], aiAvailable: !!parent, modelError: '', demo, settings: saved.settings, settingsWarning: saved.warning };
-  const assets = new Map(await Promise.all(['index.html', 'app.css', 'app.js', 'experiment.js', 'experiment.css', 'settings.js', 'settings.css', 'toolbar.js', 'toolbar.css', 'readiness.js', 'readiness.css', 'appearance.css', 'activity.js', 'theme.js', 'page-refresh.js'].map(async name => [name, await readFile(new URL(`../panel/${name}`, import.meta.url))])));
+  const state = { phase: 'idle', message: 'Ready to inspect a repository', report: demo ? demoReport() : null, experiment: null, error: '', models: [], aiAvailable: !!parent, modelError: '', demo, settings: saved.settings, settingsWarning: saved.warning, history: { state: 'idle' } };
+  const assets = new Map(await Promise.all(['index.html', 'app.css', 'app.js', 'experiment.js', 'experiment.css', 'settings.js', 'settings.css', 'toolbar.js', 'toolbar.css', 'readiness.js', 'readiness.css', 'appearance.css', 'activity.js', 'theme.js', 'page-refresh.js', 'history.js', 'history.css'].map(async name => [name, await readFile(new URL(`../panel/${name}`, import.meta.url))])));
   assets.set('preferences.mjs', await readFile(new URL('./preferences.mjs', import.meta.url)));
   assets.set('releases.mjs', await readFile(new URL('./releases.mjs', import.meta.url)));
   assets.set('assessment.mjs', await readFile(new URL('./assessment.mjs', import.meta.url)));
@@ -105,7 +107,21 @@ export async function startServer({ parent, demo = false, collect = collectRepos
       state.error = signal.aborted ? '' : error.message;
       state.message = signal.aborted ? 'Audit cancelled' : 'Inspection could not complete';
       logs.record(signal.aborted ? 'run.cancelled' : 'audit.failed', { run, stage, code: error.code });
-    } finally { active = null; }
+    } finally {
+      if (state.report && !state.report.demo) {
+        state.history = { state: 'saving' };
+        const started = performance.now();
+        try {
+          const saved = await historyStore.save(state.report);
+          state.history = { state: 'saved', id: saved.id };
+          logs.record('history.saved', { run, elapsedMs: Math.round(performance.now() - started), reviewState: state.report.review.state });
+        } catch (error) {
+          state.history = { state: 'failed', error: 'This report could not be saved to history. Download it now; check access to the plugin history folder and see Show Logs.' };
+          logs.record('history.save-failed', { run, elapsedMs: Math.round(performance.now() - started), error: diagnosticError(error) });
+        }
+      }
+      active = null;
+    }
   }
   const server = createServer(async (req, res) => {
     const origin = `http://127.0.0.1:${server.address()?.port}`;
@@ -120,6 +136,19 @@ export async function startServer({ parent, demo = false, collect = collectRepos
       if (req.method === 'GET' && ['', 'index.html'].includes(route)) logs.record('page.loaded');
       if (req.method === 'GET' && (route === '' || assets.has(route))) { const file = route || 'index.html'; return send(200, assets.get(file), file.endsWith('.png') ? 'image/png' : file.endsWith('.css') ? 'text/css' : /\.m?js$/.test(file) ? 'text/javascript' : 'text/html'); }
       if (req.method === 'GET' && route === 'api/state') return send(200, publicState());
+      if (req.method === 'GET' && route === 'api/history') {
+        try { return send(200, await historyStore.list()); }
+        catch (error) { logs.record('history.list-failed', { error: diagnosticError(error) }); return send(500, { error: 'Saved history could not be read. Check access to the plugin history folder and try again.' }); }
+      }
+      const historyDownload = /^api\/history\/([a-f0-9-]{36})\.html$/.exec(route);
+      if (req.method === 'GET' && historyDownload) {
+        try {
+          const saved = await historyStore.read(historyDownload[1]);
+          res.setHeader('Content-Disposition', `attachment; filename="repo-audit-${saved.metadata.id}.html"`);
+          res.setHeader('Content-Security-Policy', "default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'");
+          return send(200, saved.html, 'text/html');
+        } catch (error) { logs.record('history.read-failed', { error: diagnosticError(error) }); return send(error.code === 'ENOENT' ? 404 : 400, { error: 'Saved report could not be loaded. Refresh history or run another audit.' }); }
+      }
       if (req.method === 'GET' && ['api/logs', 'api/logs.json'].includes(route)) {
         if (route.endsWith('.json')) res.setHeader('Content-Disposition', 'attachment; filename="repository-auditor-logs.json"');
         return send(200, { version: VERSION, ...logs.snapshot() });
@@ -142,15 +171,26 @@ export async function startServer({ parent, demo = false, collect = collectRepos
         res.setHeader('Content-Disposition', `attachment; filename="context-experiment.${format}"`);
         return send(200, format === 'json' ? report : format === 'md' ? experimentMarkdown(report) : report.patch, format === 'json' ? 'application/json' : format === 'md' ? 'text/markdown' : 'text/plain');
       }
-      if (req.method === 'GET' && ['api/export.json', 'api/export.md'].includes(route)) {
+      if (req.method === 'GET' && ['api/export.json', 'api/export.md', 'api/export.html'].includes(route)) {
         if (!state.report) return send(404, { error: 'Run an audit first.' });
-        const json = route.endsWith('.json'); res.setHeader('Content-Disposition', `attachment; filename="repo-audit.${json ? 'json' : 'md'}"`);
-        return send(200, json ? state.report : markdownReport(state.report), json ? 'application/json' : 'text/markdown');
+        const format = route.split('.').at(-1); res.setHeader('Content-Disposition', `attachment; filename="repo-audit.${format}"`);
+        if (format === 'html') res.setHeader('Content-Security-Policy', "default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'");
+        return send(200, format === 'json' ? state.report : format === 'html' ? htmlReport(state.report) : markdownReport(state.report), format === 'json' ? 'application/json' : format === 'html' ? 'text/html' : 'text/markdown');
       }
       if (req.method !== 'POST') return send(404, { error: 'Not found' });
       const input = await body(req);
       if (route === 'api/logs/clear') { logs.clear(); return send(200, { ok: true }); }
       if (route === 'api/client-error') { logs.record('client.failed'); return send(200, { ok: true }); }
+      if (route === 'api/history/remove') {
+        if (closed) return send(503, { error: 'Canvas is closing.' });
+        const write = historyStore.remove(input.id); historyWrites.add(write);
+        try {
+          await write;
+          if (state.history.id === input.id) state.history = { state: 'removed', id: input.id };
+          logs.record('history.removed'); return send(200, { ok: true });
+        } catch (error) { logs.record('history.remove-failed', { error: diagnosticError(error) }); return send(400, { error: 'Saved report could not be removed. Refresh history and try again.' }); }
+        finally { historyWrites.delete(write); }
+      }
       if (route === 'api/settings') {
         if (closed) return send(503, { error: 'Canvas is closing.' });
         const write = settingsStore.save(input); settingsRevision++; settingsWrites.add(write);
@@ -159,7 +199,7 @@ export async function startServer({ parent, demo = false, collect = collectRepos
       }
       if (route === 'api/cancel') { if (active) { state.message = 'Stopping active work and cleaning up'; logs.record('run.cancel-requested', { run }); } active?.controller.abort(); return send(200, { ok: true }); }
       if (active) return send(409, { error: 'An audit is already running. Cancel it or wait for completion.' });
-      if (route === 'api/demo') { Object.assign(state, { report: demoReport(), phase: 'complete', demo: true, error: '', message: 'Synthetic demo loaded' }); logs.record('demo.loaded'); return send(200, publicState()); }
+      if (route === 'api/demo') { Object.assign(state, { report: demoReport(), phase: 'complete', demo: true, error: '', message: 'Synthetic demo loaded', history: { state: 'idle' } }); logs.record('demo.loaded'); return send(200, publicState()); }
       if (route === 'api/experiment-demo') { Object.assign(state, { experiment: demoExperiment(), phase: 'complete', error: '', message: 'Synthetic experiment loaded' }); logs.record('demo.loaded'); return send(200, publicState()); }
       if (route === 'api/experiment') {
         const defaults = preferredModels(state.settings, state.models);
@@ -180,7 +220,7 @@ export async function startServer({ parent, demo = false, collect = collectRepos
         parseRepository(input.url);
         if (input.ai && (!parent || !state.models.some(m => m.id === input.model))) return send(400, { error: 'Select an available Copilot model, or turn off AI review.' });
         if (closed) return send(503, { error: 'Canvas is closing.' });
-        Object.assign(state, { report: null, phase: 'inspecting', runStartedAt: Date.now(), runIncludesAI: !!input.ai, error: '', message: 'Starting inspection', demo: false });
+        Object.assign(state, { report: null, phase: 'inspecting', runStartedAt: Date.now(), runIncludesAI: !!input.ai, error: '', message: 'Starting inspection', demo: false, history: { state: 'idle' } });
         logs.record('audit.started', { run: ++run, stage: 'inspection' });
         const controller = new AbortController(); active = { controller };
         active.promise = audit(input, controller.signal);
@@ -193,6 +233,6 @@ export async function startServer({ parent, demo = false, collect = collectRepos
   await new Promise((resolve, reject) => { server.once('error', reject); server.listen(0, '127.0.0.1', resolve); });
   return { url: `http://127.0.0.1:${server.address().port}${prefix}`, close: async () => {
     closed = true; const job = active; job?.controller.abort(); server.closeAllConnections();
-    await Promise.all([job?.promise, ...settingsWrites, new Promise(resolve => server.close(resolve))]);
+    await Promise.all([job?.promise, ...settingsWrites, ...historyWrites, new Promise(resolve => server.close(resolve))]);
   } };
 }

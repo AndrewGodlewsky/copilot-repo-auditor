@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { createDiagnostics, diagnosticError } from '../src/diagnostics.mjs';
 import { applyReview, prepareReview } from '../src/review.mjs';
 import { auditSnapshot } from '../src/audit.mjs';
-import { startServer } from '../src/server.mjs';
+import { startServer } from './helpers/server.mjs';
 import { DEFAULT_PREFERENCES } from '../src/preferences.mjs';
 import { VERSION } from '../src/releases.mjs';
 

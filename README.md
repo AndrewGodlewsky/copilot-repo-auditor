@@ -17,9 +17,10 @@ The plugin opens inside **GitHub Copilot desktop**, and the **Copilot SDK suppli
 - Clearly labeled Copilot judgments alongside file observations. Having `AGENTS.md` is not treated as proof of good instructions.
 - Inspection limits showing incomplete trees, unreadable files, sampling, and unavailable CI evidence.
 - An exported inventory of discovered agent-facing Markdown, instruction/rule files, and skills, with Git byte sizes and inspection status. Inventory presence is not evidence that an agent opened or used a file.
-- Downloadable Markdown and JSON reports. The working report stays in memory until you export it.
+- Downloadable standalone HTML, Markdown, and JSON reports, including the full findings, score breakdown, checklist, and limitations.
+- Local **History** with past repositories, scores, scan dates, and saved HTML downloads. Repeated scans are kept separately and survive closing the plugin.
 - A separate SDK-powered context experiment: claim classification, executable rule replacements, three fresh trials per text condition, blinded judging, exposure logs, and a validated proposed patch.
-- A bottom toolbar with saved settings, release notes, diagnostic logs, GitHub feedback, and a **How It Works** guide.
+- A bottom toolbar with saved settings, audit history, release notes, diagnostic logs, GitHub feedback, and a **How It Works** guide.
 - A checkmark header with saved light, dark, or system appearance. Adjustable text size, starting report view, expanded findings, and motion, alongside saved model and experiment defaults.
 - An animated activity panel with the actual stage and elapsed time while inspection, AI review, or experiments run.
 - A **62-item Readiness checklist** with deterministic observations and two deeper Copilot quality questions per item, researched against 44 primary sources.
@@ -27,7 +28,7 @@ The plugin opens inside **GitHub Copilot desktop**, and the **Copilot SDK suppli
 
 ## Screenshots
 
-These are actual captures of the implemented report UI in headless Brave. They use the bundled **synthetic demo** or the labeled progress test fixture, including illustrative Copilot findings; they are not claimed results for a real repository. The standalone preview uses the same HTML, CSS, JavaScript, and report server as the desktop canvas. Copilot's surrounding desktop chrome is not shown.
+These are actual captures of the implemented report UI in headless Brave. They use the bundled **synthetic demo** or progress/history test fixtures, including illustrative Copilot findings; they are not claimed results for a real repository. The standalone preview uses the same HTML, CSS, JavaScript, and report server as the desktop canvas. Copilot's surrounding desktop chrome is not shown.
 
 ### Audit overview
 
@@ -136,11 +137,47 @@ Restart Copilot desktop if GitHub CLI was installed after the app started, so th
 3. Click **Run audit**. The plugin resolves the default branch to a commit, samples evidence files, and reads GitHub Actions results for that same commit. If enabled, Copilot then reviews the sampled content.
 4. Read the score, band, and **Recommended next steps** in Overview. Open **Score breakdown** to see exactly where points came from, or **Findings** for detailed recommendations and evidence. Source links point to the exact commit and line.
 5. Read **Inspection limits** before treating an unknown observation as a missing capability.
-6. Select **Export Markdown** or **JSON** to save a report. Exports include the score, band, all weighted checks, repository, commit, capture time, rubric version, observations, review status, and limitations.
+6. Select **Download HTML**, **Export Markdown**, or **JSON**. Exports include the score, band, weighted checks, repository, commit, capture time, rubric version, observations, review status, and limitations. The HTML report opens offline with embedded styling and all report sections.
+7. When the audit finishes, its HTML report and summary are saved in **History** on this device. Open History in the bottom toolbar to revisit past scores and dates or download a saved report later.
 
-**Cancel** stops the active operation. If file inspection has finished, cancelling or failing AI review preserves that file report. Starting another audit replaces the previous in-memory report, so export first if you want to keep it. Closing the canvas stops its server and discards the report. **Explore demo report** loads synthetic results without accessing GitHub or calling a model.
+**Cancel** stops the active operation. If file inspection has finished, cancelling or failing AI review preserves and saves that partial report. Starting another audit replaces the current in-memory report; saved HTML remains in History. Download Markdown or JSON before replacing the report or closing the canvas if you need those formats later. Closing the canvas stops its server but retains saved history. **Explore demo report** loads synthetic results without accessing GitHub or calling a model.
 
 Only `https://github.com/owner/repository` root URLs are accepted. `.git` and a trailing slash are allowed. Branch URLs, pull request URLs, enterprise hosts, credentials, query strings, and fragments are not supported in this version.
+
+## Audit history and HTML downloads
+
+![Saved audit history showing example repositories, scores, scan dates, review status, and HTML downloads](docs/images/audit-history.png)
+
+Each real audit that produces a report gets its own history entry. Running the same repository again adds another entry; it does not replace the previous score. History shows the repository and commit, 0–100 score and band, scan date in your local time zone, provisional status, and AI review status. Entries appear newest first. **Refresh history** reads the latest saved entries, including scans from another open canvas.
+
+History saves after the audit finishes. A failed or cancelled AI review still saves the validated partial report and labels it accordingly. A failure before repository inspection produces a report does not create a scored entry. Demo reports and context experiments are not added to audit history. History starts with scans made using this version; closed sessions from older versions cannot be recovered.
+
+Choose **Download HTML** from a history row to get the exact report saved for that scan. The file is self-contained: no plugin session, sign-in, server, scripts, or network connection is needed to read it. GitHub evidence links still require network access and permission to the repository. You can use your browser's Print command. The current audit also offers HTML while AI review is running; that download is explicitly labeled as a snapshot in progress. The saved history copy contains the terminal result rather than that earlier snapshot.
+
+![Standalone HTML readiness report opened offline, showing its score, navigation, and recommendations](docs/images/html-report.png)
+
+HTML contains the overview, recommendations, weighted score breakdown, findings and evidence, all 62 readiness checks and quality objectives, instruction and test measurements, agent-facing text inventory, AI review status and rejected-item details, and inspection limits. A complete AI review can still have a provisional score when evidence is insufficient; both states remain visible. The screenshots above use synthetic test fixtures.
+
+<details>
+<summary>History on a narrow screen</summary>
+
+![Audit history with score, date, and download controls at a 390-pixel viewport](docs/images/audit-history-mobile.png)
+
+</details>
+
+History is stored separately from preferences and audited repositories:
+
+| Platform | Local history folder |
+| --- | --- |
+| Windows | `%LOCALAPPDATA%\copilot-repo-auditor\history` |
+| macOS | `~/Library/Application Support/copilot-repo-auditor/history` |
+| Linux | `$XDG_CONFIG_HOME/copilot-repo-auditor/history`, or `~/.config/copilot-repo-auditor/history` |
+
+Each saved scan has a directory containing `metadata.json` and `report.html`. The files are published together, so an interrupted save does not expose a half-written report. Metadata is separate from HTML so listing history does not load every full report. Separate canvas instances can save concurrently. History is local, with no cloud synchronization or automatic age/count deletion. Save files up to 8 MiB are supported; an oversized report remains downloadable from the current audit but cannot be added to history.
+
+Saved reports may contain private repository names, paths, and generated findings. They do not store raw source excerpts, credentials, or prompts. To delete an entry, choose **Remove**, then **Remove report**; **Keep report** cancels. This deletes that local saved copy only. Downloaded copies and the current on-screen report are unaffected. Logs remain temporary session data, separate from saved report history.
+
+If saving fails, the current report remains usable and the page displays **This report could not be saved to history**. Download it before closing the canvas, then check folder permissions and **Show Logs**. Unreadable saved entries are counted and skipped without hiding other history.
 
 ## Understand the report
 
@@ -254,6 +291,7 @@ The toolbar sits below the plugin content and wraps on narrow screens.
 | Repository Auditor | Opens this plugin's GitHub repository |
 | Version number | Opens release history with short summaries, including the installed version; available offline |
 | Refresh | Reloads the plugin page and reconnects, keeping your report view and position; shows a confirmation when connected |
+| History | Lists saved repository scans, scores, dates, review status, and HTML downloads; lets you remove saved entries |
 | Settings | Opens your saved reading preferences and run defaults |
 | Show Logs | Opens live session diagnostics, with Copy logs, Download JSON, and Clear logs |
 | Feedback | Opens a prefilled new issue in this repository on GitHub; review the details and select **Submit new issue** to send it |
@@ -286,7 +324,7 @@ Open **Show Logs** after a failure, then use **Copy logs** or **Download JSON**.
 
 For example, `sdk-generate` with HTTP 429 identifies a provider limit; `review-validation` with `REVIEW_JSON` identifies invalid response JSON. `REVIEW_CITATION` explains whether a file or line was outside supplied evidence. If cleanup also fails, the original failure remains earlier in the log. These details are available on the next run after updating; older generic logs cannot be reconstructed.
 
-Audit collection, model discovery, experiment stages, cancellation, settings saves, rejected requests, and page script failures are also recorded. Detailed SDK operation tracing currently applies to the ordinary readiness audit; separate experiments retain their stage logs and downloadable experiment evidence.
+Audit collection, model discovery, experiment stages, cancellation, settings saves, history saves/removals and storage failures, rejected requests, and page script failures are also recorded. Detailed SDK operation tracing currently applies to the ordinary readiness audit; separate experiments retain their stage logs and downloadable experiment evidence.
 
 The most recent **500 entries** stay in memory for the current canvas session, across page refreshes. The log window updates every two seconds while open. Download or copy them before closing the canvas; logs are not written automatically to disk. **Clear logs** clears this session's entries and records that they were cleared.
 
@@ -427,6 +465,8 @@ See [experiment design](docs/experiments.md) for the isolation model and evaluat
 | Docker/image preflight failed | Start a local Linux Docker engine, pull/build the image first, and ensure it contains Node 24+ with no declared Docker volumes. Remote contexts are unsupported. |
 | Reference controls or shared checks failed | Inspect the JSON control outputs. Prepare an offline image with missing dependencies/tools. The plugin does not run trials on a broken control. |
 | Experiment stopped without a patch | Export partial evidence. Invalid model plans, uncovered claims, unsupported validation wiring, failed probes, or exhausted budgets stop the run explicitly. |
+| Report could not be saved to history | Download the current report before closing. Check access and free space in the local history folder, then inspect Show Logs. |
+| Saved reports could not be read | Use Refresh history. Check permissions or damaged files in the history folder; other valid entries remain available. |
 
 ## Try it locally
 
@@ -473,7 +513,7 @@ npm ci
 npm run screenshots
 ```
 
-Playwright is a development-only dependency. The screenshot script explicitly launches **headless Brave**, using the usual Windows executable path. On another machine, set `BRAVE_PATH` to the Brave executable. It fails if Brave is unavailable rather than silently selecting a different browser. It verifies report navigation, exports, invalid input, toolbar links and dialogs, log copy/download/clear, saved settings, keyboard focus, and narrow layouts including extra-large text before saving images under `docs/images/`. Refresh checks verify document and API requests, retained tabs and nested details, per-run choices, viewport position, and reconnection to an active AI review without submitting another run.
+Playwright is a development-only dependency. The screenshot script explicitly launches **headless Brave**, using the usual Windows executable path. On another machine, set `BRAVE_PATH` to the Brave executable. It fails if Brave is unavailable rather than silently selecting a different browser. It verifies report navigation, exports, invalid input, toolbar links and dialogs, log copy/download/clear, saved settings, keyboard focus, and narrow layouts including extra-large text before saving images under `docs/images/`. Refresh checks verify document and API requests, retained tabs and nested details, per-run choices, viewport position, and reconnection to an active AI review without submitting another run. History checks cover saved score/date parity, exact saved HTML downloads, explicit removal, and narrow layouts. The harness opens a downloaded HTML file with networking disabled and checks its full checklist and navigation. Native history tests cover restart persistence, concurrent saves, partial reviews, corrupted entries, safe deletion, and storage failures.
 
 | Location | Responsibility |
 | --- | --- |
@@ -486,6 +526,8 @@ Playwright is a development-only dependency. The screenshot script explicitly la
 | `docs/readiness-research.md` | Primary-source research, deeper objectives, provider guidance, and evidence limits |
 | `src/review.mjs` | Copilot evidence preparation, isolated inference, and citation validation |
 | `src/settings.mjs`, `src/preferences.mjs`, `panel/settings.js` | Validated local preferences, default model selection, and settings dialog |
+| `src/history.mjs`, `panel/history.js` | Durable local scan history, summary listing, downloads, and explicit removal |
+| `src/html-report.mjs` | Escaped, self-contained HTML reports with offline styling and print layout |
 | `src/diagnostics.mjs`, `panel/toolbar.js` | Bounded session diagnostics and footer actions/dialogs |
 | `src/releases.mjs`, `CHANGELOG.md` | Installed version and release summaries |
 | `src/experiment*.mjs` | Complete snapshots, controlled SDK conversations, Docker probes, preregistration, blind scoring, and patch generation |
@@ -500,7 +542,7 @@ There is no bundler or generated UI build. For every release, add a dated summar
 
 The automated suite, headless Brave report checks, real Git/Docker fixture experiments, and a live file-only audit of the public Copilot Usage Insights repository were exercised during development. **Marketplace installation, rendering inside the actual desktop host, and a real authenticated Copilot review/experiment still require a manual desktop smoke test.** Tests using a mock SDK verify the requested isolation contract, not the host's implementation of it.
 
-Manual smoke test: install from `main`, open the canvas, run a public file audit, run an authorized private file audit, select a model and complete AI review, export both formats, cancel a review, and close/reopen the canvas. Confirm that evidence links match the displayed commit and that the file report survives an AI failure. For experiments, use a small repo and a prepared offline image, select two models, inspect controls and nine trial records, download the patch, and verify `git apply --check` against its pinned original commit.
+Manual smoke test: install from `main`, open the canvas, run a public file audit, run an authorized private file audit, select a model and complete AI review, download HTML/Markdown/JSON, cancel a review, and close/reopen the canvas. Confirm that History retains the scores and dates, its HTML download opens after closing the plugin, evidence links match the displayed commit, and the file report survives an AI failure. Test Remove/Keep report before deleting an unneeded saved entry. For experiments, use a small repo and a prepared offline image, select two models, inspect controls and nine trial records, download the patch, and verify `git apply --check` against its pinned original commit.
 
 ## References and credits
 
