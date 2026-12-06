@@ -1,6 +1,6 @@
 {
   "name": "copilot-repo-auditor",
-  "version": "0.10.2",
+  "version": "0.10.3",
   "private": true,
   "type": "module",
   "description": "Evidence-based repository readiness reports for coding agents in GitHub Copilot desktop.",

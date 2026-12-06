@@ -21,7 +21,7 @@ The plugin opens inside **GitHub Copilot desktop**, and the **Copilot SDK suppli
 - Local **History** with past repositories, scores, scan dates, and saved HTML downloads. Repeated scans are kept separately and survive closing the plugin.
 - A separate SDK-powered context experiment: claim classification, executable rule replacements, three fresh trials per text condition, blinded judging, exposure logs, and a validated proposed patch.
 - A bottom toolbar with saved settings, audit history, release notes, diagnostic logs, GitHub feedback, and a **How It Works** guide.
-- A checkmark header with saved light, dark, or system appearance. Adjustable text size, starting report view, expanded findings, and motion, alongside saved model and experiment defaults.
+- A blue header with green checkmarks and a glowing pulse along the Guide, Build, and Verify connectors. Saved light, dark, or system appearance, adjustable text size, report views, finding details, motion, and model defaults.
 - An animated activity panel with the actual stage and elapsed time while inspection, AI review, or experiments run.
 - A **62-item Readiness checklist** with deterministic observations and two deeper Copilot quality questions per item, researched against 44 primary sources.
 - Instruction byte/character/line measurements, test-file and declaration-marker counts, duplicate sample detection, and available CI job/step timings, with unverified outcomes explicitly marked.
@@ -38,6 +38,10 @@ These are actual captures of the implemented report UI in headless Brave. They u
 <summary>Dark appearance and active AI review</summary>
 
 ![Dark appearance with the checkmark header and complete demo report](docs/images/audit-dark.png)
+
+![Blue header with a glowing connector leading into the green checkmark](docs/images/header-signal.png)
+
+The decorative header pulse follows Guide, then Build, then Verify, starting one route every six seconds. This still captures a pulse midway along its route. It does not indicate audit progress; the activity panel below does. Reduced-motion settings disable the pulses.
 
 ![Active AI review showing the current stage, elapsed time, and preliminary report](docs/images/audit-progress.png)
 
@@ -346,7 +350,7 @@ Select **Settings** in the bottom toolbar. Choose your preferences and select **
 | Text size | Standard | Small, Standard, Large, or Extra large text throughout the plugin and dialogs |
 | Default report view | Overview | Starting tab when opening a report or starting a new audit; also applied when saved |
 | Finding details | Expand the first two | Start findings collapsed, expand the first two, or expand all; individual findings can still be toggled |
-| Reduce motion | Off | Stops the progress animation; the system's reduced-motion preference is always respected |
+| Reduce motion | Off | Stops header pulses, the refresh spinner, and progress animation; the system's reduced-motion preference is always respected |
 | Default Copilot model | Automatic | Readiness reviews and experiment actors |
 | Include Copilot review by default | On when Copilot models are available | Initial state of the audit's review checkbox |
 | Default judge model | Automatic | Independent experiment judging; must differ from the actor |

@@ -2,6 +2,12 @@
 
 These notes record versions published to the marketplace's `main` branch. The installed plugin displays the same summaries in its **Release history** popup. Version numbers do not imply a separate GitHub Release or tag.
 
+## 0.10.3 — 2026-12-06
+
+Changed the header to a blue palette in light and dark mode while keeping the checkmarks green. A glowing connector pulse alternates through Guide, Build, and Verify every six seconds, with quiet gaps and support for reduced motion.
+
+The pulse is decorative and follows the existing connector geometry into the checkmark; audit activity remains in the progress panel. Updated README screenshots show the new palette and a pulse in motion.
+
 ## 0.10.2 — 2026-12-06
 
 Removed demo launch buttons and added an animated Refresh icon without the pointer focus outline. Refresh now checks and installs Repository Auditor updates through Copilot when idle, preserves your place, and distinguishes installed updates from the version running in the current session.

@@ -5,12 +5,14 @@
   <header class="plugin-header">
     <div class="header-copy"><a class="brand" href="https://github.com/AndrewGodlewsky/copilot-repo-auditor" target="_blank" rel="noopener noreferrer" aria-label="Repository Auditor on GitHub"><img class="brandmark" src="repo-auditor.png" width="60" height="60" alt=""><span>Repository Auditor<small>AI development readiness</small></span></a><p>Clear context. Trustworthy checks. Better AI changes.</p></div>
     <svg class="header-map" viewBox="0 0 440 172" fill="none" aria-hidden="true">
-      <path class="map-path" d="M105 34H167Q187 34 187 54V66Q187 86 207 86H300M105 86H300M105 138H167Q187 138 187 118V106Q187 86 207 86"/>
+      <g class="map-path"><path id="map-guide-route" pathLength="100" d="M105 34H167Q187 34 187 54V66Q187 86 207 86H311"/><path id="map-build-route" pathLength="100" d="M105 86H311"/><path id="map-verify-route" pathLength="100" d="M105 138H167Q187 138 187 118V106Q187 86 207 86H311"/></g>
       <g class="map-card"><rect x="12" y="14" width="93" height="40" rx="7"/><rect x="12" y="66" width="93" height="40" rx="7"/><rect x="12" y="118" width="93" height="40" rx="7"/></g>
-      <g class="map-mark" stroke-linecap="round" stroke-linejoin="round"><path d="M25 27H40M25 33H35M25 39H38M30 79L24 86L30 93M38 79L44 86L38 93M25 138L30 143L40 132"/></g>
+      <g class="map-mark" stroke-linecap="round" stroke-linejoin="round"><path d="M25 27H40M25 33H35M25 39H38M30 79L24 86L30 93M38 79L44 86L38 93"/><path class="map-verify" d="M25 138L30 143L40 132"/></g>
       <g class="map-label"><text x="51" y="38">Guide</text><text x="51" y="90">Build</text><text x="51" y="142">Verify</text></g>
-      <circle class="map-orbit" cx="330" cy="86" r="62"/><circle class="map-result" cx="330" cy="86" r="38"/><path class="map-check" d="M311 86L324 99L350 71" stroke-linecap="round" stroke-linejoin="round"/>
       <circle class="map-junction" cx="187" cy="86" r="5"/>
+      <circle class="map-orbit" cx="330" cy="86" r="62"/><circle class="map-result" cx="330" cy="86" r="38"/>
+      <g class="map-signals"><use class="map-signal signal-guide" href="#map-guide-route"/><use class="map-signal signal-build" href="#map-build-route"/><use class="map-signal signal-verify" href="#map-verify-route"/></g>
+      <path class="map-check" d="M311 86L324 99L350 71" stroke-linecap="round" stroke-linejoin="round"/>
     </svg>
     <button id="theme-toggle" class="theme-toggle" type="button" aria-label="Switch to dark mode" disabled><svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><circle cx="12" cy="12" r="8"/><path d="M12 4A8 8 0 0 1 12 20Z"/></svg><span>Dark mode</span></button>
   </header>

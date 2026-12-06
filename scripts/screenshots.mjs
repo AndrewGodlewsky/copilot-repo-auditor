@@ -94,6 +94,32 @@ try {
   await page.emulateMedia({ colorScheme: 'dark' });
   await page.waitForFunction(() => document.documentElement.dataset.theme === 'dark');
   await page.screenshot({ path: fileURLToPath(new URL('../docs/images/audit-dark.png', import.meta.url)), fullPage: true });
+  const headerColors = await page.locator('.plugin-header').evaluate(el => ({ background: getComputedStyle(el).backgroundColor.match(/\d+/g).map(Number), check: getComputedStyle(el.querySelector('.map-check')).stroke.match(/\d+/g).map(Number) }));
+  assert.ok(headerColors.background[2] > headerColors.background[1] && headerColors.background[1] > headerColors.background[0], 'Header background is blue');
+  assert.ok(headerColors.check[1] > headerColors.check[0] && headerColors.check[1] > headerColors.check[2], 'Checkmark stays green');
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
+  await page.waitForFunction(() => document.querySelector('.header-map').getAnimations({ subtree: true }).length === 3);
+  async function headerFrame(time) {
+    return page.locator('.header-map').evaluate((el, time) => {
+      for (const animation of el.getAnimations({ subtree: true })) { animation.pause(); animation.currentTime = time; }
+      return [...el.querySelectorAll('.map-signal')].map(signal => ({ opacity: Number(getComputedStyle(signal).opacity), offset: parseFloat(getComputedStyle(signal).strokeDashoffset) }));
+    }, time);
+  }
+  for (const [time, active] of [[900, 0], [6900, 1], [12900, 2], [18900, 0]]) {
+    const frame = await headerFrame(time);
+    assert.deepEqual(frame.map(signal => signal.opacity > .9), [0, 1, 2].map(index => index === active), 'One route pulses at a time, top then middle then bottom');
+    assert.ok(frame[active].offset < 0 && frame[active].offset > -100, 'Glow travels along the connector');
+  }
+  const early = await headerFrame(300), late = await headerFrame(1500);
+  assert.ok(late[0].offset < early[0].offset, 'Pulse travels toward the checkmark');
+  assert.ok((await headerFrame(4000)).every(signal => signal.opacity === 0), 'There is a quiet gap between pulses');
+  await headerFrame(900);
+  await page.locator('.plugin-header').screenshot({ path: fileURLToPath(new URL('../docs/images/header-signal.png', import.meta.url)) });
+  await page.locator('html').evaluate(el => el.dataset.reduceMotion = 'true');
+  assert.equal(await page.locator('.header-map').evaluate(el => el.getAnimations({ subtree: true }).length), 0, 'Saved reduced motion stops header pulses');
+  await page.locator('html').evaluate(el => el.dataset.reduceMotion = 'false');
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  assert.equal(await page.locator('.header-map').evaluate(el => el.getAnimations({ subtree: true }).length), 0, 'System reduced motion stops header pulses');
   await page.getByRole('button', { name: 'Switch to light mode', exact: true }).click();
   await page.waitForFunction(() => document.documentElement.dataset.theme === 'light');
   await page.reload(); await page.waitForFunction(() => !document.querySelector('#run').disabled);
@@ -496,5 +522,5 @@ try {
   assert.equal(await page.locator('.score-check').first().getAttribute('open'), '', 'Failed reconnect retries must preserve pending detail choices');
   assert.equal(reviewCalls, callsBeforeReconnect);
   assert.deepEqual(errors, []);
-  console.log('Brave UI checks passed: reports, checklist, toolbar, dialogs, saved preferences, full page refresh preserving views/position/overrides, reload requests and logs, active-review reconnection without duplicate runs, reconnect errors, persistent audit history, saved HTML downloads, offline HTML rendering, explicit removal, real-stage progress, cancellation, keyboard focus, and narrow layouts; fifteen screenshots captured. Model choices and responses are fixtures.');
+  console.log('Brave UI checks passed: reports, checklist, toolbar, dialogs, saved preferences, full page refresh preserving views/position/overrides, reload requests and logs, active-review reconnection without duplicate runs, reconnect errors, persistent audit history, saved HTML downloads, offline HTML rendering, explicit removal, real-stage progress, cancellation, keyboard focus, and narrow layouts; sixteen screenshots captured. Model choices and responses are fixtures.');
 } finally { releaseUpdate?.(); await browser?.close(); await updateServer?.close(); await progressServer?.close(); await settingsServer?.close(); await server.close(); await rm(settingsDirectory, { recursive: true, force: true }); }
