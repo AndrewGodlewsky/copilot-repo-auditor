@@ -1,7 +1,7 @@
 import { patterns, inspectableEntry } from './github.mjs';
 
 // Weights describe product priorities, not empirically calibrated success probabilities.
-export const RUBRIC_VERSION = '0.3.1';
+export const RUBRIC_VERSION = '0.3.2';
 export const RUBRIC = [
   { id: 'instruction-entry', category: 'instructions', label: 'Discoverable agent instructions', weight: 5 },
   { id: 'instruction-quality', category: 'instructions', label: 'Accurate, scoped, actionable instructions', weight: 15, review: true, criterion: 'Instructions give an AI developer accurate commands, paths, and non-obvious constraints, agree with sampled configuration, and scope rules appropriately. They reduce avoidable discovery and conflicting or redundant context. Judge usefulness to the intended agents, not adoption of a particular provider format or measured token savings.' },
@@ -14,7 +14,7 @@ export const RUBRIC = [
   { id: 'environment-guide', category: 'setup', label: 'Environment and service requirements explained', weight: 5, review: true, criterion: 'Required configuration, local services, fixtures, or initialization are explained, or evidence establishes that no extra setup is needed. Never require services the project does not use.' },
   { id: 'test-files', category: 'validation', label: 'Project test files present', weight: 3 },
   { id: 'test-command', category: 'validation', label: 'Discoverable test command', weight: 4 },
-  { id: 'static-checks', category: 'validation', label: 'Lint or type-check command available', weight: 3 },
+  { id: 'static-checks', category: 'validation', label: 'Lint or type-check command available', weight: 3, fallbackCriterion: 'File inspection could not resolve this check. Determine whether supplied project instructions, configuration, or source establish a runnable lint or type-check command, including custom wrapper commands. Cite the exact command and evidence of what it checks. A formatter that only rewrites files, a tool dependency alone, a generic check name, or an unrelated research example is insufficient. Do not claim execution. Missing or truncated evidence must remain unknown, not fail. A supported command earns pass; a demonstrably broken or placeholder command earns fail.' },
   { id: 'ci-workflow', category: 'validation', label: 'GitHub Actions workflow configured', weight: 2 },
   { id: 'ci-health', category: 'validation', label: 'Available workflows pass at this commit', weight: 3 },
   { id: 'test-quality', category: 'validation', label: 'Meaningful behavioral tests', weight: 15, review: true, criterion: 'Sampled tests give an AI developer trustworthy feedback on intended behavior, domain invariants, and important failure or boundary cases. Consider relevance to sampled source, brittle or redundant assertions, and the ability to validate a focused change. Do not infer full coverage, execution, runtime cost, or production fitness from counts or unrelated CI success.' },
@@ -34,7 +34,8 @@ export function summarizeScore(checks) {
   const normalized = RUBRIC.map(rule => {
     const check = checks.find(c => c.id === rule.id);
     const status = ['pass', 'partial', 'fail', 'unknown'].includes(check?.status) ? check.status : 'unknown';
-    return { ...rule, status, earned: status === 'pass' ? rule.weight : status === 'partial' ? rule.weight / 2 : 0, reason: check?.reason || 'Not assessed.', evidence: check?.evidence || [], source: rule.review ? 'Copilot assessment' : 'File inspection', ...(rule.review ? { reviewed: check?.reviewed === true } : {}) };
+    const review = rule.review || !!(rule.fallbackCriterion && check?.review);
+    return { ...rule, status, earned: status === 'pass' ? rule.weight : status === 'partial' ? rule.weight / 2 : 0, reason: check?.reason || 'Not assessed.', evidence: check?.evidence || [], source: rule.review || review && check?.reviewed ? 'Copilot assessment' : 'File inspection', ...(review ? { review: true, reviewed: check?.reviewed === true } : {}) };
   });
   const earned = normalized.reduce((n, c) => n + c.earned, 0), unknownPoints = normalized.filter(c => c.status === 'unknown').reduce((n, c) => n + c.weight, 0);
   const value = Math.round(earned);
@@ -57,8 +58,9 @@ export function scoreSnapshot(snapshot) {
       const result = predicate(file);
       if (result) { set(id, 'pass', 'Supporting text or configuration was found; the command was not executed.', [ref(file.path, Number.isInteger(result) ? result : 1)]); return; }
     }
-    const uncertain = !complete || candidates.some(p => !read.some(f => f.path === p)) || read.some(f => f.truncated) || read.some(f => /(^|\/)package\.json$/.test(f.path) && !json(f));
-    set(id, uncertain ? 'unknown' : 'fail', uncertain ? 'Not established from the available excerpts; some relevant content is unavailable, invalid, or truncated.' : 'The inspected relevant files do not provide this evidence.');
+    const missing = [...new Set(candidates)].filter(p => !read.some(f => f.path === p)), truncated = read.filter(f => f.truncated).map(f => f.path), invalid = read.filter(f => /(^|\/)package\.json$/.test(f.path) && !json(f)).map(f => f.path);
+    const limits = [!complete && 'The file tree is incomplete.', ...[[missing, 'Not sampled or unreadable'], [truncated, 'Truncated'], [invalid, 'Invalid JSON']].filter(([paths]) => paths.length).map(([paths, label]) => `${label}: ${paths.slice(0, 3).join(', ')}${paths.length > 3 ? ` and ${paths.length - 3} more` : ''}.`)].filter(Boolean);
+    set(id, limits.length ? 'unknown' : 'fail', limits.length ? `No recognized evidence was found in the available excerpts. ${limits.join(' ')} Inspect the relevant complete files to resolve this check.` : 'The inspected relevant files do not provide this evidence.');
   }
   const json = file => { try { return JSON.parse(file.content); } catch { return null; } };
   const lineMatch = (file, expression) => { const index = file.content.split('\n').findIndex(line => expression.test(line)); return index < 0 ? false : index + 1; };
@@ -94,6 +96,8 @@ export function scoreSnapshot(snapshot) {
   }
   content('test-command', [...docs, ...packages, ...manifests], f => script(f, /^test(?::|$)/) || (!packages.includes(f.path) && (documentedPackageCommand(f, /^test(?::|$)/) || lineMatch(f, /\b(?:node --test|pytest|python -m (?:pytest|unittest)|cargo test|go test|dotnet test|mvn test|bundle exec (?:rspec|rake test)|make test)\b/))));
   content('static-checks', [...docs, ...packages, ...manifests], f => script(f, /^(?:lint|typecheck|type-check|check|validate)(?::|$)/) || (!packages.includes(f.path) && (documentedPackageCommand(f, /^(?:lint|typecheck|type-check|check|validate)(?::|$)/) || lineMatch(f, /\b(?:eslint|ruff check|mypy|cargo clippy|golangci-lint|dotnet format|tsc --noEmit|make lint)\b/))));
+  const staticChecks = checks.find(c => c.id === 'static-checks');
+  if (staticChecks.status === 'unknown') staticChecks.review = true;
   presence('ci-workflow', patterns.workflow);
   const failures = snapshot.ci.runs.filter(r => ['failure', 'timed_out', 'action_required', 'startup_failure'].includes(r.conclusion));
   if (failures.length) set('ci-health', 'fail', 'A workflow failed at the inspected commit.', failures.map(r => ({ path: r.name || 'Workflow', url: r.url })));

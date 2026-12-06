@@ -23,13 +23,14 @@ const EVENTS = {
   'review.progress': ['info', 'Copilot review operation advanced.'],
   'review.prepared': ['info', 'Bounded evidence and requested assessments prepared.'],
   'review.response': ['info', 'Copilot request returned; response has not yet passed validation.'],
-  'review.validated': ['info', 'Validated AI items applied; rejectedCount identifies excluded output.'],
+  'review.validated': ['info', 'Validated AI items applied. rejectedCount is historical; recoveredCount and unresolvedCount describe the current result.'],
   'review.item-rejected': ['warn', 'Invalid AI output was excluded; other validated results are preserved.'],
   'review.response-rejected': ['warn', 'The AI response could not be read; validated results are preserved.'],
   'review.followup': ['info', 'Requesting missing AI assessments once; validated results are preserved.'],
   'review.incomplete': ['warn', 'AI assessments are still missing after the follow-up. Rerun with an available model; do not treat the report as a complete AI review.'],
   'review.failed': ['error', 'Copilot review failed; inspect the stage and diagnostic error below. File inspection and validated assessments are preserved.'],
   'audit.complete': ['info', 'Audit finished.'],
+  'audit.unassessed': ['info', 'This scoring check remains unassessed. assessmentSource distinguishes missing AI answers from insufficient evidence; unassessed points are not confirmed failures.'],
   'audit.failed': ['error', 'Repository inspection failed. Check the error shown in the report, repository access, and GitHub connectivity.'],
   'experiment.started': ['info', 'Isolated context experiment started.'],
   'experiment.progress': ['info', 'Context experiment advanced to the next stage.'],
@@ -44,7 +45,7 @@ const EVENTS = {
 };
 const STAGES = new Set(['resolve', 'tree', 'files', 'ci', 'inspection', 'review', 'review-preparation', 'review-request', 'review-validation', 'sdk-runtime', 'sdk-auth', 'sdk-models', 'sdk-workspace', 'sdk-start', 'sdk-session', 'sdk-identity', 'sdk-tools', 'sdk-generate', 'sdk-cleanup', 'preflight', 'inventory', 'planning', 'controls', 'trials', 'judging', 'regressions', 'validation', 'complete']);
 const CODES = new Set(['REVIEW_CLEANUP', 'REVIEW_IDENTITY', 'REVIEW_TIMEOUT', 'REVIEW_CANCELLED', 'REVIEW_BUDGET', 'REVIEW_RESPONSE', 'REVIEW_JSON', 'REVIEW_STRUCTURE', 'REVIEW_FINDING', 'REVIEW_SCORE', 'REVIEW_CHECKLIST', 'REVIEW_CITATION', 'REVIEW_CI_CITATION', 'ENOENT', 'EACCES', 'EPERM', 'ETIMEDOUT', 'ECONNREFUSED', 'ENOTFOUND', 'ABORT_ERR']);
-const NUMBERS = ['attempt', 'elapsedMs', 'timeoutMs', 'promptChars', 'responseChars', 'schemaChars', 'filesSent', 'scoreRequested', 'checklistRequested', 'scoreReturned', 'checklistReturned', 'modelCount', 'rejectedCount'];
+const NUMBERS = ['attempt', 'elapsedMs', 'timeoutMs', 'promptChars', 'responseChars', 'schemaChars', 'filesSent', 'scoreRequested', 'checklistRequested', 'scoreReturned', 'checklistReturned', 'modelCount', 'rejectedCount', 'newRejectedCount', 'recoveredCount', 'unresolvedCount', 'unknownPoints', 'points'];
 
 function redact(text, sensitive = []) {
   let result = String(text || '');
@@ -110,6 +111,8 @@ export function createDiagnostics(limit = 500) {
       if (CODES.has(code) || code === 'REVIEW_FORMAT_UNSUPPORTED') entry.code = code;
       if (Number.isInteger(status) && status >= 400 && status <= 599) entry.status = status;
       for (const key of NUMBERS) if (Number.isSafeInteger(metadata[key]) && metadata[key] >= 0) entry[key] = metadata[key];
+      if (typeof metadata.criterion === 'string' && /^[a-z][a-z-]{1,80}$/.test(metadata.criterion)) entry.criterion = metadata.criterion;
+      if (['ai-insufficient-evidence', 'ai-answer-missing', 'file-inspection'].includes(metadata.assessmentSource)) entry.assessmentSource = metadata.assessmentSource;
       for (const key of ['runningVersion', 'installedVersion', 'latestVersion']) if (typeof metadata[key] === 'string' && /^\d+\.\d+\.\d+$/.test(metadata[key])) entry[key] = metadata[key];
       if (typeof metadata.restartRequired === 'boolean') entry.restartRequired = metadata.restartRequired;
       if (Number.isSafeInteger(metadata.warningCount) && metadata.warningCount >= 0) entry.warningCount = metadata.warningCount;

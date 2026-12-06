@@ -429,7 +429,7 @@ try {
   await Promise.all([page.waitForEvent('load'), page.getByRole('button', { name: 'Refresh', exact: true }).click()]);
   await modelRefreshRequested;
   assert.equal(await page.locator('.finding').first().getAttribute('open'), null);
-  finishReview(JSON.stringify({ summary: 'x', findings: [{ category: 'instructions', status: 'Needs attention', title: 'Explain the test prerequisites', detail: 'The instruction gives a command without its prerequisites.', action: 'Explain the local requirements.', citations: [{ path: 'AGENTS.md', line: 1 }] }, { category: 'instructions', status: 'Needs attention', title: 'Unsupported fixture finding', detail: 'This must not appear in findings.', action: 'Unsupported fixture action.', citations: [] }], scoreChecks: [{ id: 'instruction-quality', status: 'partial', reason: 'The command is provided but setup needs clarification.', citations: [{ path: 'AGENTS.md', line: 1 }] }] }));
+  finishReview(JSON.stringify({ summary: 'x', readinessChecks: READINESS_CHECKLIST.slice(0, 4).map(c => ({ id: c.id, status: 'strong', reason: 'Invalid fixture answer with no citations.', action: '', citations: [] })), findings: [{ category: 'instructions', status: 'Needs attention', title: 'Explain the test prerequisites', detail: 'The instruction gives a command without its prerequisites.', action: 'Explain the local requirements.', citations: [{ path: 'AGENTS.md', line: 1 }] }], scoreChecks: [{ id: 'instruction-quality', status: 'partial', reason: 'The command is provided but setup needs clarification.', citations: [{ path: 'AGENTS.md', line: 1 }] }] }));
   await page.getByText('Completing missing AI assessments', { exact: false }).waitFor();
   assert.equal(await page.locator('.finding').first().getAttribute('open'), null, 'Live review updates during reconnection must preserve restored detail choices');
   finishModelRefresh();
@@ -437,7 +437,6 @@ try {
   await page.unroute('**/api/models');
   assert.equal(await page.locator('.finding').count(), 6);
   assert.ok(await page.getByText('Some AI output was excluded.', { exact: true }).isVisible());
-  assert.equal(await page.locator('.finding').filter({ hasText: 'Unsupported fixture finding' }).count(), 0);
   await page.getByRole('button', { name: 'Overview', exact: true }).click();
   assert.equal(await page.locator('#report').getByText('x', { exact: true }).count(), 0, 'Free-form summary artifacts are not rendered in Overview');
   assert.equal(await page.locator('.check-status').filter({ hasText: 'Follow-up pending' }).count(), 5);
@@ -448,9 +447,14 @@ try {
   await page.locator('#history-back').click();
   await page.locator('.report-footnote').waitFor();
   assert.equal(await page.locator('#work-status').isVisible(), false);
-  assert.ok(await page.getByText('Some AI output was excluded.', { exact: true }).isVisible());
+  assert.ok(await page.getByText('AI answers recovered.', { exact: true }).isVisible());
+  assert.equal(await page.locator('.review-exclusions').count(), 0);
+  assert.match(await page.locator('.review-recovered').textContent(), /4 earlier response issue/);
+  assert.match(await page.locator('.score-summary').textContent(), /reviewed by AI but the evidence was insufficient/);
   const recoveryLog = await (await page.request.get(`${progressServer.url}api/logs`)).json();
-  assert.equal(recoveryLog.entries.filter(e => e.event === 'review.item-rejected').length, 1);
+  assert.equal(recoveryLog.entries.filter(e => e.event === 'review.item-rejected').length, 4);
+  const recovery = recoveryLog.entries.filter(e => e.event === 'review.validated').at(-1);
+  assert.equal(recovery.newRejectedCount, 0); assert.equal(recovery.recoveredCount, 4); assert.equal(recovery.unresolvedCount, 0);
   assert.equal(recoveryLog.entries.some(e => e.event === 'review.failed'), false);
   assert.equal(reviewCalls, 2);
   assert.equal(await page.locator('.check-status').filter({ hasText: 'Insufficient evidence' }).count(), 5);
@@ -465,6 +469,11 @@ try {
   assert.ok(await page.getByText('Provisional score', { exact: true }).isVisible(), 'Review completion does not imply all evidence gaps are resolved');
   await page.getByText('Saved to History on this device.', { exact: true }).waitFor();
   const savedState = await (await page.request.get(`${progressServer.url}api/state`)).json();
+  await page.setViewportSize({ width: 1440, height: 1000 });
+  await page.locator('.report-header').scrollIntoViewIfNeeded();
+  await page.evaluate(() => scrollTo(0, document.querySelector('.report-header').getBoundingClientRect().top + scrollY - 20));
+  await page.screenshot({ path: fileURLToPath(new URL('../docs/images/audit-recovery.png', import.meta.url)) });
+  await page.setViewportSize({ width: 390, height: 844 });
   await page.locator('#history-open').click();
   await page.waitForFunction(() => document.querySelectorAll('#history-list .history-card').length === 2);
   const currentRow = page.locator(`[data-history-id="${savedState.history.id}"]`);
@@ -607,5 +616,5 @@ try {
   assert.equal(await page.locator('.score-check').first().getAttribute('open'), '', 'Failed reconnect retries must preserve pending detail choices');
   assert.equal(reviewCalls, callsBeforeReconnect);
   assert.deepEqual(errors, []);
-  console.log('Brave UI checks passed: reports, checklist, toolbar, dialogs, saved preferences, full page refresh preserving views/position/overrides, reload requests and logs, active-review reconnection without duplicate runs, reconnect errors, persistent audit history, saved HTML downloads, offline HTML rendering, explicit removal, real-stage progress, cancellation, keyboard focus, and narrow layouts; sixteen screenshots captured. Model choices and responses are fixtures.');
+  console.log('Brave UI checks passed: reports, checklist, toolbar, dialogs, saved preferences, full page refresh preserving views/position/overrides, reload requests and logs, active-review reconnection without duplicate runs, reconnect errors, persistent audit history, saved HTML downloads, offline HTML rendering, explicit removal, real-stage progress, cancellation, keyboard focus, and narrow layouts; seventeen screenshots captured. Model choices and responses are fixtures.');
 } finally { releaseUpdate?.(); await browser?.close(); await updateServer?.close(); await progressServer?.close(); await settingsServer?.close(); await server.close(); await rm(settingsDirectory, { recursive: true, force: true }); }

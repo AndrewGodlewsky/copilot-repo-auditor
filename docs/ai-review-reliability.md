@@ -23,6 +23,14 @@ The request relied on prose to describe its JSON shape. Its example placed optio
 
 Report schema 7 permits section/response exclusions without an item index and adds safe shape metadata. Scoring weights, evidence requirements, and the definition of a complete review are unchanged: all six scoring and 62 checklist items must have valid answers. An explicit insufficient-evidence answer still earns no points.
 
+## Changes in 0.11.1
+
+The reported 0.11.0 run completed all six scoring and 62 checklist responses. Four checklist items initially lacked acceptable citations, then received valid answers on the follow-up. The banner incorrectly emphasized historical exclusions after recovery. Recovery status now requires a later successful response; new invalid follow-up items and excluded optional findings remain unresolved. Logs retain all warnings and report separate historical, new, recovered, and unresolved counts.
+
+The remaining three unassessed points came from file inspection, not a missing AI answer. At commit `89488aaa74a26edc1a55adf5df670e388b58ffa9` of `AndrewGodlewsky/rising-repos-site`, `AGENTS.md` lines 96–97 explain that a custom Python command runs lint, formatting, and tests. The command detector did not recognize the wrapper, and the AI excerpt ended before that explanation. Root instruction excerpts now receive priority within the existing total evidence budget. An unresolved lint/type-check command is included as an additional AI criterion, using the same fixed three points and citation validation. Known file-check results remain protected.
+
+The overview separates missing AI answers from insufficient evidence. Terminal logs identify each still-unassessed scoring criterion and its source. Completion means all requested answers arrived; it does not mean all answers found enough evidence to earn points.
+
 ## Verification and limits
 
 Regression fixtures reproduce every findings shape covered by the old error, malformed neighboring sections, duplicate/extra IDs, excessive arrays, unreadable first and second responses, and recovery without overwriting prior answers. SDK fixtures verify schema forwarding, the explicit capability fallback, cleanup, identity checks, and no fallback for authentication, timeout, or ordinary provider failures. Export tests cover section-level diagnostics.

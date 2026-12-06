@@ -7,12 +7,57 @@ import { READINESS_CHECKLIST } from '../src/readiness.mjs';
 import { startServer } from './helpers/server.mjs';
 import { markdownReport } from '../src/export.mjs';
 import { htmlReport } from '../src/html-report.mjs';
+import * as assessment from '../src/assessment.mjs';
 const snapshot = { repository: { fullName: 'a/b', url: 'https://github.com/a/b', sha: 'a'.repeat(40) }, entries: [{ path: 'AGENTS.md', type: 'blob' }], files: [{ path: 'AGENTS.md', content: 'Run npm test.', truncated: false }], coverage: { treeComplete: true, skipped: [] }, ci: { available: false, runs: [] } };
 const response = { summary: 'Review of the supplied instructions.', findings: [] };
 const scoreAnswer = { id: 'instruction-quality', status: 'partial', reason: 'A command is supplied but its manifest is not included.', citations: [{ path: 'AGENTS.md', line: 1 }] };
 const unknownScores = RUBRIC.filter(c => c.review).map(c => ({ id: c.id, status: 'unknown', reason: 'The single instruction excerpt does not include the source or configuration needed for this criterion.', citations: [] }));
 const unknownChecklist = READINESS_CHECKLIST.map(c => ({ id: c.id, status: 'unknown', reason: 'The required source, configuration, or execution evidence is not in the supplied excerpt.', action: 'Collect the relevant evidence before deciding.', citations: [] }));
 const finding = { category: 'instructions', status: 'Needs attention', title: 'Explain the test prerequisites', detail: 'The command lacks its required environment.', action: 'Document the prerequisites.', citations: [{ path: 'AGENTS.md', line: 1 }] };
+
+test('repaired checklist answers are reported as recovered while exclusion history is retained', () => {
+  const initial = applyReview(auditSnapshot(snapshot), prepareReview(snapshot), JSON.stringify({ ...response, scoreChecks: unknownScores, readinessChecks: unknownChecklist.map((c, i) => i < 4 ? { ...c, status: 'strong', citations: [] } : c) }), 'fixture');
+  const prepared = prepareReview(snapshot, { scoreIds: [], checklistIds: initial.review.missingChecklistChecks, followup: true });
+  const repaired = applyReview(initial, prepared, JSON.stringify({ ...response, scoreChecks: [], readinessChecks: unknownChecklist.slice(0, 4) }), 'fixture');
+  assert.equal(repaired.review.state, 'complete');
+  assert.equal(repaired.review.rejectedItems.length, 4);
+  assert.match(htmlReport(repaired), /AI answers recovered/);
+  assert.match(markdownReport(repaired), /AI answers recovered/);
+  assert.equal(assessment.reviewIssueSummary(initial).unresolvedCount, 4);
+  assert.equal(assessment.reviewIssueSummary(repaired).recoveredCount, 4);
+  assert.equal(assessment.reviewIssueSummary(repaired).unresolvedCount, 0);
+  assert.match(assessment.reviewIssueSummary(repaired).title, /recovered/i);
+  const excludedFinding = applyReview(auditSnapshot(snapshot), prepareReview(snapshot), JSON.stringify({ ...response, findings: [{ ...finding, citations: [] }], scoreChecks: unknownScores, readinessChecks: unknownChecklist }), 'fixture');
+  assert.equal(assessment.reviewIssueSummary(excludedFinding).unresolvedCount, 1, 'A completed checklist does not recover an excluded finding');
+  const partial = applyReview(auditSnapshot(snapshot), prepareReview(snapshot), JSON.stringify({ ...response, scoreChecks: unknownScores, readinessChecks: unknownChecklist.slice(1) }), 'fixture');
+  const repairedWithExtra = applyReview(partial, prepareReview(snapshot, { scoreIds: [], checklistIds: [unknownChecklist[0].id], followup: true }), JSON.stringify({ ...response, readinessChecks: [unknownChecklist[0], { ...unknownChecklist[1], status: 'strong', citations: [] }] }), 'fixture');
+  assert.equal(repairedWithExtra.review.state, 'complete');
+  assert.equal(assessment.reviewIssueSummary(repairedWithExtra).recoveredCount, 0, 'An older accepted answer cannot recover a new invalid follow-up item');
+  assert.equal(assessment.reviewIssueSummary(repairedWithExtra).unresolvedCount, 1);
+});
+
+test('an unresolved custom lint command receives a grounded AI fallback with its instruction context', () => {
+  const content = '# Project instructions\n' + 'Project context.\n'.repeat(350) + '\nRun `python -m project_checks verify --suite`: it runs the lint, format checks, and tests.\n';
+  const custom = { ...snapshot, files: [{ path: 'AGENTS.md', content, truncated: true }, ...Array.from({ length: 30 }, (_, i) => ({ path: `tests/test_${i}.py`, content: 'test context\n'.repeat(400), truncated: false }))] };
+  custom.entries = custom.files.map(f => ({ path: f.path, type: 'blob' }));
+  const report = auditSnapshot(custom), prepared = prepareReview(custom);
+  assert.ok(prepared.scoreIds.includes('static-checks'));
+  assert.ok(prepared.prompt.length <= 98000);
+  const instructions = prepared.files.find(f => f.path === 'AGENTS.md');
+  assert.match(instructions.content, /python -m project_checks/);
+  const line = instructions.content.split('\n').findIndex(line => line.includes('project_checks')) + 1;
+  const answer = { id: 'static-checks', status: 'pass', reason: 'The documented project command explicitly includes lint checks; it was not executed.', citations: [{ path: 'AGENTS.md', line }] };
+  const result = applyReview(report, prepared, JSON.stringify({ ...response, scoreChecks: [answer] }), 'fixture');
+  const check = result.score.checks.find(c => c.id === answer.id);
+  assert.equal(check.earned, 3); assert.equal(check.reviewed, true); assert.equal(check.source, 'Copilot assessment');
+  assert.equal(result.review.scoreTotal, 7); assert.equal(result.review.scoreReturned, 1);
+  assert.equal(result.review.missingScoreChecks.includes('static-checks'), false);
+  const invalid = applyReview(report, prepared, JSON.stringify({ ...response, scoreChecks: [{ ...answer, citations: [] }] }), 'fixture');
+  assert.equal(invalid.score.checks.find(c => c.id === answer.id).earned, 0);
+  assert.ok(invalid.review.missingScoreChecks.includes('static-checks'));
+  const known = structuredClone(custom); known.files[0] = { path: 'AGENTS.md', content: 'Run ruff check .', truncated: false };
+  assert.equal(prepareReview(known).scoreIds.includes('static-checks'), false, 'AI must not overwrite a resolved file check');
+});
 
 test('a malformed findings section cannot discard the six valid scoring and 62 checklist answers', () => {
   for (const findings of [undefined, null, {}, 'No findings', Array.from({ length: 13 }, (_, i) => ({ ...finding, title: `Finding ${i + 1}` }))]) {
@@ -221,6 +266,29 @@ test('server requests only rejected scoring and checklist criteria and retains v
   assert.equal(logs.entries.filter(e => e.event === 'review.item-rejected').length, 2, 'Do not repeat earlier warnings when applying the follow-up');
   const first = logs.entries.find(e => e.event === 'review.validated');
   assert.equal(first.scoreReturned, 5); assert.equal(first.checklistReturned, 61);
+  const final = logs.entries.filter(e => e.event === 'review.validated').at(-1);
+  assert.equal(final.rejectedCount, 2); assert.equal(final.newRejectedCount, 0);
+  assert.equal(final.recoveredCount, 2); assert.equal(final.unresolvedCount, 0);
+  assert.match(state.message, /AI answers recovered/);
+  assert.ok(logs.entries.some(e => e.event === 'audit.unassessed' && e.criterion === 'ci-health' && e.assessmentSource === 'file-inspection'));
+  assert.ok(logs.entries.some(e => e.event === 'audit.unassessed' && e.criterion === 'context-quality' && e.assessmentSource === 'ai-insufficient-evidence'));
+});
+
+test('a missing fallback answer is retried and counted in server completion', async t => {
+  const custom = { ...snapshot, files: [{ path: 'AGENTS.md', content: 'Run `python -m project_checks verify`: it runs lint checks.', truncated: true }] };
+  let calls = 0;
+  const server = await startServer({ parent, collect: async () => custom, review: async (_host, _model, _prompt, { responseSchema }) => {
+    if (++calls === 1) {
+      assert.ok(responseSchema.properties.scoreChecks.items.properties.id.enum.includes('static-checks'));
+      return JSON.stringify({ ...response, scoreChecks: unknownScores, readinessChecks: unknownChecklist });
+    }
+    assert.deepEqual(responseSchema.properties.scoreChecks.items.properties.id.enum, ['static-checks']);
+    return JSON.stringify({ ...response, scoreChecks: [{ id: 'static-checks', status: 'pass', reason: 'The documented wrapper includes lint checks, without execution evidence.', citations: [{ path: 'AGENTS.md', line: 1 }] }], readinessChecks: [] });
+  } }); t.after(() => server.close());
+  await run(server); const state = await poll(server, s => s.phase === 'complete');
+  assert.equal(calls, 2); assert.equal(state.report.review.state, 'complete');
+  assert.equal(state.report.review.scoreReturned, 7); assert.equal(state.report.review.scoreTotal, 7);
+  assert.equal(state.report.score.checks.find(c => c.id === 'static-checks').earned, 3);
 });
 test('persistent omissions stop after two attempts and never report a complete review', async t => {
   let calls = 0;

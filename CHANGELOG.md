@@ -2,6 +2,12 @@
 
 These notes record versions published to the marketplace's `main` branch. The installed plugin displays the same summaries in its **Release history** popup. Version numbers do not imply a separate GitHub Release or tag.
 
+## 0.11.1 — 2026-12-06
+
+Distinguished recovered AI answers from unresolved exclusions, added a cited AI fallback for an unresolved lint/type-check command, and prioritized root instruction evidence. Reports and logs now explain remaining unassessed points.
+
+Historical validation warnings remain available after recovery. Scoring response totals include the optional fallback; the 100-point rubric and citation checks remain intact. Root instructions can receive up to 8,000 characters per file within a 12,000-character reserved budget and the existing 45,000-character content cap. Added regression coverage for recovered checklist answers, custom wrapper commands, source attribution, follow-up completion, and exported reports.
+
 ## 0.11.0 — 2026-12-06
 
 Rebuilt History as a full-width screen with scan and repository totals, repository search, review-status filters, date and score sorting, and detailed scan cards. Back to audit preserves the current report, and Refresh retains the History view and filters while audits continue in the background.

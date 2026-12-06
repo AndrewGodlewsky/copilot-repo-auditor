@@ -13,6 +13,7 @@ import { VERSION } from './releases.mjs';
 import { createPluginUpdater } from './plugin-update.mjs';
 import { htmlReport } from './html-report.mjs';
 import { createHistoryStore } from './history.mjs';
+import { reviewIssueSummary } from './assessment.mjs';
 
 async function body(req) {
   if (!req.headers['content-type']?.startsWith('application/json')) throw new Error('Send application/json.');
@@ -77,7 +78,8 @@ export async function startServer({ parent, demo = false, collect = collectRepos
               if (attempt === 2) throw error;
             }
             for (const rejection of state.report.review.rejectedItems.slice(previousRejections)) if (!['response', 'json', 'structure'].includes(rejection.validation.section)) logs.record('review.item-rejected', { run, stage, model: input.model, attempt, code: rejection.code, error: rejection });
-            logs.record('review.validated', { run, stage, model: input.model, attempt, elapsedMs: Math.round(performance.now() - validationStarted), scoreReturned: state.report.review.scoreReturned, checklistReturned: state.report.review.checklistReturned, reviewState: state.report.review.state, rejectedCount: state.report.review.rejectedItems.length });
+            const issues = reviewIssueSummary(state.report);
+            logs.record('review.validated', { run, stage, model: input.model, attempt, elapsedMs: Math.round(performance.now() - validationStarted), scoreReturned: state.report.review.scoreReturned, checklistReturned: state.report.review.checklistReturned, reviewState: state.report.review.state, rejectedCount: issues.rejectedCount, newRejectedCount: issues.rejectedCount - previousRejections, recoveredCount: issues.recoveredCount, unresolvedCount: issues.unresolvedCount });
             state.report.review.attempts = attempt;
             if (state.report.review.state === 'complete') break;
             if (attempt === 1) {
@@ -97,8 +99,10 @@ export async function startServer({ parent, demo = false, collect = collectRepos
           if (signal.aborted) throw error;
         }
       }
-      state.phase = 'complete'; state.message = state.report.review.state === 'incomplete' ? 'Audit finished with missing AI assessments' : state.report.review.state === 'failed' ? 'Audit finished; AI review could not complete' : state.report.review.rejectedItems?.length ? 'Audit complete; invalid AI items were excluded' : 'Audit complete';
-      logs.record('audit.complete', { run, elapsedMs: Date.now() - state.runStartedAt, reviewState: state.report.review.state });
+      const issues = reviewIssueSummary(state.report);
+      state.phase = 'complete'; state.message = state.report.review.state === 'incomplete' ? 'Audit finished with missing AI assessments' : state.report.review.state === 'failed' ? 'Audit finished; AI review could not complete' : issues.unresolvedCount ? 'Audit complete; invalid AI items were excluded' : issues.recoveredCount ? 'Audit complete; AI answers recovered' : 'Audit complete';
+      logs.record('audit.complete', { run, elapsedMs: Date.now() - state.runStartedAt, reviewState: state.report.review.state, unknownPoints: state.report.score.unknownPoints });
+      for (const check of state.report.score.checks.filter(c => c.status === 'unknown')) logs.record('audit.unassessed', { run, criterion: check.id, points: check.weight, assessmentSource: check.review ? check.reviewed ? 'ai-insufficient-evidence' : 'ai-answer-missing' : 'file-inspection' });
     } catch (error) {
       state.phase = signal.aborted ? 'cancelled' : 'error';
       state.error = signal.aborted ? '' : error.message;
