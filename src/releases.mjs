@@ -1,5 +1,6 @@
 export const REPOSITORY_URL = 'https://github.com/AndrewGodlewsky/copilot-repo-auditor';
 export const RELEASES = [
+  { version: '0.8.0', date: '2026-12-05', summary: 'AI reviews now verify every requested assessment, retry omitted items once, and preserve validated results. Reports distinguish pending, missing, and insufficient-evidence assessments and show response counts.' },
   { version: '0.7.2', date: '2026-12-05', summary: 'Renamed the four readiness bands around AI preparation and clarified why initial file findings appear while Copilot review is still running.' },
   { version: '0.7.1', date: '2026-12-05', summary: 'Adopted the teal open-circle checkmark for the plugin icon and report header, with refreshed README screenshots.' },
   { version: '0.7.0', date: '2026-12-05', summary: 'Clarified AI development readiness across coding agents. Removed the separate Copilot-format readiness category and focused qualitative review on project alignment, avoidable context cost, trustworthy feedback, and applicable production expectations.' },

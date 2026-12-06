@@ -29,6 +29,7 @@ export async function startServer({ parent, demo = false, collect = collectRepos
   const assets = new Map(await Promise.all(['index.html', 'app.css', 'app.js', 'experiment.js', 'experiment.css', 'settings.js', 'settings.css', 'toolbar.js', 'toolbar.css', 'readiness.js', 'readiness.css'].map(async name => [name, await readFile(new URL(`../panel/${name}`, import.meta.url))])));
   assets.set('preferences.mjs', await readFile(new URL('./preferences.mjs', import.meta.url)));
   assets.set('releases.mjs', await readFile(new URL('./releases.mjs', import.meta.url)));
+  assets.set('assessment.mjs', await readFile(new URL('./assessment.mjs', import.meta.url)));
   assets.set('repo-auditor.png', await readFile(new URL('../assets/repo-auditor.png', import.meta.url)));
   const publicState = () => ({ ...state, experiment: state.experiment ? { ...state.experiment, transcripts: undefined, registration: state.experiment.registration ? { ...state.experiment.registration, plan: undefined } : undefined, controls: undefined, patch: undefined, patchAvailable: state.experiment.state === 'complete' && state.experiment.patch !== null, transcriptCount: state.experiment.transcripts?.length || 0, trials: state.experiment.trials.map(({ diff, probes, ...trial }) => ({ ...trial, probesPassed: probes?.filter(p => p.passed).length, probeCount: probes?.length })) } : null });
   async function experimentJob(input, signal) {
@@ -55,17 +56,28 @@ export async function startServer({ parent, demo = false, collect = collectRepos
         state.phase = 'reviewing'; state.message = 'Copilot is reviewing the sampled evidence';
         state.report.review = { state: 'running', model: input.model };
         try {
-          const prepared = prepareReview(snapshot);
-          const raw = await review(parent, input.model, prepared.prompt, { signal, privateRepository: snapshot.repository.private, sourceIdentity: snapshot.authIdentity }); signal.throwIfAborted();
-          state.report = applyReview(state.report, prepared, raw, input.model);
+          let prepared = prepareReview(snapshot);
+          for (let attempt = 1; attempt <= 2; attempt++) {
+            signal.throwIfAborted();
+            state.report.review = { ...state.report.review, state: 'running', model: input.model, attempts: attempt };
+            const raw = await review(parent, input.model, prepared.prompt, { signal, privateRepository: snapshot.repository.private, sourceIdentity: snapshot.authIdentity }); signal.throwIfAborted();
+            state.report = applyReview(state.report, prepared, raw, input.model);
+            state.report.review.attempts = attempt;
+            if (state.report.review.state === 'complete') break;
+            if (attempt === 1) {
+              logs.record('review.followup', { run, stage });
+              state.message = 'Copilot is completing missing assessments; validated findings are available';
+              prepared = prepareReview(snapshot, { scoreIds: state.report.review.missingScoreChecks, checklistIds: state.report.review.missingChecklistChecks, followup: true });
+            } else logs.record('review.incomplete', { run, stage });
+          }
         } catch (error) {
           if (!signal.aborted) logs.record('review.failed', { run, stage, code: error.code });
           const knownError = ['REVIEW_CLEANUP', 'REVIEW_IDENTITY'].includes(error.code);
-          state.report.review = { state: signal.aborted ? 'cancelled' : 'failed', error: knownError ? error.message : signal.aborted ? 'AI review cancelled; file inspection is preserved.' : 'AI review could not complete. Check Copilot sign-in, the selected model, and SDK compatibility. File inspection is preserved.' };
+          state.report.review = { ...state.report.review, state: signal.aborted ? 'cancelled' : 'failed', error: knownError ? error.message : signal.aborted ? 'AI review cancelled; file inspection and validated assessments are preserved.' : 'AI review could not complete. Check Copilot sign-in, the selected model, and SDK compatibility. File inspection and validated assessments are preserved.' };
           if (signal.aborted) throw error;
         }
       }
-      state.phase = 'complete'; state.message = 'Audit complete';
+      state.phase = 'complete'; state.message = state.report.review.state === 'incomplete' ? 'Audit finished with missing AI assessments' : state.report.review.state === 'failed' ? 'Audit finished; AI review could not complete' : 'Audit complete';
       logs.record('audit.complete', { run });
     } catch (error) {
       state.phase = signal.aborted ? 'cancelled' : 'error';

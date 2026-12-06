@@ -45,9 +45,9 @@ test('saved defaults reach SDK review, active runs retain their model, and per-r
   release(); const finished = await poll(server, s => s.phase === 'complete'); assert.equal(finished.report.review.model, 'model-a');
   await post(server, 'audit', { url: 'https://github.com/a/b' }); await poll(server, s => s.phase === 'complete');
   await post(server, 'audit', { url: 'https://github.com/a/b', model: 'model-a' }); await poll(server, s => s.phase === 'complete');
-  assert.deepEqual(received, ['model-a', 'model-b', 'model-a']);
+  assert.deepEqual(received, ['model-a', 'model-a', 'model-b', 'model-b', 'model-a', 'model-a']);
   await post(server, 'settings', { ...DEFAULT_PREFERENCES, includeCopilot: false });
-  await post(server, 'audit', { url: 'https://github.com/a/b' }); await poll(server, s => s.phase === 'complete'); assert.equal(received.length, 3);
+  await post(server, 'audit', { url: 'https://github.com/a/b' }); await poll(server, s => s.phase === 'complete'); assert.equal(received.length, 6);
 });
 test('an unavailable saved model is rejected rather than silently replaced', async t => {
   const store = await storeFor(t); await store.save({ ...DEFAULT_PREFERENCES, defaultModel: 'removed-model' });

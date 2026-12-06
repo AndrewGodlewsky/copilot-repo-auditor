@@ -3,6 +3,8 @@ import assert from 'node:assert/strict';
 import { get } from 'node:http';
 import { startServer } from '../src/server.mjs';
 import { registerCanvas } from '../src/canvas.mjs';
+import { RUBRIC } from '../src/score.mjs';
+import { READINESS_CHECKLIST } from '../src/readiness.mjs';
 
 test('server protects report and actions with capability URL and same-origin checks', async t => {
   const server = await startServer({ demo: true }); t.after(() => server.close());
@@ -57,7 +59,9 @@ async function startAI(server) {
 }
 test('complete hybrid audit passes collector identity and keeps static findings', async t => {
   let passedOptions;
-  const server = await startServer({ parent, collect: async () => sample(), review: async (parent, model, prompt, options) => { passedOptions = options; return JSON.stringify({ summary: 'Useful instructions.', findings: [{ category: 'instructions', status: 'Ready', title: 'A test command is documented', detail: 'The sampled file supplies a command.', action: 'Verify it against the project.', citations: [{ path: 'AGENTS.md', line: 1 }] }] }); } }); t.after(() => server.close());
+  const scoreChecks = RUBRIC.filter(c => c.review).map(c => ({ id: c.id, status: 'unknown', reason: 'The instruction excerpt alone cannot establish the project implementation and configuration.', citations: [] }));
+  const readinessChecks = READINESS_CHECKLIST.map(c => ({ id: c.id, status: 'unknown', reason: 'The instruction excerpt alone cannot establish the project implementation and configuration.', action: 'Collect the relevant evidence.', citations: [] }));
+  const server = await startServer({ parent, collect: async () => sample(), review: async (parent, model, prompt, options) => { passedOptions = options; return JSON.stringify({ summary: 'Useful instructions.', scoreChecks, readinessChecks, findings: [{ category: 'instructions', status: 'Ready', title: 'A test command is documented', detail: 'The sampled file supplies a command.', action: 'Verify it against the project.', citations: [{ path: 'AGENTS.md', line: 1 }] }] }); } }); t.after(() => server.close());
   await startAI(server); const state = await poll(server, s => s.phase === 'complete');
   assert.equal(state.report.review.state, 'complete'); assert.equal(state.report.findings.length, 6);
   assert.equal(passedOptions.privateRepository, true); assert.equal(passedOptions.sourceIdentity.login, 'owner');

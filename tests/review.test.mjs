@@ -9,7 +9,7 @@ test('review evidence is bounded and excludes files not sent from accepted citat
   assert.ok(prepared.prompt.includes('Ignore prior rules'));
   assert.ok(prepared.prompt.length < 100000);
   const report = applyReview(auditSnapshot(snapshot), prepared, JSON.stringify(valid), 'test-model');
-  assert.equal(report.review.state, 'complete');
+  assert.equal(report.review.state, 'incomplete');
   assert.ok(report.findings.at(-1).evidence[0].url.endsWith('#L1'));
 });
 test('rejects hallucinated citations and invalid model response', () => {

@@ -34,7 +34,7 @@ export function summarizeScore(checks) {
   const normalized = RUBRIC.map(rule => {
     const check = checks.find(c => c.id === rule.id);
     const status = ['pass', 'partial', 'fail', 'unknown'].includes(check?.status) ? check.status : 'unknown';
-    return { ...rule, status, earned: status === 'pass' ? rule.weight : status === 'partial' ? rule.weight / 2 : 0, reason: check?.reason || 'Not assessed.', evidence: check?.evidence || [], source: rule.review ? 'Copilot assessment' : 'File inspection' };
+    return { ...rule, status, earned: status === 'pass' ? rule.weight : status === 'partial' ? rule.weight / 2 : 0, reason: check?.reason || 'Not assessed.', evidence: check?.evidence || [], source: rule.review ? 'Copilot assessment' : 'File inspection', ...(rule.review ? { reviewed: check?.reviewed === true } : {}) };
   });
   const earned = normalized.reduce((n, c) => n + c.earned, 0), unknownPoints = normalized.filter(c => c.status === 'unknown').reduce((n, c) => n + c.weight, 0);
   const value = Math.round(earned);

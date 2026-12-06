@@ -167,7 +167,19 @@ The audit has two stages. **File inspection** first checks the repository tree, 
 
 If enabled, **Copilot assessment** then reviews the sampled content for instruction accuracy, useful context, test relevance, and other quality criteria. An **AI review in progress** notice marks the initial report. When the review finishes, its cited findings are added alongside the file findings, the six qualitative score checks are updated where evidence supports an assessment, and the total is recalculated. The original observations stay in the report, so related items from the two sources can overlap. The number of findings does not determine the score.
 
-The initial score is provisional: file checks can earn up to 45 points, while qualitative checks account for 55. Even after AI review finishes, the score remains provisional if evidence is still insufficient for any scoring check. Cancelling or failing AI review preserves the file findings.
+The initial score is provisional: file checks can earn up to 45 points, while qualitative checks account for 55. Even after AI review finishes, the score remains provisional if evidence is still insufficient for any scoring check. Cancelling or failing AI review preserves the file findings and any validated AI assessments already received.
+
+The plugin checks that Copilot answered **all six scoring criteria and all 62 checklist items**. If it omits items, one automatic follow-up requests only those missing assessments using the same repository snapshot and selected model. This can add time and use additional AI credits. Valid answers are preserved and cannot be overwritten by the follow-up. If answers are still missing, the report says **AI review incomplete** and shows response counts instead of claiming success. Rerun with an available model to try again.
+
+| Assessment label | Meaning |
+| --- | --- |
+| AI review not run | Enable **Include Copilot review** and run the audit. |
+| Awaiting AI review / Follow-up pending | The model request is still running. |
+| Assessment missing | Copilot omitted this answer, including after the automatic follow-up. |
+| Insufficient evidence | Copilot answered but could not reach a supported judgment. The explanation identifies the evidence needed. |
+| Review failed / Review cancelled | The review stopped before returning this item's assessment. Validated answers for other items remain available. |
+
+An explicit insufficient-evidence response counts as an answered item, but earns no points. Completion means every requested item received a validated response; it does not mean all criteria passed or all evidence was available. The ordinary audit cannot force a judgment about evidence it did not collect, such as actual test execution counts or required branch checks.
 
 ### Observation ratings
 

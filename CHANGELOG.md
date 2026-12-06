@@ -2,6 +2,12 @@
 
 These notes record versions published to the marketplace's `main` branch. The installed plugin displays the same summaries in its **Release history** popup. Version numbers do not imply a separate GitHub Release or tag.
 
+## 0.8.0 — 2026-12-05
+
+AI reviews now verify every requested assessment, retry omitted items once, and preserve validated results. Reports distinguish pending, missing, and insufficient-evidence assessments and show response counts.
+
+The automatic follow-up uses the same pinned snapshot and selected model, requests only missing IDs, and may use additional AI credits. All six scoring responses and 62 checklist responses are required for a complete review. Explicit insufficient-evidence answers remain valid without earning points. Report schema 5 adds assessment provenance and completion metadata; scoring weights are unchanged.
+
 ## 0.7.2 — 2026-12-05
 
 Renamed the four readiness bands around AI preparation and clarified why initial file findings appear while Copilot review is still running.
