@@ -50,6 +50,22 @@ try {
   await page.locator('.brandmark').evaluate(image => image.decode());
   assert.ok(await page.locator('.brandmark').evaluate(image => image.naturalWidth > 0 && image.naturalWidth === image.naturalHeight));
   assert.equal(await page.locator('.score-number strong').textContent(), '88');
+  assert.deepEqual(await page.locator('.report-nav button').evaluateAll(buttons => buttons.map(button => button.dataset.tab)), ['overview', 'findings', 'readiness', 'limits']);
+  assert.deepEqual(await page.locator('.band-segment strong').allTextContents(), ['Unprepared', 'Limited', 'Reasonable', 'Strong']);
+  assert.equal(await page.locator('.score-verdict h3').textContent(), 'Strong');
+  assert.equal(await page.locator('.category-nav,.category-table,.overview-summary').count(), 0);
+  const layout = await page.locator('.score-summary').evaluate(card => {
+    const box = card.getBoundingClientRect(), report = document.querySelector('#report').getBoundingClientRect();
+    return { width: box.width, reportWidth: report.width, left: box.left, reportLeft: report.left, navBottom: document.querySelector('.report-nav').getBoundingClientRect().bottom, top: box.top, next: card.nextElementSibling.id };
+  });
+  assert.equal(layout.width, layout.reportWidth, 'Overview card uses the full report width');
+  assert.equal(layout.left, layout.reportLeft, 'No sidebar gutter remains');
+  assert.ok(layout.navBottom < layout.top, 'Report buttons sit above the card');
+  assert.equal(layout.next, 'score-breakdown', 'Score breakdown sits directly below the score card');
+  assert.equal(await page.evaluate(async () => {
+    history.replaceState({ ...history.state, repoAuditorRefresh: { tab: 'score' } }, '');
+    return (await import('./page-refresh.js')).takeRefreshView().tab;
+  }), 'overview', 'Old refresh state opens the combined overview');
   await page.waitForFunction(() => !document.querySelector('#run').disabled);
   await page.getByRole('button', { name: 'History', exact: true }).click();
   await page.getByText('No saved audits yet', { exact: true }).waitFor();
@@ -82,7 +98,7 @@ try {
   await savedFile.saveAs(savedPath);
   assert.equal(await readFile(savedPath, 'utf8'), (await historyStore.read(savedFixture.id)).html);
   await page.getByRole('button', { name: 'Close history', exact: true }).click();
-  const originalFontSize = await page.locator('.overview-summary').evaluate(el => parseFloat(getComputedStyle(el).fontSize));
+  const originalFontSize = await page.locator('.score-verdict p').evaluate(el => parseFloat(getComputedStyle(el).fontSize));
   assert.equal(await page.locator('header #settings-open').count(), 0);
   assert.equal(await page.locator('footer #settings-open').count(), 1);
   assert.equal(await page.locator('footer').getByRole('link', { name: 'Repository Auditor', exact: true }).getAttribute('href'), REPOSITORY_URL);
@@ -125,12 +141,16 @@ try {
   await page.reload(); await page.waitForFunction(() => !document.querySelector('#run').disabled);
   assert.equal(await page.locator('html').getAttribute('data-theme'), 'light', 'Explicit theme persists despite dark system preference');
   await page.emulateMedia({ colorScheme: 'light' });
-  await page.getByRole('button', { name: 'How this score is calculated', exact: true }).click();
+  await page.getByRole('link', { name: 'How this score is calculated', exact: true }).click();
   await page.getByRole('heading', { name: 'Score breakdown', exact: true }).waitFor();
+  assert.equal(await page.getByRole('button', { name: 'Overview', exact: true }).getAttribute('aria-pressed'), 'true');
+  assert.ok(Math.abs(await page.locator('#score-breakdown').evaluate(el => el.getBoundingClientRect().top) - 24) < 2, 'Score explanation link jumps within Overview');
   assert.equal(await page.locator('.score-check').count(), 18);
   await page.locator('.score-check').filter({ hasText: 'Accurate, scoped, actionable instructions' }).locator('summary').click();
-  await page.screenshot({ path: fileURLToPath(new URL('../docs/images/audit-score.png', import.meta.url)), fullPage: true });
-  await page.getByRole('button', { name: 'Tests & feedback', exact: true }).first().click();
+  await page.locator('#score-breakdown').screenshot({ path: fileURLToPath(new URL('../docs/images/audit-score.png', import.meta.url)) });
+  await page.getByRole('button', { name: 'View all findings', exact: true }).click();
+  assert.ok(await page.locator('.report-nav').evaluate(el => { const box = el.getBoundingClientRect(); return box.top >= 0 && box.bottom < innerHeight; }), 'View all findings brings the top navigation back into view');
+  assert.equal(await page.evaluate(() => document.activeElement.textContent), 'All findings');
   await page.getByRole('heading', { name: 'Cover the failure paths, not just a successful save', exact: true }).waitFor();
   await page.screenshot({ path: fileURLToPath(new URL('../docs/images/audit-findings.png', import.meta.url)), fullPage: true });
   const download = page.waitForEvent('download'); await page.getByRole('link', { name: 'Export Markdown' }).click();
@@ -138,6 +158,7 @@ try {
   await page.getByRole('button', { name: 'Readiness checklist', exact: true }).click();
   await page.getByRole('heading', { name: 'Readiness checklist', exact: true }).waitFor();
   assert.equal(await page.locator('.readiness-item').count(), 62);
+  assert.ok(await page.locator('.instruction-metrics th').first().evaluate(el => parseFloat(getComputedStyle(el).paddingLeft) >= 11), 'Instruction metrics retain shared table spacing');
   assert.equal(await page.locator('.instruction-metrics tbody tr').count(), 1);
   await page.locator('[data-check="instruction-size"]>summary').click();
   assert.ok(await page.locator('[data-check="instruction-size"]').getByText('Copilot assessment: Strong', { exact: true }).isVisible());
@@ -187,6 +208,8 @@ try {
   await page.request.post(`${server.url}api/experiment-demo`, { data: {} }); await page.reload();
   await page.getByRole('heading', { name: 'Keep Minimal root only', exact: true }).waitFor();
   assert.equal(await page.locator('.experiment-table tbody tr').count(), 3);
+  assert.ok(await page.locator('.experiment-table').evaluate(el => el.getBoundingClientRect().width >= el.parentElement.clientWidth - 1), 'Experiment results retain full table width');
+  assert.equal(await page.locator('.experiment-table small').first().evaluate(el => getComputedStyle(el).display), 'block', 'Experiment selection note stays on its own line');
   assert.ok(await page.getByText('Never exposed in these trials', { exact: true }).isVisible());
   await page.locator('#experiment-report').screenshot({ path: fileURLToPath(new URL('../docs/images/context-experiment.png', import.meta.url)) });
   const experimentDownload = page.waitForEvent('download'); await page.locator('#experiment-report').getByRole('link', { name: 'Report', exact: true }).click();
@@ -224,7 +247,7 @@ try {
   await page.getByRole('heading', { name: 'All findings', exact: true }).waitFor();
   assert.equal(await page.locator('.finding:not([open])').count(), 0);
   await page.getByRole('button', { name: 'Overview', exact: true }).click();
-  assert.ok(await page.locator('.overview-summary').evaluate(el => parseFloat(getComputedStyle(el).fontSize)) > originalFontSize * 1.3);
+  assert.ok(await page.locator('.score-verdict p').evaluate(el => parseFloat(getComputedStyle(el).fontSize)) > originalFontSize * 1.3);
   assert.equal(await page.locator('html').getAttribute('data-reduce-motion'), 'true');
   assert.equal(await page.locator('html').getAttribute('data-theme'), 'dark');
   assert.equal(await page.locator('#model').inputValue(), 'example-b'); assert.equal(await page.locator('#ai').isChecked(), false);
@@ -260,18 +283,18 @@ try {
   await page.getByText('Test whether your instructions help', { exact: true }).click();
   await page.locator('#experiment-model').selectOption('example-a'); await page.locator('#judge-model').selectOption('example-b');
   await page.locator('#experiment-image').fill('custom-refresh-image:latest');
-  await page.getByRole('button', { name: 'Score breakdown', exact: true }).click();
+  await page.getByRole('button', { name: 'Overview', exact: true }).click();
   await page.locator('.score-check').first().locator('summary').click();
   await reloadPlugin();
-  assert.equal(await page.getByRole('button', { name: 'Score breakdown', exact: true }).getAttribute('aria-pressed'), 'true');
+  assert.equal(await page.getByRole('button', { name: 'Overview', exact: true }).getAttribute('aria-pressed'), 'true');
   assert.equal(await page.locator('#repo-url').inputValue(), 'https://github.com/example/refresh-check');
   assert.equal(await page.locator('#ai').isChecked(), true); assert.equal(await page.locator('#model').inputValue(), 'example-a');
   assert.equal(await page.locator('#experiment-model').inputValue(), 'example-a'); assert.equal(await page.locator('#judge-model').inputValue(), 'example-b');
   assert.equal(await page.locator('#experiment-image').inputValue(), 'custom-refresh-image:latest');
-  await page.getByRole('button', { name: 'Tests & feedback', exact: true }).first().click();
+  await page.getByRole('button', { name: /^Findings/ }).click();
   await page.locator('.finding').first().locator('summary').click();
   await reloadPlugin();
-  assert.equal(await page.locator('.category-nav[aria-pressed="true"]').textContent(), 'Tests & feedback');
+  assert.equal(await page.getByRole('button', { name: /^Findings/ }).getAttribute('aria-pressed'), 'true');
   await page.getByRole('button', { name: 'Readiness checklist', exact: true }).click();
   await page.locator('.readiness-group>summary').first().click();
   await page.locator('.readiness-group>summary').filter({ hasText: 'Testing' }).click();
@@ -283,7 +306,7 @@ try {
   await page.locator('#experiment-image').fill('my-repo-experiment:latest');
   assert.equal(await page.locator('html').getAttribute('data-text-size'), 'extra-large');
   await page.setViewportSize({ width: 390, height: 844 });
-  for (const section of ['Overview', 'Score breakdown', 'Findings', 'Readiness checklist', 'Inspection limits']) {
+  for (const section of ['Overview', 'Findings', 'Readiness checklist', 'Inspection limits']) {
     await page.getByRole('button', { name: section === 'Findings' ? /^Findings/ : section, exact: true }).first().click();
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false, `${section} at extra-large text must not overflow`);
   }
@@ -388,7 +411,7 @@ try {
   await page.setViewportSize({ width: 390, height: 844 });
   assert.ok(await page.getByText('Provisional score', { exact: true }).isVisible());
   const initialScore = Number(await page.locator('.score-number strong').textContent());
-  await page.getByRole('button', { name: 'Score breakdown', exact: true }).click();
+  await page.getByRole('button', { name: 'Overview', exact: true }).click();
   assert.equal(await page.locator('.check-status').filter({ hasText: 'Awaiting AI review' }).count(), 6);
   await page.getByRole('button', { name: /^Findings/ }).click();
   assert.equal(await page.locator('.finding').count(), 5);
@@ -401,7 +424,7 @@ try {
   await Promise.all([page.waitForEvent('load'), page.getByRole('button', { name: 'Refresh', exact: true }).click()]);
   await modelRefreshRequested;
   assert.equal(await page.locator('.finding').first().getAttribute('open'), null);
-  finishReview(JSON.stringify({ summary: 'Fixture review completed.', findings: [{ category: 'instructions', status: 'Needs attention', title: 'Explain the test prerequisites', detail: 'The instruction gives a command without its prerequisites.', action: 'Explain the local requirements.', citations: [{ path: 'AGENTS.md', line: 1 }] }, { category: 'instructions', status: 'Needs attention', title: 'Unsupported fixture finding', detail: 'This must not appear in findings.', action: 'Unsupported fixture action.', citations: [] }], scoreChecks: [{ id: 'instruction-quality', status: 'partial', reason: 'The command is provided but setup needs clarification.', citations: [{ path: 'AGENTS.md', line: 1 }] }] }));
+  finishReview(JSON.stringify({ summary: 'x', findings: [{ category: 'instructions', status: 'Needs attention', title: 'Explain the test prerequisites', detail: 'The instruction gives a command without its prerequisites.', action: 'Explain the local requirements.', citations: [{ path: 'AGENTS.md', line: 1 }] }, { category: 'instructions', status: 'Needs attention', title: 'Unsupported fixture finding', detail: 'This must not appear in findings.', action: 'Unsupported fixture action.', citations: [] }], scoreChecks: [{ id: 'instruction-quality', status: 'partial', reason: 'The command is provided but setup needs clarification.', citations: [{ path: 'AGENTS.md', line: 1 }] }] }));
   await page.getByText('Completing missing AI assessments', { exact: false }).waitFor();
   assert.equal(await page.locator('.finding').first().getAttribute('open'), null, 'Live review updates during reconnection must preserve restored detail choices');
   finishModelRefresh();
@@ -410,7 +433,8 @@ try {
   assert.equal(await page.locator('.finding').count(), 6);
   assert.ok(await page.getByText('Some AI output was excluded.', { exact: true }).isVisible());
   assert.equal(await page.locator('.finding').filter({ hasText: 'Unsupported fixture finding' }).count(), 0);
-  await page.getByRole('button', { name: 'Score breakdown', exact: true }).click();
+  await page.getByRole('button', { name: 'Overview', exact: true }).click();
+  assert.equal(await page.locator('#report').getByText('x', { exact: true }).count(), 0, 'Free-form summary artifacts are not rendered in Overview');
   assert.equal(await page.locator('.check-status').filter({ hasText: 'Follow-up pending' }).count(), 5);
   finishReview(JSON.stringify({ scoreChecks: RUBRIC.filter(c => c.review && c.id !== 'instruction-quality').map(c => ({ id: c.id, status: 'unknown', reason: 'The instruction excerpt does not include the source or configuration needed to judge this criterion.', citations: [] })), readinessChecks: READINESS_CHECKLIST.map(c => ({ id: c.id, status: 'unknown', reason: 'This fixture lacks the source, configuration, or execution evidence required for this item.', action: 'Collect the relevant evidence.', citations: [] })) }));
   await page.locator('.report-footnote').waitFor();
@@ -461,7 +485,7 @@ try {
   await page.getByRole('button', { name: 'Run audit', exact: true }).click();
   await page.getByText('AI review incomplete.', { exact: true }).waitFor();
   assert.equal(reviewCalls, 4);
-  await page.getByRole('button', { name: 'Score breakdown', exact: true }).click();
+  await page.getByRole('button', { name: 'Overview', exact: true }).click();
   assert.equal(await page.locator('.check-status').filter({ hasText: 'Assessment missing' }).count(), 6);
   assert.equal(await page.locator('.report-footnote').count(), 0);
   await page.getByRole('button', { name: 'Readiness checklist', exact: true }).click();
@@ -469,7 +493,7 @@ try {
   await page.getByLabel('Include Copilot review', { exact: true }).uncheck();
   await page.getByRole('button', { name: 'Run audit', exact: true }).click();
   await page.getByRole('heading', { name: 'AI development readiness', exact: true }).waitFor();
-  await page.getByRole('button', { name: 'Score breakdown', exact: true }).click();
+  await page.getByRole('button', { name: 'Overview', exact: true }).click();
   assert.equal(await page.locator('.check-status').filter({ hasText: 'AI review not run' }).count(), 6);
   assert.equal(reviewCalls, 4);
   omitAll = false;
@@ -503,7 +527,7 @@ try {
   await page.keyboard.press('Escape');
   await page.getByRole('button', { name: 'Run audit', exact: true }).click();
   await page.getByRole('heading', { name: 'AI review is in progress', exact: true }).waitFor();
-  await page.getByRole('button', { name: 'Score breakdown', exact: true }).click();
+  await page.getByRole('button', { name: 'Overview', exact: true }).click();
   await page.locator('.score-check').first().locator('summary').click();
   const callsBeforeReconnect = reviewCalls;
   await page.route('**/api/state', route => route.abort());
@@ -518,7 +542,7 @@ try {
   await Promise.all([page.waitForEvent('load'), page.getByRole('button', { name: 'Refresh', exact: true }).click()]);
   await page.waitForFunction(() => document.querySelector('#refresh-status').textContent.length > 0 && document.querySelector('#page-refresh').getAttribute('aria-busy') === 'false');
   assert.equal(await page.locator('#model').inputValue(), 'fixture-model'); assert.equal(await page.locator('#ai').isChecked(), true);
-  assert.equal(await page.getByRole('button', { name: 'Score breakdown', exact: true }).getAttribute('aria-pressed'), 'true');
+  assert.equal(await page.getByRole('button', { name: 'Overview', exact: true }).getAttribute('aria-pressed'), 'true');
   assert.equal(await page.locator('.score-check').first().getAttribute('open'), '', 'Failed reconnect retries must preserve pending detail choices');
   assert.equal(reviewCalls, callsBeforeReconnect);
   assert.deepEqual(errors, []);

@@ -11,8 +11,8 @@ The plugin opens inside **GitHub Copilot desktop**, and the **Copilot SDK suppli
 ## What you get
 
 - Five areas: agent instructions, project context, development setup, tests and feedback, and change guidance.
-- A high-level Overview with one **0–100 score**, a readiness band, and the top recommended next steps.
-- A **Score breakdown** showing 18 weighted checks, earned points, explanations, and evidence. Detailed category observations remain available alongside the score.
+- A full-width Overview with one **0–100 score**, a readiness band, and recommended next steps. Top buttons switch between Overview, Findings, Readiness checklist, and Inspection limits.
+- A **Score breakdown** directly below the overview score card, showing 18 weighted checks, earned points, explanations, and evidence.
 - Prioritized improvements, explanations, and source links pinned to the inspected commit.
 - Clearly labeled Copilot judgments alongside file observations. Having `AGENTS.md` is not treated as proof of good instructions.
 - Inspection limits showing incomplete trees, unreadable files, sampling, and unavailable CI evidence.
@@ -32,7 +32,7 @@ These are actual captures of the implemented report UI in headless Brave. They u
 
 ### Audit overview
 
-![High-level audit overview with a single agent-readiness score, four bands, and recommended next steps](docs/images/audit-overview.png)
+![Full-width audit overview with top navigation, a readiness score, four bands, and the score breakdown below](docs/images/audit-overview.png)
 
 <details>
 <summary>Dark appearance and active AI review</summary>
@@ -58,7 +58,7 @@ The progress capture uses a delayed model test fixture for `example/progress`. I
 
 ### Findings and source evidence
 
-![Test feedback findings showing file observations separately from Copilot assessments, next steps, and source evidence](docs/images/audit-findings.png)
+![Full-width findings showing file observations separately from Copilot assessments, next steps, and source evidence](docs/images/audit-findings.png)
 
 <details>
 <summary>Narrow layout</summary>
@@ -139,7 +139,7 @@ Restart Copilot desktop if GitHub CLI was installed after the app started, so th
 
 2. Choose whether to **Include Copilot review**. When available, it is enabled by default; select a model from your account's available Copilot models. Turn it off for file inspection only.
 3. Click **Run audit**. The plugin resolves the default branch to a commit, samples evidence files, and reads GitHub Actions results for that same commit. If enabled, Copilot then reviews the sampled content.
-4. Read the score, band, and **Recommended next steps** in Overview. Open **Score breakdown** to see exactly where points came from, or **Findings** for detailed recommendations and evidence. Source links point to the exact commit and line.
+4. Read the score and band in **Overview**. The **Score breakdown** sits directly below the score card, followed by **Recommended next steps**. Select **How this score is calculated** to jump to the breakdown, or use the **Findings** button above the card for detailed recommendations and evidence. Source links point to the exact commit and line.
 5. Read **Inspection limits** before treating an unknown observation as a missing capability.
 6. Select **Download HTML**, **Export Markdown**, or **JSON**. Exports include the score, band, weighted checks, repository, commit, capture time, rubric version, observations, review status, and limitations. The HTML report opens offline with embedded styling and all report sections.
 7. When the audit finishes, its HTML report and summary are saved in **History** on this device. Open History in the bottom toolbar to revisit past scores and dates or download a saved report later.
@@ -189,10 +189,10 @@ If saving fails, the current report remains usable and the page displays **This 
 
 | Score | Band | Meaning |
 | --- | --- | --- |
-| 0–24 | No AI preparation | Little evidence of the guidance and feedback agents need to succeed. |
-| 25–49 | Limited AI preparation | A few foundations are present, but important support for AI development is missing. |
-| 50–74 | Some AI preparation | Useful context, setup, and checks are in place, with meaningful gaps still to address. |
-| 75–100 | Well prepared for AI development | Strong context, reproducible setup, and trustworthy feedback support effective AI development. |
+| 0–24 | Unprepared | Little evidence of the guidance and feedback agents need to succeed. |
+| 25–49 | Limited | A few foundations are present, but important support for AI development is missing. |
+| 50–74 | Reasonable | Useful context, setup, and checks are in place, with meaningful gaps still to address. |
+| 75–100 | Strong | Strong context, reproducible setup, and trustworthy feedback support effective AI development. |
 
 Boundary scores 25, 50, and 75 enter the next band. This is a preparation rubric, not a probability of agent success or approval to deploy to production.
 
@@ -348,7 +348,7 @@ Select **Settings** in the bottom toolbar. Choose your preferences and select **
 | --- | --- | --- |
 | Color theme | Follow system | Light or dark appearance across the header, reports, experiments, and dialogs; follows system changes unless you choose an explicit theme |
 | Text size | Standard | Small, Standard, Large, or Extra large text throughout the plugin and dialogs |
-| Default report view | Overview | Starting tab when opening a report or starting a new audit; also applied when saved |
+| Default report view | Overview | Starting section when opening a report or starting a new audit; older Score breakdown preferences now open Overview |
 | Finding details | Expand the first two | Start findings collapsed, expand the first two, or expand all; individual findings can still be toggled |
 | Reduce motion | Off | Stops header pulses, the refresh spinner, and progress animation; the system's reduced-motion preference is always respected |
 | Default Copilot model | Automatic | Readiness reviews and experiment actors |

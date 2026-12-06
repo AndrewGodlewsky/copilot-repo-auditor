@@ -7,7 +7,8 @@ export function validatePreferences(value) {
   if (typeof result.includeCopilot !== 'boolean') throw new Error('The Copilot review default must be on or off.');
   if (typeof result.dockerImage !== 'string' || !/^[a-zA-Z0-9][a-zA-Z0-9._/@:-]{0,200}$/.test(result.dockerImage)) throw new Error('Enter a valid local Docker image name, tag, or digest.');
   if (!['small', 'standard', 'large', 'extra-large'].includes(result.textSize)) throw new Error('Choose a supported text size.');
-  if (!['overview', 'score', 'findings', 'limits', 'readiness'].includes(result.defaultView)) throw new Error('Choose a supported default report view.');
+  if (result.defaultView === 'score') result.defaultView = 'overview';
+  if (!['overview', 'findings', 'limits', 'readiness'].includes(result.defaultView)) throw new Error('Choose a supported default report view.');
   if (!['collapsed', 'first-two', 'expanded'].includes(result.findingDetails)) throw new Error('Choose how finding details should open.');
   if (typeof result.reduceMotion !== 'boolean') throw new Error('Reduced motion must be on or off.');
   if (!['system', 'light', 'dark'].includes(result.theme)) throw new Error('Choose System, Light, or Dark for the color theme.');

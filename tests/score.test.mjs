@@ -12,6 +12,7 @@ test('band boundaries use the requested four disjoint intervals', () => {
   assert.equal(scoreBand(25).id, 'basic'); assert.equal(scoreBand(49).id, 'basic');
   assert.equal(scoreBand(50).id, 'non-production'); assert.equal(scoreBand(74).id, 'non-production');
   assert.equal(scoreBand(75).id, 'strong'); assert.equal(scoreBand(100).id, 'strong');
+  assert.deepEqual([0, 25, 50, 75].map(value => scoreBand(value).label), ['Unprepared', 'Limited', 'Reasonable', 'Strong']);
 });
 test('earned points are deterministic and unknowns cannot inflate the score', () => {
   const checks = RUBRIC.map(c => ({ ...c, status: 'unknown', evidence: [], reason: 'Not assessed' }));

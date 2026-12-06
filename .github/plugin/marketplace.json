@@ -1,5 +1,5 @@
 {
   "name": "copilot-repo-auditor",
   "owner": { "name": "AndrewGodlewsky" },
-  "plugins": [{ "name": "copilot-repo-auditor", "description": "Evidence-based repository readiness reports for coding agents.", "version": "0.10.3", "source": "./" }]
+  "plugins": [{ "name": "copilot-repo-auditor", "description": "Evidence-based repository readiness reports for coding agents.", "version": "0.10.4", "source": "./" }]
 }

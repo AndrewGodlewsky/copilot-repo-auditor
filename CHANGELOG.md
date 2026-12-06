@@ -2,6 +2,12 @@
 
 These notes record versions published to the marketplace's `main` branch. The installed plugin displays the same summaries in its **Release history** popup. Version numbers do not imply a separate GitHub Release or tag.
 
+## 0.10.4 — 2026-12-06
+
+Moved report navigation to top buttons and made report cards full width. Overview now includes the score breakdown directly below the score card, without the extra summary or area navigation. Readiness labels are now Unprepared, Limited, Reasonable, and Strong.
+
+Saved Score breakdown view preferences open Overview. The score explanation link jumps to the breakdown on the same page. New exports use the shorter labels, and the HTML report follows the same score-before-recommendations order. Previously saved HTML reports remain unchanged. Updated README screenshots show the new layout.
+
 ## 0.10.3 — 2026-12-06
 
 Changed the header to a blue palette in light and dark mode while keeping the checkmarks green. A glowing connector pulse alternates through Guide, Build, and Verify every six seconds, with quiet gaps and support for reduced motion.

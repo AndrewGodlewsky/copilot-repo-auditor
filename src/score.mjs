@@ -23,10 +23,10 @@ export const RUBRIC = [
   { id: 'contribution-guide', category: 'boundaries', label: 'Contribution workflow documented', weight: 5 },
 ];
 export const SCORE_BANDS = [
-  { id: 'poor', min: 0, max: 24, label: 'No AI preparation', description: 'Little or no preparation is evident in the assessed guidance, setup, and checks.' },
-  { id: 'basic', min: 25, max: 49, label: 'Limited AI preparation', description: 'A few foundations are present, but important support for AI development is missing.' },
-  { id: 'non-production', min: 50, max: 74, label: 'Some AI preparation', description: 'Useful context, setup, and checks are in place, with meaningful gaps still to address.' },
-  { id: 'strong', min: 75, max: 100, label: 'Well prepared for AI development', description: 'Strong context, reproducible setup, and trustworthy feedback support effective AI development.' },
+  { id: 'poor', min: 0, max: 24, label: 'Unprepared', description: 'Little or no preparation is evident in the assessed guidance, setup, and checks.' },
+  { id: 'basic', min: 25, max: 49, label: 'Limited', description: 'A few foundations are present, but important support for AI development is missing.' },
+  { id: 'non-production', min: 50, max: 74, label: 'Reasonable', description: 'Useful context, setup, and checks are in place, with meaningful gaps still to address.' },
+  { id: 'strong', min: 75, max: 100, label: 'Strong', description: 'Strong context, reproducible setup, and trustworthy feedback support effective AI development.' },
 ];
 export const scoreBand = value => SCORE_BANDS.find(b => value >= b.min && value <= b.max);
 export const inlineRustTests = file => file.path.endsWith('.rs') && /#\s*\[\s*(?:(?:tokio|async_std)::)?test\s*\]/.test(file.content.replace(/\/\*[^]*?\*\//g, '').replace(/\/\/[^\n]*/g, ''));

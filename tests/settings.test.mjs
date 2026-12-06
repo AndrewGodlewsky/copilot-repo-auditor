@@ -39,6 +39,15 @@ test('automatic model choices stay distinct and missing saved models are never s
   assert.deepEqual(preferredModels({ ...DEFAULT_PREFERENCES, judgeModel: 'first' }, models), { audit: 'first', actor: 'second', judge: 'first' });
   assert.deepEqual(preferredModels({ ...DEFAULT_PREFERENCES, defaultModel: 'missing', judgeModel: 'removed' }, models), { audit: 'missing', actor: 'missing', judge: 'removed' });
 });
+
+test('a saved score breakdown preference opens the combined overview without losing other settings', async t => {
+  const directory = await mkdtemp(join(tmpdir(), 'auditor-settings-score-view-')); t.after(() => rm(directory, { recursive: true, force: true }));
+  const path = join(directory, 'settings.json');
+  await writeFile(path, JSON.stringify({ version: 1, ...DEFAULT_PREFERENCES, defaultView: 'score', defaultModel: 'model-a', textSize: 'large' }));
+  const loaded = await createSettingsStore(path).load();
+  assert.equal(loaded.warning, '');
+  assert.deepEqual(loaded.settings, { ...DEFAULT_PREFERENCES, defaultView: 'overview', defaultModel: 'model-a', textSize: 'large' });
+});
 test('a failed write reports an error and the save queue can recover', async t => {
   const directory = await mkdtemp(join(tmpdir(), 'auditor-settings-error-')); t.after(() => rm(directory, { recursive: true, force: true }));
   const blocked = join(directory, 'parent'); await writeFile(blocked, 'preserve this file');

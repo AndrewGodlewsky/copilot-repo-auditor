@@ -9,7 +9,7 @@ export function takeRefreshView() {
   if (!view) return null;
   const remaining = { ...history.state }; delete remaining[key];
   history.replaceState(remaining, '');
-  return view;
+  return { ...view, tab: view.tab === 'score' ? 'overview' : view.tab };
 }
 
 export async function reloadPage(view, { pending = null, restored = true, refresh } = {}) {
