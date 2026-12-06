@@ -140,7 +140,7 @@ Restart Copilot desktop if GitHub CLI was installed after the app started, so th
 6. Select **Download HTML**, **Export Markdown**, or **JSON**. Exports include the score, band, weighted checks, repository, commit, capture time, rubric version, observations, review status, and limitations. The HTML report opens offline with embedded styling and all report sections.
 7. When the audit finishes, its HTML report and summary are saved in **History** on this device. Open History in the bottom toolbar to revisit past scores and dates or download a saved report later.
 
-**Cancel** stops the active operation. If file inspection has finished, cancelling or failing AI review preserves and saves that partial report. Starting another audit replaces the current in-memory report; saved HTML remains in History. Download Markdown or JSON before replacing the report or closing the canvas if you need those formats later. Closing the canvas stops its server but retains saved history. **Explore demo report** loads synthetic results without accessing GitHub or calling a model.
+**Cancel** stops the active operation. If file inspection has finished, cancelling or failing AI review preserves and saves that partial report. Starting another audit replaces the current in-memory report; saved HTML remains in History. Download Markdown or JSON before replacing the report or closing the canvas if you need those formats later. Closing the canvas stops its server but retains saved history.
 
 Only `https://github.com/owner/repository` root URLs are accepted. `.git` and a trailing slash are allowed. Branch URLs, pull request URLs, enterprise hosts, credentials, query strings, and fragments are not supported in this version.
 
@@ -291,17 +291,21 @@ The toolbar sits below the plugin content and wraps on narrow screens.
 | Control | What it does |
 | --- | --- |
 | Repository Auditor | Opens this plugin's GitHub repository |
-| Version number | Opens release history with short summaries, including the installed version; available offline |
-| Refresh | Reloads the plugin page and reconnects, keeping your report view and position; shows a confirmation when connected |
+| Version number | Opens release history with short summaries, including the version running in this session; available offline |
+| Refresh | Reloads and reconnects in place; checks and installs plugin updates through Copilot when idle, with a spinning activity icon |
 | History | Lists saved repository scans, scores, dates, review status, and HTML downloads; lets you remove saved entries |
 | Settings | Opens your saved reading preferences and run defaults |
 | Show Logs | Opens live session diagnostics, with Copy logs, Download JSON, and Clear logs |
 | Feedback | Opens a prefilled new issue in this repository on GitHub; review the details and select **Submit new issue** to send it |
 | How It Works | Opens a high-level explanation of the audit, score, recommendations, and separate experiment workflow |
 
-Refresh fetches the installed page, current session state, saved preferences, and model availability again. It preserves your current report tab or category, expanded and collapsed sections, repository URL, per-run model choices, and experiment image. The footer stays in the same place in the viewport, including when new evidence changes the report above it. Reading preferences and your report view return before model discovery finishes. A short footer message confirms **Plugin reloaded and reconnected**, and **Show Logs** records a `page.loaded` event.
+Refresh fetches the running page, current session state, saved preferences, and model availability again. It preserves your report tab or category, expanded and collapsed sections, repository URL, per-run model choices, and experiment image. The footer stays in place, including on narrow screens when its status message wraps. If you interact elsewhere while reconnecting, it leaves your new position alone. The circular arrow spins during reconnection and update work; reduced-motion preferences keep it still and retain the status text. Pointer clicks no longer restore a focus outline; keyboard activation restores focus with an underline.
 
-Refresh keeps reports, logs, and active work in the current server session. It does not start another audit or experiment. Use **Run audit** to collect fresh repository evidence. View restoration uses a one-use entry in the page's browser history; it does not change your saved defaults. Refresh is not a plugin update or backend restart: after installing a new plugin version, close and reopen it. Closing and reopening the canvas starts a new server session.
+When idle, Refresh uses the [Copilot SDK plugin APIs](https://github.com/github/copilot-sdk/blob/main/nodejs/src/generated/rpc.ts) to refresh the `copilot-repo-auditor` marketplace catalog, check its installed version, and update **only** `copilot-repo-auditor@copilot-repo-auditor` if needed. It verifies the installed version afterward and displays any manifest warnings. Repeated clicks share a pending update. New audits wait while installation is pending. During an audit, experiment, or report save, Refresh reconnects and defers the update check until you click again after work finishes.
+
+**Installing an update does not replace code already running in this Copilot session.** If a newer version was installed, the footer names both versions and asks you to start a **new Copilot session** and open Repository Auditor there. The version badge continues to show the running code. Refresh does not restart every extension in your session or discard the report you are viewing. History and settings survive the new session; download any Markdown/JSON reports you need before leaving. Use **Run audit** to collect fresh repository evidence.
+
+**Updating from 0.10.1 or earlier:** those versions only reload the page, so their Refresh button cannot install this fix. Update Repository Auditor once through **Copilot Customize**, then start a new Copilot session. From 0.10.2 onward, Refresh can request updates when the host supports the required SDK APIs. Older hosts show manual update guidance; standalone previews only reload the page. Network, permission, and install failures appear in the footer and **Show Logs**, with running/installed/catalog versions recorded when known.
 
 <details>
 <summary>Release history and How It Works</summary>
@@ -312,7 +316,7 @@ Refresh keeps reports, logs, and active work in the current server session. It d
 
 </details>
 
-Version summaries are recorded in [CHANGELOG.md](CHANGELOG.md) and bundled with the plugin. The version shown is the installed code's version, not a live update check.
+Version summaries are recorded in [CHANGELOG.md](CHANGELOG.md) and bundled with the running plugin. The version badge is not changed merely because a newer version was downloaded.
 
 ### Troubleshoot with logs
 

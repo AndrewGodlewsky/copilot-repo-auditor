@@ -1,6 +1,12 @@
 const EVENTS = {
   'session.started': ['info', 'Canvas session started.'],
   'page.loaded': ['info', 'Plugin page loaded; reconnecting to the current canvas session.'],
+  'plugin.update-started': ['info', 'Checking the installed plugin and refreshing its marketplace catalog.'],
+  'plugin.update-installing': ['info', 'Copilot is installing an update for Repository Auditor.'],
+  'plugin.update-complete': ['info', 'Installed plugin version verified; restartRequired indicates whether a new Copilot session is needed.'],
+  'plugin.update-failed': ['error', 'The plugin update could not be confirmed. Inspect the diagnostic error or update through Copilot Customize.'],
+  'plugin.update-deferred': ['info', 'Plugin update deferred while audit or experiment work is running; page reload remains available.'],
+  'plugin.update-unavailable': ['info', 'This host does not expose the required plugin update APIs. Use Copilot Customize to update the plugin.'],
   'history.saved': ['info', 'Audit report saved to local history.'],
   'history.save-failed': ['error', 'Audit report could not be saved to local history; the live report remains available for download.'],
   'history.list-failed': ['error', 'Saved audit history could not be listed.'],
@@ -104,6 +110,9 @@ export function createDiagnostics(limit = 500) {
       if (CODES.has(code) || code === 'REVIEW_FORMAT_UNSUPPORTED') entry.code = code;
       if (Number.isInteger(status) && status >= 400 && status <= 599) entry.status = status;
       for (const key of NUMBERS) if (Number.isSafeInteger(metadata[key]) && metadata[key] >= 0) entry[key] = metadata[key];
+      for (const key of ['runningVersion', 'installedVersion', 'latestVersion']) if (typeof metadata[key] === 'string' && /^\d+\.\d+\.\d+$/.test(metadata[key])) entry[key] = metadata[key];
+      if (typeof metadata.restartRequired === 'boolean') entry.restartRequired = metadata.restartRequired;
+      if (Number.isSafeInteger(metadata.warningCount) && metadata.warningCount >= 0) entry.warningCount = metadata.warningCount;
       if (['started', 'complete', 'failed', 'cancelled', 'fallback'].includes(metadata.outcome)) entry.outcome = metadata.outcome;
       if (['not-run', 'running', 'complete', 'incomplete', 'failed', 'cancelled'].includes(metadata.reviewState)) entry.reviewState = metadata.reviewState;
       if (['json-schema', 'prompt-json'].includes(metadata.responseFormat)) entry.responseFormat = metadata.responseFormat;

@@ -15,7 +15,7 @@
     <button id="theme-toggle" class="theme-toggle" type="button" aria-label="Switch to dark mode" disabled><svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><circle cx="12" cy="12" r="8"/><path d="M12 4A8 8 0 0 1 12 20Z"/></svg><span>Dark mode</span></button>
   </header>
   <main>
-    <section class="intro" aria-labelledby="intro-title"><div><h1 id="intro-title">Prepare your repository for AI development.</h1><p>Give agents the context, setup, and checks to make useful, maintainable changes.</p></div><button class="text-button" id="demo">Explore demo report</button></section>
+    <section class="intro" aria-labelledby="intro-title"><div><h1 id="intro-title">Prepare your repository for AI development.</h1><p>Give agents the context, setup, and checks to make useful, maintainable changes.</p></div></section>
     <p id="settings-status" class="settings-status" role="status" hidden></p>
     <form id="audit-form" class="audit-form">
       <label for="repo-url">GitHub repository URL</label>
@@ -30,7 +30,7 @@
         <p>Run a separate context experiment on the repository URL above. Copilot prepares executable checks, then runs three fresh trials with full, domain-only, and minimal guidance. A different model grades the results blind.</p>
         <div class="experiment-fields"><label>Actor model<select id="experiment-model" disabled><option value="">Available in Copilot desktop</option></select></label><label>Judge model<select id="judge-model" disabled><option value="">Choose a different model</option></select></label><label>Local Docker image<input id="experiment-image" value="node:24-bookworm-slim" required autocomplete="off"></label></div>
         <p class="help">Requires a running Linux Docker engine and a preinstalled image with Node 24+ and your repo's dependencies. Commands run offline in disposable containers. No changes are pushed to the audited repo. Nine or eighteen trials plus planning and judging can take tens of minutes and use substantial Copilot credits.</p>
-        <div class="experiment-actions"><button class="primary" id="experiment-run" disabled>Run isolated experiment</button><button id="experiment-demo" type="button">Explore experiment demo</button></div>
+        <div class="experiment-actions"><button class="primary" id="experiment-run" disabled>Run isolated experiment</button></div>
         <p class="help" id="experiment-help">Choose two available Copilot models. The result is a scorecard and a proposed patch for review.</p>
       </form>
     </details>
@@ -51,7 +51,7 @@
   <footer class="plugin-footer"><nav aria-label="Plugin tools">
     <a href="https://github.com/AndrewGodlewsky/copilot-repo-auditor" target="_blank" rel="noopener noreferrer">Repository Auditor</a>
     <button id="releases-open" type="button" aria-haspopup="dialog" aria-label="Release history">Version</button>
-    <button id="page-refresh" type="button" title="Reload the plugin page and reconnect, keeping your place"><span aria-hidden="true">↻</span> Refresh</button>
+    <button id="page-refresh" type="button" title="Reload and reconnect, keeping your place; check for plugin updates when idle"><span class="refresh-icon" aria-hidden="true">↻</span> Refresh</button>
     <button id="settings-open" type="button" aria-haspopup="dialog">Settings</button>
     <button id="history-open" type="button" aria-haspopup="dialog">History</button>
     <button id="logs-open" type="button" aria-haspopup="dialog">Show Logs</button>

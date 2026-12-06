@@ -1,4 +1,5 @@
 import { REPOSITORY_URL, RELEASES, VERSION } from './releases.mjs';
+import { refreshStatus } from './page-refresh.js';
 const $ = selector => document.querySelector(selector);
 export function setupToolbar({ api, reload }) {
   $('#releases-open').textContent = `v${VERSION}`;
@@ -9,17 +10,16 @@ export function setupToolbar({ api, reload }) {
   $('#feedback-link').href = feedback.href;
   for (const release of RELEASES) {
     const article = document.createElement('article'), heading = document.createElement('h3'), date = document.createElement('time'), summary = document.createElement('p');
-    heading.textContent = `v${release.version}${release.version === VERSION ? ' · Installed' : ''}`;
+    heading.textContent = `v${release.version}${release.version === VERSION ? ' · Running' : ''}`;
     date.dateTime = release.date; date.textContent = release.date; summary.textContent = release.summary;
     article.append(heading, date, summary); $('#release-list').append(article);
   }
   for (const id of ['releases', 'how']) $(`#${id}-open`).addEventListener('click', () => $(`#${id}-dialog`).showModal());
   for (const button of document.querySelectorAll('[data-close-dialog]')) button.addEventListener('click', () => button.closest('dialog').close());
-  $('#page-refresh').addEventListener('click', () => {
+  $('#page-refresh').addEventListener('click', async event => {
     const button = $('#page-refresh'); button.disabled = true;
-    $('#refresh-status').textContent = 'Reloading plugin…';
-    try { reload(); }
-    catch { button.disabled = false; $('#refresh-status').textContent = 'Could not reload while preserving your place. Try again or close and reopen the plugin.'; }
+    try { await reload({ keyboard: event.detail === 0 }); }
+    catch { button.disabled = false; refreshStatus('Could not reload while preserving your place. Try again or close and reopen the plugin.'); }
   });
   let timer, copyText = '', generation = 0;
   const logError = message => { $('#logs-error').textContent = message; $('#logs-error').hidden = !message; };

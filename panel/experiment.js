@@ -10,7 +10,6 @@ export function setupExperiment({ api, refresh, error }) {
     event.preventDefault(); error('');
     try { await api('experiment', { url: $('#repo-url').value.trim(), model: $('#experiment-model').value, judgeModel: $('#judge-model').value, image: $('#experiment-image').value.trim(), execute: true }); await refresh(); } catch (e) { error(e.message); }
   });
-  $('#experiment-demo').addEventListener('click', async () => { try { await api('experiment-demo', {}); await refresh(); $('#experiment-report').scrollIntoView({ block: 'start' }); } catch (e) { error(e.message); } });
   return {
     setModels(models, preferences) {
       modelsAvailable = models.length > 1;
@@ -22,7 +21,7 @@ export function setupExperiment({ api, refresh, error }) {
       $('#experiment-help').textContent = !modelsAvailable ? 'Two different available Copilot models are required for independent judging.' : [selected.actor, selected.judge].some(id => !models.some(m => m.id === id)) ? 'A saved model is unavailable. Select an available model for this run or update Settings.' : 'Saved defaults are selected. You can override them for this experiment.';
     },
     render(state, busy, keepDetails = false) {
-      $('#experiment-run').disabled = busy || !modelsAvailable; $('#experiment-demo').disabled = busy;
+      $('#experiment-run').disabled = busy || !modelsAvailable;
       const r = state.experiment, next = JSON.stringify(r); if (next === key) return; key = next;
       const element = $('#experiment-report'); element.hidden = !r; if (!r) { element.replaceChildren(); return; }
       const details = keepDetails ? captureDetails(element) : {};

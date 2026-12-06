@@ -19,7 +19,7 @@ const settingsDirectory = await mkdtemp(join(tmpdir(), 'repo-auditor-ui-'));
 assert.ok(relative(tmpdir(), settingsDirectory).startsWith('repo-auditor-ui-'));
 const historyStore = createHistoryStore(join(settingsDirectory, 'history'));
 const server = await startServer({ demo: true, historyStore, settingsStore: createSettingsStore(join(settingsDirectory, 'preview.json')) });
-let browser, settingsServer, progressServer;
+let browser, settingsServer, progressServer, updateServer, releaseUpdate;
 try {
   browser = await chromium.launch({ executablePath, headless: true });
   const page = await browser.newPage({ viewport: { width: 1440, height: 1180 }, deviceScaleFactor: 1, reducedMotion: 'reduce', colorScheme: 'light' });
@@ -32,17 +32,21 @@ try {
     page.on('request', track);
     try {
       await Promise.all([page.waitForEvent('load'), page.getByRole('button', { name: 'Refresh', exact: true }).click()]);
-      await page.getByText('Plugin reloaded and reconnected.', { exact: true }).waitFor();
+      await page.waitForFunction(() => document.querySelector('#refresh-status').textContent.length > 0 && document.querySelector('#page-refresh').getAttribute('aria-busy') === 'false');
       assert.ok(requests.some(r => r.type === 'document'), 'Refresh must reload the document');
       for (const path of ['app.js', 'api/state', 'api/settings', 'api/models']) assert.ok(requests.some(r => r.url.endsWith(`/${path}`)), `Refresh must fetch ${path}`);
-      assert.equal(requests.some(r => r.method === 'POST'), false, 'Refresh must not submit an audit, experiment, or settings');
+      assert.ok(requests.some(r => r.method === 'POST' && r.url.endsWith('/api/plugin-refresh')), 'Refresh must request a plugin update check');
+      assert.equal(requests.some(r => r.method === 'POST' && !r.url.endsWith('/api/plugin-refresh')), false, 'Refresh must not submit an audit, experiment, or settings');
       assert.deepEqual(await page.locator('details[data-view-key]').evaluateAll(els => els.map(el => [el.dataset.viewKey, el.open])), details, 'Refresh must retain expanded and collapsed sections');
-      assert.ok(Math.abs(await page.locator('.plugin-footer').evaluate(el => el.getBoundingClientRect().top) - top) < 2, 'Refresh must keep the footer in place');
-      assert.equal(await page.evaluate(() => document.activeElement.id), 'page-refresh', 'Refresh must retain keyboard focus without scrolling');
+      const restoredTop = await page.locator('.plugin-footer').evaluate(el => el.getBoundingClientRect().top);
+      assert.ok(Math.abs(restoredTop - top) < 2, `Refresh must keep the footer in place (${top} to ${restoredTop}; ${await page.locator('#refresh-status').textContent()})`);
+      assert.notEqual(await page.evaluate(() => document.activeElement.id), 'page-refresh', 'Pointer refresh must not restore a focus ring');
+      assert.equal(await page.locator('#page-refresh').evaluate(el => getComputedStyle(el).outlineStyle), 'none');
       assert.equal(await page.evaluate(() => history.state?.repoAuditorRefresh), undefined, 'Restore data must be consumed once');
     } finally { page.off('request', track); }
   }
-  await page.goto(server.url); await page.getByRole('heading', { name: 'AI development readiness', exact: true }).waitFor();
+  await page.goto(server.url);
+  assert.equal(await page.getByRole('button', { name: /Explore.*demo/ }).count(), 0, 'Production UI must have no demo launch buttons'); await page.getByRole('heading', { name: 'AI development readiness', exact: true }).waitFor();
   await page.locator('.brandmark').evaluate(image => image.decode());
   assert.ok(await page.locator('.brandmark').evaluate(image => image.naturalWidth > 0 && image.naturalWidth === image.naturalHeight));
   assert.equal(await page.locator('.score-number strong').textContent(), '88');
@@ -121,17 +125,17 @@ try {
   assert.ok(await page.getByText('Read-only inspection: repository code, setup commands, and tests were not executed.', { exact: true }).isVisible());
   await page.getByLabel('GitHub repository URL').fill('https://evil.test/a/b'); await page.getByRole('button', { name: 'Run audit', exact: true }).click();
   await page.getByRole('alert').filter({ hasText: 'Use a repository root URL' }).waitFor();
-  await page.getByRole('button', { name: 'Explore demo report' }).click();
+  await page.request.post(`${server.url}api/demo`, { data: {} }); await page.reload();
   await page.getByRole('heading', { name: 'AI development readiness', exact: true }).waitFor();
   await page.getByLabel('GitHub repository URL').fill('');
   const loadsBefore = (await (await page.request.get(`${server.url}api/logs`)).json()).entries.filter(e => e.event === 'page.loaded').length;
   await Promise.all([page.waitForEvent('load'), page.getByRole('button', { name: 'Refresh', exact: true }).click()]);
-  await page.getByText('Plugin reloaded and reconnected.', { exact: true }).waitFor();
+  await page.waitForFunction(() => document.querySelector('#refresh-status').textContent.length > 0 && document.querySelector('#page-refresh').getAttribute('aria-busy') === 'false');
   assert.equal((await (await page.request.get(`${server.url}api/logs`)).json()).entries.filter(e => e.event === 'page.loaded').length, loadsBefore + 1, 'Standalone refresh must be logged');
   await page.locator('footer').screenshot({ path: fileURLToPath(new URL('../docs/images/plugin-toolbar.png', import.meta.url)) });
   await page.locator('#releases-open').click();
   assert.equal(await page.locator('#release-list article').count(), RELEASES.length);
-  assert.ok(await page.getByRole('heading', { name: `v${VERSION} · Installed`, exact: true }).isVisible());
+  assert.ok(await page.getByRole('heading', { name: `v${VERSION} · Running`, exact: true }).isVisible());
   await page.locator('#releases-dialog').screenshot({ path: fileURLToPath(new URL('../docs/images/plugin-releases.png', import.meta.url)) });
   await page.keyboard.press('Escape'); assert.equal(await page.evaluate(() => document.activeElement.id), 'releases-open');
   await page.getByRole('button', { name: 'How It Works', exact: true }).click();
@@ -154,7 +158,7 @@ try {
   await page.screenshot({ path: fileURLToPath(new URL('../docs/images/audit-mobile.png', import.meta.url)), fullPage: true });
   await page.setViewportSize({ width: 1440, height: 1180 });
   await page.getByText('Test whether your instructions help', { exact: true }).click();
-  await page.getByRole('button', { name: 'Explore experiment demo', exact: true }).click();
+  await page.request.post(`${server.url}api/experiment-demo`, { data: {} }); await page.reload();
   await page.getByRole('heading', { name: 'Keep Minimal root only', exact: true }).waitFor();
   assert.equal(await page.locator('.experiment-table tbody tr').count(), 3);
   assert.ok(await page.getByText('Never exposed in these trials', { exact: true }).isVisible());
@@ -206,6 +210,13 @@ try {
   const beforeRefreshTop = await page.locator('.plugin-footer').evaluate(el => el.getBoundingClientRect().top);
   await Promise.all([page.waitForEvent('load'), page.getByRole('button', { name: 'Refresh', exact: true }).click()]);
   await modelsStarted;
+  assert.equal(await page.locator('#page-refresh').getAttribute('aria-busy'), 'true', 'Refresh remains busy while reconnecting to models');
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
+  await page.locator('html').evaluate(el => el.dataset.reduceMotion = 'false');
+  assert.equal(await page.locator('.refresh-icon').evaluate(el => getComputedStyle(el).animationName), 'refresh-spin');
+  await page.locator('html').evaluate(el => el.dataset.reduceMotion = 'true');
+  assert.equal(await page.locator('.refresh-icon').evaluate(el => getComputedStyle(el).animationName), 'none');
+  await page.emulateMedia({ reducedMotion: 'reduce' });
   assert.equal(await page.locator('html').getAttribute('data-text-size'), 'extra-large', 'Reading preferences must not wait for Copilot models');
   assert.equal(await page.locator('html').getAttribute('data-theme'), 'dark', 'Color theme must not wait for Copilot models');
   assert.equal(await page.locator('html').getAttribute('data-reduce-motion'), 'true');
@@ -285,6 +296,41 @@ try {
   assert.ok(await page.getByText('Your saved default model is unavailable. Choose an available model for this run or update Settings.', { exact: true }).isVisible());
   assert.equal(await page.locator('#model').inputValue(), 'example-b');
   const progressSnapshot = { repository: { fullName: 'example/progress', url: 'https://github.com/example/progress', sha: 'a'.repeat(40), private: false, branch: 'main' }, entries: [{ path: 'AGENTS.md', type: 'blob' }], files: [{ path: 'AGENTS.md', content: 'Run npm test.', truncated: false }], ci: { available: false, runs: [] }, coverage: { treeComplete: true, skipped: [], limit: 60 }, capturedAt: new Date().toISOString() };
+  let installedVersion = VERSION, updateCalls = 0, catalogCalls = 0;
+  const updateHeld = new Promise(resolve => { releaseUpdate = resolve; });
+  updateServer = await startServer({ historyStore, settingsStore: createSettingsStore(join(settingsDirectory, 'updates.json')), parent: { rpc: {
+    model: { list: async () => ({ list: [] }) }, plugins: {
+      list: async () => ({ plugins: [{ name: 'copilot-repo-auditor', marketplace: 'copilot-repo-auditor', version: installedVersion }] }),
+      marketplaces: { refresh: async () => { catalogCalls++; await updateHeld; return { results: [{ name: 'copilot-repo-auditor', success: true }] }; } },
+      checkUpdate: async () => ({ updateAvailable: installedVersion !== '99.0.0', latestVersion: '99.0.0' }),
+      update: async () => { updateCalls++; installedVersion = '99.0.0'; return { newVersion: installedVersion, warnings: [] }; },
+    },
+  } } });
+  await page.goto(updateServer.url);
+  await page.waitForFunction(() => !document.querySelector('#run').disabled);
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
+  await Promise.all([page.waitForEvent('load'), page.getByRole('button', { name: 'Refresh', exact: true }).click()]);
+  await page.getByText('Checking for a plugin update…', { exact: true }).waitFor();
+  assert.equal(await page.locator('.refresh-icon').evaluate(el => getComputedStyle(el).animationName), 'refresh-spin');
+  assert.equal(await page.locator('#run').isDisabled(), true);
+  await Promise.all([page.waitForEvent('load'), page.getByRole('button', { name: 'Refresh', exact: true }).click()]);
+  await page.getByText('Checking for a plugin update…', { exact: true }).waitFor();
+  assert.equal(catalogCalls, 1, 'Repeated Refresh must share the pending update');
+  releaseUpdate();
+  await page.getByText(`v99.0.0 is installed. This page is running v${VERSION}; start a new Copilot session to activate the update.`, { exact: true }).waitFor();
+  assert.equal(updateCalls, 1); assert.equal(await page.locator('#releases-open').textContent(), `v${VERSION}`);
+  assert.equal(await page.locator('#page-refresh').getAttribute('aria-busy'), 'false');
+  await page.route('**/api/plugin-refresh', route => route.abort());
+  await Promise.all([page.waitForEvent('load'), page.getByRole('button', { name: 'Refresh', exact: true }).click()]);
+  await page.getByText('Page reloaded. The update request could not be confirmed; try Refresh again.', { exact: true }).waitFor();
+  await page.unroute('**/api/plugin-refresh');
+  await page.locator('#page-refresh').focus();
+  await Promise.all([page.waitForEvent('load'), page.keyboard.press('Enter')]);
+  await page.waitForFunction(() => document.querySelector('#page-refresh').getAttribute('aria-busy') === 'false');
+  assert.equal(await page.evaluate(() => document.activeElement.id), 'page-refresh');
+  assert.equal(await page.locator('#page-refresh').evaluate(el => getComputedStyle(el).outlineStyle), 'none');
+  assert.equal(await page.locator('#page-refresh').evaluate(el => getComputedStyle(el).textDecorationLine), 'underline');
+  await page.emulateMedia({ reducedMotion: 'reduce' });
   let finishReview, finishInspection, holdInspection = true, omitAll = false, reviewCalls = 0;
   progressServer = await startServer({ historyStore, settingsStore: createSettingsStore(join(settingsDirectory, 'progress.json')), parent: { rpc: { model: { list: async () => ({ list: [{ id: 'fixture-model', provider: { kind: 'copilot' } }] }) } } }, collect: async (_url, { signal }) => holdInspection ? new Promise((resolve, reject) => { finishInspection = () => resolve(progressSnapshot); signal.addEventListener('abort', () => reject(signal.reason), { once: true }); }) : progressSnapshot, review: async (_parent, _model, _prompt, { signal }) => { reviewCalls++; return omitAll ? JSON.stringify({ summary: 'Fixture omitted its assessments.', findings: [] }) : new Promise((resolve, reject) => { finishReview = resolve; signal.addEventListener('abort', () => reject(signal.reason), { once: true }); }); } });
   await page.goto(progressServer.url);
@@ -333,7 +379,7 @@ try {
   await page.getByText('Completing missing AI assessments', { exact: false }).waitFor();
   assert.equal(await page.locator('.finding').first().getAttribute('open'), null, 'Live review updates during reconnection must preserve restored detail choices');
   finishModelRefresh();
-  await page.getByText('Plugin reloaded and reconnected.', { exact: true }).waitFor();
+  await page.waitForFunction(() => document.querySelector('#refresh-status').textContent.length > 0 && document.querySelector('#page-refresh').getAttribute('aria-busy') === 'false');
   await page.unroute('**/api/models');
   assert.equal(await page.locator('.finding').count(), 6);
   assert.ok(await page.getByText('Some AI output was excluded.', { exact: true }).isVisible());
@@ -444,11 +490,11 @@ try {
   assert.equal(await page.locator('#repo-url').inputValue(), 'https://github.com/example/progress');
   await page.unroute('**/api/state');
   await Promise.all([page.waitForEvent('load'), page.getByRole('button', { name: 'Refresh', exact: true }).click()]);
-  await page.getByText('Plugin reloaded and reconnected.', { exact: true }).waitFor();
+  await page.waitForFunction(() => document.querySelector('#refresh-status').textContent.length > 0 && document.querySelector('#page-refresh').getAttribute('aria-busy') === 'false');
   assert.equal(await page.locator('#model').inputValue(), 'fixture-model'); assert.equal(await page.locator('#ai').isChecked(), true);
   assert.equal(await page.getByRole('button', { name: 'Score breakdown', exact: true }).getAttribute('aria-pressed'), 'true');
   assert.equal(await page.locator('.score-check').first().getAttribute('open'), '', 'Failed reconnect retries must preserve pending detail choices');
   assert.equal(reviewCalls, callsBeforeReconnect);
   assert.deepEqual(errors, []);
   console.log('Brave UI checks passed: reports, checklist, toolbar, dialogs, saved preferences, full page refresh preserving views/position/overrides, reload requests and logs, active-review reconnection without duplicate runs, reconnect errors, persistent audit history, saved HTML downloads, offline HTML rendering, explicit removal, real-stage progress, cancellation, keyboard focus, and narrow layouts; fifteen screenshots captured. Model choices and responses are fixtures.');
-} finally { await browser?.close(); await progressServer?.close(); await settingsServer?.close(); await server.close(); await rm(settingsDirectory, { recursive: true, force: true }); }
+} finally { releaseUpdate?.(); await browser?.close(); await updateServer?.close(); await progressServer?.close(); await settingsServer?.close(); await server.close(); await rm(settingsDirectory, { recursive: true, force: true }); }

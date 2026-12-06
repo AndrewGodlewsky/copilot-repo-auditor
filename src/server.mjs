@@ -12,6 +12,7 @@ import { createSettingsStore } from './settings.mjs';
 import { DEFAULT_PREFERENCES, preferredModels } from './preferences.mjs';
 import { createDiagnostics, diagnosticError } from './diagnostics.mjs';
 import { VERSION } from './releases.mjs';
+import { createPluginUpdater } from './plugin-update.mjs';
 import { htmlReport } from './html-report.mjs';
 import { createHistoryStore } from './history.mjs';
 
@@ -26,6 +27,7 @@ export async function startServer({ parent, demo = false, collect = collectRepos
   let active, closed = false, settingsRevision = 0; const settingsWrites = new Set(), historyWrites = new Set();
   const saved = await settingsStore.load();
   const logs = createDiagnostics(); let run = 0;
+  const pluginUpdater = createPluginUpdater(parent, { record: (event, details) => logs.record(event, details) });
   logs.record('session.started', { platform: process.platform, arch: process.arch, nodeVersion: process.versions.node }); if (saved.warning) logs.record('settings.warning');
   const state = { phase: 'idle', message: 'Ready to inspect a repository', report: demo ? demoReport() : null, experiment: null, error: '', models: [], aiAvailable: !!parent, modelError: '', demo, settings: saved.settings, settingsWarning: saved.warning, history: { state: 'idle' } };
   const assets = new Map(await Promise.all(['index.html', 'app.css', 'app.js', 'experiment.js', 'experiment.css', 'settings.js', 'settings.css', 'toolbar.js', 'toolbar.css', 'readiness.js', 'readiness.css', 'appearance.css', 'activity.js', 'theme.js', 'page-refresh.js', 'history.js', 'history.css'].map(async name => [name, await readFile(new URL(`../panel/${name}`, import.meta.url))])));
@@ -33,7 +35,7 @@ export async function startServer({ parent, demo = false, collect = collectRepos
   assets.set('releases.mjs', await readFile(new URL('./releases.mjs', import.meta.url)));
   assets.set('assessment.mjs', await readFile(new URL('./assessment.mjs', import.meta.url)));
   assets.set('repo-auditor.png', await readFile(new URL('../assets/repo-auditor.png', import.meta.url)));
-  const publicState = () => ({ ...state, experiment: state.experiment ? { ...state.experiment, transcripts: undefined, registration: state.experiment.registration ? { ...state.experiment.registration, plan: undefined } : undefined, controls: undefined, patch: undefined, patchAvailable: state.experiment.state === 'complete' && state.experiment.patch !== null, transcriptCount: state.experiment.transcripts?.length || 0, trials: state.experiment.trials.map(({ diff, probes, ...trial }) => ({ ...trial, probesPassed: probes?.filter(p => p.passed).length, probeCount: probes?.length })) } : null });
+  const publicState = () => ({ ...state, pluginUpdate: pluginUpdater.snapshot(), experiment: state.experiment ? { ...state.experiment, transcripts: undefined, registration: state.experiment.registration ? { ...state.experiment.registration, plan: undefined } : undefined, controls: undefined, patch: undefined, patchAvailable: state.experiment.state === 'complete' && state.experiment.patch !== null, transcriptCount: state.experiment.transcripts?.length || 0, trials: state.experiment.trials.map(({ diff, probes, ...trial }) => ({ ...trial, probesPassed: probes?.filter(p => p.passed).length, probeCount: probes?.length })) } : null });
   async function experimentJob(input, signal) {
     let stage;
     try {
@@ -205,6 +207,12 @@ export async function startServer({ parent, demo = false, collect = collectRepos
         finally { settingsRevision++; settingsWrites.delete(write); }
       }
       if (route === 'api/cancel') { if (active) { state.message = 'Stopping active work and cleaning up'; logs.record('run.cancel-requested', { run }); } active?.controller.abort(); return send(200, { ok: true }); }
+      if (route === 'api/plugin-refresh') {
+        if (closed) return send(503, { error: 'Canvas is closing.' });
+        pluginUpdater.start({ busy: !!active });
+        return send(202, { ok: true });
+      }
+      if (pluginUpdater.busy) return send(409, { error: 'A plugin update is in progress. Wait for it to finish before starting an audit.' });
       if (active) return send(409, { error: 'An audit is already running. Cancel it or wait for completion.' });
       if (route === 'api/demo') { Object.assign(state, { report: demoReport(), phase: 'complete', demo: true, error: '', message: 'Synthetic demo loaded', history: { state: 'idle' } }); logs.record('demo.loaded'); return send(200, publicState()); }
       if (route === 'api/experiment-demo') { Object.assign(state, { experiment: demoExperiment(), phase: 'complete', error: '', message: 'Synthetic experiment loaded' }); logs.record('demo.loaded'); return send(200, publicState()); }
@@ -240,6 +248,6 @@ export async function startServer({ parent, demo = false, collect = collectRepos
   await new Promise((resolve, reject) => { server.once('error', reject); server.listen(0, '127.0.0.1', resolve); });
   return { url: `http://127.0.0.1:${server.address().port}${prefix}`, close: async () => {
     closed = true; const job = active; job?.controller.abort(); server.closeAllConnections();
-    await Promise.all([job?.promise, ...settingsWrites, ...historyWrites, new Promise(resolve => server.close(resolve))]);
+    await Promise.all([job?.promise, pluginUpdater.settled(), ...settingsWrites, ...historyWrites, new Promise(resolve => server.close(resolve))]);
   } };
 }

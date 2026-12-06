@@ -14,7 +14,7 @@ const slug = status => status.toLowerCase().replaceAll(' ', '-');
 const badge = status => `<span class="badge ${slug(status)}">${escape(status)}</span>`;
 const refreshView = takeRefreshView();
 restoreReadingView(refreshView);
-if (refreshView) refreshStatus('Reconnecting…');
+if (refreshView) refreshStatus('Reconnecting…', true);
 let state, tab = refreshView?.tab || 'overview', category = refreshView?.category || '', reportKey = '', polling, models = [], initialized = false, viewRestored = false;
 async function api(path, data) {
   const response = await fetch(`api/${path}`, data === undefined ? {} : { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(data) });
@@ -58,23 +58,23 @@ function renderReport(keepDetails = false) {
 async function refresh() {
   try {
     const previousRun = state?.runStartedAt;
-    state = await api('state'); const busy = ['inspecting', 'reviewing', 'experimenting'].includes(state.phase) || state.history?.state === 'saving';
+    state = await api('state'); const busy = ['inspecting', 'reviewing', 'experimenting'].includes(state.phase) || state.history?.state === 'saving' || ['checking', 'installing'].includes(state.pluginUpdate?.state);
     renderActivity(state);
-    $('#run').disabled = busy || !initialized; $('#cancel').hidden = !['inspecting', 'reviewing', 'experimenting'].includes(state.phase); $('#demo').disabled = busy;
+    if (initialized) showRefreshStatus();
+    $('#run').disabled = busy || !initialized; $('#cancel').hidden = !['inspecting', 'reviewing', 'experimenting'].includes(state.phase);
     experimentUI.render(state, busy, previousRun === state.runStartedAt);
     error(state.error);
     historyUI.update(state);
     const key = JSON.stringify(state.report); if (key !== reportKey) { reportKey = key; renderReport(previousRun === state.runStartedAt); }
     $('#empty').hidden = busy || !!state.report;
     clearTimeout(polling); if (busy) polling = setTimeout(refresh, 700);
-  } catch (e) { disconnectActivity(); error(`The canvas connection was lost. Close and reopen Repository Auditor. ${e.message}`); }
+  } catch (e) { disconnectActivity(); refreshStatus('Connection lost. Try Refresh again or reopen Repository Auditor.'); error(`The canvas connection was lost. Close and reopen Repository Auditor. ${e.message}`); }
 }
 $('#audit-form').addEventListener('submit', async event => {
   event.preventDefault(); error('');
   try { await api('audit', { url: $('#repo-url').value.trim(), ai: $('#ai').checked, model: $('#model').value }); tab = state.settings.defaultView; category = ''; await refresh(); } catch (e) { error(e.message); }
 });
 $('#cancel').addEventListener('click', async () => { try { await api('cancel', {}); await refresh(); } catch (e) { error(e.message); } });
-$('#demo').addEventListener('click', async () => { try { await api('demo', {}); tab = state.settings.defaultView; category = ''; reportKey = ''; await refresh(); } catch (e) { error(e.message); } });
 $('#report').addEventListener('click', event => {
   const target = event.target.closest('button[data-tab],button[data-category]'); if (!target) return;
   category = target.dataset.category || ''; tab = category ? 'findings' : target.dataset.tab; renderReport();
@@ -102,7 +102,14 @@ function applyPreferences(preferences, reading = true) {
 const settingsUI = setupSettings({ api, onSaved: applyPreferences });
 const historyUI = setupHistory({ api, onChange: refresh });
 const themeUI = setupTheme({ api, onSaved: preferences => { state.settings = preferences; }, onError: error });
-setupToolbar({ api, reload: () => reloadPage({ tab, category }, { pending: initialized ? null : refreshView, restored: viewRestored }) });
+function showRefreshStatus() {
+  const update = state?.pluginUpdate;
+  const pending = ['checking', 'installing'].includes(update?.state);
+  if (refreshView?.updateRequestFailed && !pending) refreshStatus('Page reloaded. The update request could not be confirmed; try Refresh again.');
+  else if (update?.state && update.state !== 'idle') refreshStatus([update.message, ...(update.warnings || [])].join(' '), pending);
+  else if (refreshView) refreshStatus('Page reloaded and reconnected.');
+}
+setupToolbar({ api, reload: details => reloadPage({ tab, category, ...details }, { pending: initialized ? null : refreshView, restored: viewRestored, refresh: () => api('plugin-refresh', {}) }) });
 await refresh();
 if (state) {
   applyReadingPreferences(state.settings, refreshView);
@@ -112,7 +119,9 @@ if (state) {
   await new Promise(requestAnimationFrame);
   restorePosition(refreshView);
   viewRestored = true;
-  const restoredY = scrollY;
+  let interacted = false;
+  const reconnectEvents = new AbortController();
+  for (const event of ['pointerdown', 'wheel', 'touchstart', 'keydown']) window.addEventListener(event, () => { interacted = true; }, { passive: true, signal: reconnectEvents.signal });
   if (state.aiAvailable) {
     const result = await api('models').catch(() => ({ models: [], error: 'Could not load Copilot models.' }));
     models = result.models; state.modelError = result.error;
@@ -120,10 +129,12 @@ if (state) {
   const choices = refreshView && { ...refreshView, ai: $('#ai').checked, values: { ...refreshView.values, 'experiment-image': $('#experiment-image').value } };
   settingsUI.setModels(models); applyPreferences(state.settings, false);
   restoreRunChoices(choices, models);
+  reconnectEvents.abort();
   if (refreshView) {
-    refreshStatus('Plugin reloaded and reconnected.');
-    if (Math.abs(scrollY - restoredY) < 2) restorePosition(refreshView, false);
+    showRefreshStatus();
+    if (!interacted) restorePosition(refreshView, false);
   }
-  initialized = true; $('#run').disabled = ['inspecting', 'reviewing', 'experimenting'].includes(state.phase) || state.history?.state === 'saving';
+  const busy = ['inspecting', 'reviewing', 'experimenting'].includes(state.phase) || state.history?.state === 'saving' || ['checking', 'installing'].includes(state.pluginUpdate?.state);
+  initialized = true; $('#run').disabled = busy; experimentUI.render(state, busy, true);
   if (state.settingsWarning) { $('#settings-status').textContent = state.settingsWarning; $('#settings-status').hidden = false; }
 } else if (refreshView) refreshStatus('Could not reconnect. Try Refresh again or close and reopen the plugin.');

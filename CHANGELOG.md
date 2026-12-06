@@ -2,7 +2,13 @@
 
 These notes record versions published to the marketplace's `main` branch. The installed plugin displays the same summaries in its **Release history** popup. Version numbers do not imply a separate GitHub Release or tag.
 
-## 0.10.1 ? 2026-12-06
+## 0.10.2 — 2026-12-06
+
+Removed demo launch buttons and added an animated Refresh icon without the pointer focus outline. Refresh now checks and installs Repository Auditor updates through Copilot when idle, preserves your place, and distinguishes installed updates from the version running in the current session.
+
+Active audits defer installation; repeated refresh clicks share an update request. A verified newer installation prompts a new Copilot session for activation, and failures include update diagnostics. Keyboard focus uses an underline, reduced motion is respected, and longer status messages no longer shift the footer on narrow screens. Users on 0.10.1 or earlier need one update through Copilot Customize to obtain this behavior.
+
+## 0.10.1 — 2026-12-06
 
 AI response validation now preserves valid assessments across malformed or excessive sections. Added SDK structured output, one bounded repair attempt for unreadable responses, and precise section type/count diagnostics without weakening evidence requirements.
 
