@@ -2,6 +2,10 @@
 
 These notes record versions published to the marketplace's `main` branch. The installed plugin displays the same summaries in its **Release history** popup. Version numbers do not imply a separate GitHub Release or tag.
 
+## 0.7.1 — 2026-12-05
+
+Adopted the teal open-circle checkmark for the plugin icon and report header, with refreshed README screenshots.
+
 ## 0.7.0 — 2026-12-05
 
 Clarified AI development readiness across coding agents. Removed the separate Copilot-format readiness category and focused qualitative review on project alignment, avoidable context cost, trustworthy feedback, and applicable production expectations.

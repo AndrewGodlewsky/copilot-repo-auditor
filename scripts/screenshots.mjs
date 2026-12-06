@@ -20,6 +20,8 @@ try {
   const page = await browser.newPage({ viewport: { width: 1440, height: 1180 }, deviceScaleFactor: 1, reducedMotion: 'reduce' });
   const errors = []; page.on('pageerror', e => errors.push(e.message));
   await page.goto(server.url); await page.getByRole('heading', { name: 'AI development readiness', exact: true }).waitFor();
+  await page.locator('.brandmark').evaluate(image => image.decode());
+  assert.ok(await page.locator('.brandmark').evaluate(image => image.naturalWidth > 0 && image.naturalWidth === image.naturalHeight));
   assert.equal(await page.locator('.score-number strong').textContent(), '88');
   await page.waitForFunction(() => !document.querySelector('#run').disabled);
   const originalFontSize = await page.locator('.overview-summary').evaluate(el => parseFloat(getComputedStyle(el).fontSize));

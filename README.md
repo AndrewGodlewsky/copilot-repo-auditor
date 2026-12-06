@@ -1,5 +1,7 @@
 # Repository Auditor for AI development
 
+<img src="assets/repo-auditor.png" width="64" height="64" alt="Repository Auditor: a teal checkmark in an open circle">
+
 Give Repository Auditor a GitHub repository URL and get an **AI development readiness score from 0 to 100**. The central question is: **can an AI developer understand the intended outcome, make a maintainable change that fits the project, and verify it without unnecessary guessing, discovery, or retries?**
 
 The audit assesses the repository's preparation for development by AI across coding agents. It looks for accessible product and domain context, accurate instructions, reproducible setup, meaningful validation, and explicit constraints for production work. Useful context should help agents build the right thing; executable checks should expose mistakes before they reach users. The goal is better aligned changes with less avoidable effort as AI takes on more development work.
