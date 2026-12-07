@@ -270,18 +270,28 @@ export async function withVerifiedReviewSession(parent, model, { signal, runtime
       const auth = await parent.rpc.gitHubAuth.getStatus();
       secrets.push(auth?.login);
       if (privateRepository) requireAccount(sourceIdentity, auth, 'collector-to-copilot', 'sdk-auth');
+      else if (!auth?.isAuthenticated || typeof auth?.login !== 'string' || !auth.login.trim()) {
+        requireAccount(auth, auth, 'copilot-recheck', 'sdk-auth');
+      }
       return auth;
     });
     await request('sdk-models', async () => {
       const models = await listModels(parent);
       if (!models.some(m => m.id === model)) throw new Error('The selected Copilot model is no longer available. Reopen the report and select another model.');
     });
-    const { workspace, home } = await step('sdk-workspace', async () => {
+    const { workspace, home, tempDir } = await step('sdk-workspace', async () => {
       directory = await mkdtemp(join(tmpdir(), 'copilot-repo-audit-'));
-      const workspace = join(directory, 'workspace'), home = join(directory, 'home'); await mkdir(workspace); await mkdir(home);
-      return { workspace, home };
+      const workspace = join(directory, 'workspace'), home = join(directory, 'home'), tempDir = join(directory, 'tmp');
+      await mkdir(workspace); await mkdir(home); await mkdir(tempDir);
+      return { workspace, home, tempDir };
     });
-    const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => /^(PATH|PATHEXT|SYSTEMROOT|WINDIR|COMSPEC|TEMP|TMP|HOME|USERPROFILE|LOCALAPPDATA|APPDATA|XDG_CONFIG_HOME|XDG_CACHE_HOME|LANG|LC_ALL|GH_TOKEN|GITHUB_TOKEN|GH_HOST|GH_CONFIG_DIR|HTTPS_PROXY|HTTP_PROXY|ALL_PROXY|NO_PROXY|NODE_EXTRA_CA_CERTS|SSL_CERT_FILE|SSL_CERT_DIR)$/i.test(k)));
+    const env = {
+      ...Object.fromEntries(Object.entries(process.env).filter(([k]) => /^(PATH|PATHEXT|SYSTEMROOT|WINDIR|COMSPEC|HOME|USERPROFILE|LOCALAPPDATA|APPDATA|XDG_CONFIG_HOME|LANG|LC_ALL|GH_HOST|HTTPS_PROXY|HTTP_PROXY|ALL_PROXY|NO_PROXY|NODE_EXTRA_CA_CERTS|SSL_CERT_FILE|SSL_CERT_DIR)$/i.test(k))),
+      TEMP: tempDir,
+      TMP: tempDir,
+      TMPDIR: tempDir,
+      XDG_CACHE_HOME: join(home, 'cache'),
+    };
     await request('sdk-start', async () => {
       client = new sdk.CopilotClient({ mode: 'empty', runtime: sdk.RuntimeConnection.forSpawnedStdio({ path, args: ['--no-auto-update'], env, workingDirectory: workspace, baseDirectory: home }), github: { useLoggedInUser: true }, observability: { logLevel: 'error' }, plugins: { builtinDirectories: [] } });
       await client.start();

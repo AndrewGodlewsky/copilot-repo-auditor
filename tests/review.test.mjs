@@ -286,3 +286,30 @@ test('an account switch immediately before generation remains blocked with an ac
   await assert.rejects(reviewWithCopilot(f.parent,'test-model','private evidence',{runtime:f.runtime,privateRepository:true,sourceIdentity:{isAuthenticated:true,host:'github.com',login:'owner'}}),e=>e.code==='REVIEW_IDENTITY'&&e.identity.check==='copilot-recheck'&&e.identity.reason==='login-mismatch'&&/by this review attempt/.test(e.message));
   assert.equal(f.inspect().sent,false); assert.equal(f.inspect().stopped,true);
 });
+
+test('helper environment isolates TEMP/TMP/XDG_CACHE_HOME, strips ambient GH tokens, and public reviews fail fast when unauthenticated', async () => {
+  const prev = { GH_TOKEN: process.env.GH_TOKEN, GITHUB_TOKEN: process.env.GITHUB_TOKEN, GH_CONFIG_DIR: process.env.GH_CONFIG_DIR };
+  process.env.GH_TOKEN = 'ghp_ambient_cli_token';
+  process.env.GITHUB_TOKEN = 'ghp_ambient_github_token';
+  process.env.GH_CONFIG_DIR = '/tmp/ambient-gh-config';
+  let capturedRuntime;
+  try {
+    const base = runtimeFixture();
+    const runtime = async () => {
+      const r = await base.runtime();
+      return { ...r, sdk: { ...r.sdk, RuntimeConnection: { forSpawnedStdio: opts => { capturedRuntime = opts; return opts; } } } };
+    };
+    await reviewWithCopilot(base.parent, 'test-model', prepareReview(snapshot).prompt, { runtime });
+  } finally {
+    for (const [k, v] of Object.entries(prev)) if (v === undefined) delete process.env[k]; else process.env[k] = v;
+  }
+  assert.equal(capturedRuntime.env.GH_TOKEN, undefined);
+  assert.equal(capturedRuntime.env.GITHUB_TOKEN, undefined);
+  assert.equal(capturedRuntime.env.GH_CONFIG_DIR, undefined);
+  assert.match(capturedRuntime.env.TEMP, /copilot-repo-audit-/);
+  assert.equal(capturedRuntime.env.TEMP, capturedRuntime.env.TMP);
+  assert.match(capturedRuntime.env.XDG_CACHE_HOME, /copilot-repo-audit-/);
+  const unauth = runtimeFixture({ parentStatus: () => ({ isAuthenticated: false, host: 'github.com', login: null }) });
+  await assert.rejects(reviewWithCopilot(unauth.parent, 'test-model', prepareReview(snapshot).prompt, { runtime: unauth.runtime, privateRepository: false }), e => e.code === 'REVIEW_IDENTITY');
+  assert.equal(unauth.inspect().config, undefined);
+});
