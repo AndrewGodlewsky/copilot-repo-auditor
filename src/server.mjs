@@ -175,6 +175,7 @@ export async function startServer({ parent, demo = false, collect = collectRepos
     try {
       if (req.method === 'GET' && ['', 'index.html'].includes(route)) {
         logs.record('page.loaded');
+        pluginUpdater.checkPassive({ busy: !!active });
         const attrs = [
           state.settings.theme && state.settings.theme !== 'system' ? `data-theme="${state.settings.theme}"` : '',
           state.settings.textSize ? `data-text-size="${state.settings.textSize}"` : '',
@@ -285,7 +286,7 @@ export async function startServer({ parent, demo = false, collect = collectRepos
         if (!isLocalRepositoryTarget(input.url)) parseRepository(input.url, { allowedHosts: state.settings.allowedGitHubHosts });
         if (input.ai && (!parent || !state.models.some(m => m.id === input.model))) return send(400, { error: 'Select an available Copilot model, or turn off AI review.' });
         if (closed) return send(503, { error: 'Canvas is closing.' });
-        Object.assign(state, { report: null, phase: 'inspecting', runStartedAt: Date.now(), runIncludesAI: !!input.ai, error: '', message: 'Starting inspection', demo: false, history: { state: 'idle' } }); reportRevision++;
+        Object.assign(state, { phase: 'inspecting', runStartedAt: Date.now(), runIncludesAI: !!input.ai, error: '', message: 'Starting inspection', demo: false, history: { state: 'idle' } });
         logs.record('audit.started', { run: ++run, stage: 'inspection' });
         const controller = new AbortController(); active = { controller };
         active.promise = audit(input, controller.signal);

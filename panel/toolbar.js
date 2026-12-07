@@ -51,4 +51,12 @@ export function setupToolbar({ api, reload }) {
   let reported = false;
   const clientError = () => { if (!reported) { reported = true; api('client-error', {}).catch(() => {}); } };
   window.addEventListener('error', clientError); window.addEventListener('unhandledrejection', clientError);
+  return {
+    updateAvailable(availableVersion) {
+      if (availableVersion && availableVersion !== VERSION) {
+        $('#releases-open').textContent = `v${VERSION} · Update available`;
+        $('#releases-open').setAttribute('aria-label', `Version ${VERSION}, update v${availableVersion} available, release history`);
+      }
+    },
+  };
 }

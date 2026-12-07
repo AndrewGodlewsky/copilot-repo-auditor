@@ -5,7 +5,7 @@ const spec = `${name}@${name}`;
 const version = value => typeof value === 'string' && /^\d+\.\d+\.\d+$/.test(value) ? value : undefined;
 
 export function createPluginUpdater(parent, { runningVersion = VERSION, record = () => {}, timeoutMs = 30000 } = {}) {
-  let job, controller, state = { state: 'idle', runningVersion, message: '' };
+  let job, passiveJob, passiveChecked = false, controller, state = { state: 'idle', runningVersion, message: '' };
   const set = (status, message, extra = {}) => { state = { ...state, ...extra, state: status, message }; };
   const boundedRpc = (promise, label, signal) => new Promise((resolve, reject) => {
     let settled = false;
@@ -71,7 +71,22 @@ export function createPluginUpdater(parent, { runningVersion = VERSION, record =
       controller = new AbortController();
       job = update(controller.signal).finally(() => { job = undefined; controller = undefined; });
     },
+    checkPassive({ busy = false } = {}) {
+      if (job || passiveJob || passiveChecked || busy) return;
+      const api = parent?.rpc?.plugins;
+      if (typeof api?.checkUpdate !== 'function') { passiveChecked = true; return; }
+      passiveChecked = true;
+      passiveJob = (async () => {
+        try {
+          const check = await boundedRpc(api.checkUpdate({ name, marketplace: name }), 'plugins.checkUpdate', undefined);
+          const latestVersion = version(check?.latestVersion);
+          if (!check?.error && !check?.notFetched && check?.updateAvailable === true && latestVersion && latestVersion !== runningVersion) {
+            state = { ...state, availableVersion: latestVersion };
+          }
+        } catch {}
+      })().finally(() => { passiveJob = undefined; });
+    },
     cancel() { controller?.abort(); },
-    settled: async () => { await job; },
+    settled: async () => { await Promise.allSettled([job, passiveJob]); },
   };
 }

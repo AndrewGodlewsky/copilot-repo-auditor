@@ -1,7 +1,7 @@
 const $ = selector => document.querySelector(selector);
 const escape = value => String(value ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 const labels = { complete: 'AI review complete', incomplete: 'AI review incomplete', failed: 'AI review failed', cancelled: 'AI review cancelled', 'not-run': 'File inspection only' };
-const scanTime = value => new Date(value).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' });
+const scanTime = value => Number.isFinite(Date.parse(value)) ? new Date(value).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' }) : 'Unknown date';
 function repoLink(value) { try { const u = new URL(value); return u.protocol === 'https:' && u.hostname.includes('.') && !/^\d+(?:\.\d+){3}$/.test(u.hostname) && !u.username && !u.password && !u.port ? u.href : ''; } catch { return ''; } }
 
 export const historyRubricLabel = entry => entry.rubricVersion ? `Rubric ${entry.rubricVersion}` : 'Rubric not recorded';

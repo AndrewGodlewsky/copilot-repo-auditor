@@ -48,3 +48,15 @@ test('HTML report renders Recommended next steps directly after Overview and uni
   assert.ok(html.indexOf('id="overview"') < html.indexOf('id="recommendations"'));
   assert.ok(html.indexOf('id="recommendations"') < html.indexOf('id="score"'));
 });
+
+test('score calculation and deduction explanations pluralize 1 point and 1 extra deduction cleanly', async () => {
+  const { deductionExplanation, scoreAdjustmentsHtml } = await import('../src/report-view.mjs');
+  const text = deductionExplanation({ severity: 1, offset: 0, amount: 1, attribution: 'clear', capped: false });
+  assert.ok(text.includes('Severity: 1 point'));
+  assert.ok(text.includes('extra deduction: 1 point'));
+  const html = scoreAdjustmentsHtml({ score: { value: 79, baseEarned: 80, deductionTotal: 1, ceiling: 79, ceilingReduction: 1, checks: [], deductions: [{ label: 'd', severity: 1, offset: 0, amount: 1, reason: 'r', attribution: 'clear' }], limits: [{ label: 'l', maximum: 79, reason: 'r' }] } }, v => String(v), () => '');
+  assert.ok(html.includes('1 extra deduction'));
+  assert.ok(!html.includes('1 extra deductions'));
+  assert.ok(html.includes('1 point reduction'));
+  assert.ok(html.includes('by 1 point after deductions'));
+});

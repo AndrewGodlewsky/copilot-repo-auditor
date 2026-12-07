@@ -49,15 +49,15 @@ test('panel shared rendering and offline exports distinguish base points, deduct
   const shared = scoreAdjustmentsHtml(report, String, () => '');
   const html = htmlReport(report), markdown = markdownReport(report);
   for (const text of [shared, html]) {
-    assert.match(text, /86 base points/); assert.match(text, /1 extra deductions = 85 before readiness limits/);
+    assert.match(text, /86 base points/); assert.match(text, /1 extra deduction = 85 before readiness limits/);
     assert.match(text, /Maximum 74; 11 point reduction/); assert.match(text, /Final score: 74\/100/);
-    assert.match(text, /existing loss credited: 4 points; extra deduction: 1 points/);
+    assert.match(text, /existing loss credited: 4 points; extra deduction: 1 point\./);
     assert.match(text, /existing loss credited: 5 points; extra deduction: 0 points/);
     assert.match(text, /no points are deducted again/);
     assert.match(text, /The linked example contradicts the current contract/);
     assert.match(text, /Unknown risks|unknown risks/);
   }
-  assert.match(markdown, /Base points: 86\/100 − extra deductions: 1 = 85/);
+  assert.match(markdown, /Base points: 86\/100 − 1 extra deduction = 85/);
   assert.match(markdown, /maximum 74; 11 point reduction/);
   assert.match(markdown, /\*\*Final score: 74\/100\*\*/);
   assert.match(markdown, /existing loss credited: 5 points; extra deduction: 0 points/);

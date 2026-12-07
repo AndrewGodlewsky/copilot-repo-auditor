@@ -180,3 +180,14 @@ test('index.html injects saved theme, text size, and reduced-motion attributes t
   const html = await (await fetch(server.url)).text();
   assert.match(html, /<html lang="en" data-theme="dark" data-text-size="large" data-reduce-motion="true">/);
 });
+
+test('failed new audit preserves previous report instead of wiping it to null', async t => {
+  const server = await startServer({ demo: true, collect: async () => { throw new Error('Repo lookup failed'); } });
+  t.after(() => server.close());
+  const before = await (await fetch(`${server.url}api/state`)).json();
+  assert.ok(before.report);
+  assert.equal((await fetch(`${server.url}api/audit`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ url: 'https://github.com/a/b', ai: false }) })).status, 202);
+  const after = await poll(server, s => s.phase === 'error');
+  assert.match(after.error, /Repo lookup failed/);
+  assert.equal(after.report?.repository?.fullName, before.report.repository.fullName);
+});

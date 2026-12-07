@@ -133,3 +133,13 @@ test('hung plugin update RPC times out cleanly and cancel aborts immediately wit
   assert.equal(cancelled.snapshot().state, 'failed');
   assert.equal(cancelled.busy, false);
 });
+
+test('passive startup update check records availableVersion without installing or blocking audits', async () => {
+  const f = fixture({ latest: '99.1.0' });
+  const updater = createPluginUpdater(f.parent, { runningVersion: '0.13.1' });
+  updater.checkPassive();
+  assert.equal(updater.busy, false);
+  await updater.settled();
+  assert.equal(updater.snapshot().availableVersion, '99.1.0');
+  assert.equal(f.calls.some(([method]) => method === 'update'), false);
+});
