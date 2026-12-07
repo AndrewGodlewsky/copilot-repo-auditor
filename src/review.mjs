@@ -2,6 +2,7 @@ import { mkdtemp, mkdir, realpath, rm } from 'node:fs/promises';
 import { join, basename, isAbsolute, relative } from 'node:path';
 import { tmpdir } from 'node:os';
 import { randomUUID } from 'node:crypto';
+import { compareAccounts } from './identity.mjs';
 import { CATEGORY_NAMES, fileEvidence } from './audit.mjs';
 import { RISK_RULES } from './risks.mjs';
 import { scoreSnapshot, summarizeScore, fallbackCriterion } from './score.mjs';
@@ -201,7 +202,6 @@ export async function listModels(parent) {
   return result.list.filter(m => m?.provider?.kind === 'copilot' && (!m.policy || m.policy.state === 'enabled') && typeof m.id === 'string').map(m => ({ id: m.id, name: m.name || m.id }));
 }
 function reviewError(code, message) { return Object.assign(new Error(message), { code }); }
-function sameAccount(a, b) { return a?.isAuthenticated === true && b?.isAuthenticated === true && typeof a.login === 'string' && !!a.login && typeof a.host === 'string' && !!a.host && a.login.toLowerCase() === b.login?.toLowerCase() && a.host.toLowerCase() === b.host?.toLowerCase(); }
 async function desktopRuntime() {
   if (!['copilot', 'copilot.exe', 'copilot-runtime', 'copilot-runtime.exe'].includes(basename(process.execPath).toLowerCase()) || !process.argv.some(a => basename(a) === 'extension_bootstrap.mjs') || !process.env.COPILOT_SDK_PATH || String(process.ppid) !== process.env.COPILOT_EXTENSION_PARENT_PID) throw new Error('AI review requires the Copilot desktop extension runtime. Use file inspection in the standalone preview.');
   const sdk = await import('@github/copilot-sdk');
@@ -223,6 +223,23 @@ export async function reviewWithCopilot(parent, model, prompt, { signal, runtime
   if (!parent || typeof model !== 'string' || !/^[a-z0-9][a-z0-9._:+/-]{0,127}$/i.test(model) || typeof prompt !== 'string' || prompt.length > 100000) throw new Error('Choose an available Copilot model before starting AI review.');
   let client, directory, stopping;
   const sensitive = [prompt, systemMessage, sourceIdentity?.login];
+  const requireAccount = (expected, actual, check, stage) => {
+    const identity = compareAccounts(expected, actual, check);
+    if (identity.reason !== 'match') {
+      const collector = check === 'collector-to-copilot';
+      const message = identity.reason === 'expected-unavailable' && collector
+        ? 'The identity of the GitHub account that collected the private repository is unavailable or changed during inspection. Run gh api --hostname github.com user --jq .login, confirm the intended account, and rerun the audit.'
+        : identity.reason === 'expected-unavailable' || identity.reason === 'actual-unavailable'
+          ? 'Copilot did not provide a complete signed-in GitHub identity. Sign in with the same GitHub account used for this audit and start a new Copilot session.'
+          : identity.reason === 'host-mismatch'
+            ? 'The audit and Copilot identities refer to different GitHub hosts. Use the same GitHub account and host, then start a new Copilot session.'
+            : collector
+              ? 'Copilot is using a different GitHub account from the account that collected the private repository. Sign in with the same GitHub account in Copilot and GitHub CLI, then rerun the audit. Environment tokens can override the CLI account.'
+              : 'The Copilot session and review helper no longer use the same GitHub account. Start a new Copilot session after confirming the intended account.';
+      throw Object.assign(reviewError('REVIEW_IDENTITY', message + ' No repository excerpts were sent by this review attempt.'), { identity });
+    }
+    onDiagnostic({stage,outcome:'verified',identity});
+  };
   const step = reviewStep(onDiagnostic, sensitive);
   const request = (stage, operation, timeoutMs = 25000) => step(stage, () => bounded(operation(), signal, timeoutMs), { timeoutMs });
   const stop = () => client ? stopping ??= bounded(client.forceStop(), undefined, 10000) : Promise.resolve();
@@ -233,7 +250,7 @@ export async function reviewWithCopilot(parent, model, prompt, { signal, runtime
     const auth = await request('sdk-auth', async () => {
       const auth = await parent.rpc.gitHubAuth.getStatus();
       sensitive.push(auth?.login);
-      if (privateRepository && !sameAccount(auth, sourceIdentity)) throw reviewError('REVIEW_IDENTITY', 'Sign in to Copilot with the GitHub account that collected the private repository. Its identity could not be matched; no excerpts were sent.');
+      if (privateRepository) requireAccount(sourceIdentity, auth, 'collector-to-copilot', 'sdk-auth');
       return auth;
     });
     await request('sdk-models', async () => {
@@ -262,7 +279,8 @@ export async function reviewWithCopilot(parent, model, prompt, { signal, runtime
     await request('sdk-identity', async () => {
       const [helperAuth, hostAuth, helperModels, metadata] = await Promise.all([session.rpc.gitHubAuth.getStatus(), parent.rpc.gitHubAuth.getStatus(), listModels(session), session.rpc.metadata.snapshot()]);
       sensitive.push(helperAuth?.login, hostAuth?.login);
-      if (!sameAccount(auth, helperAuth) || !sameAccount(auth, hostAuth)) throw new Error('Sign in to Copilot desktop and GitHub CLI with the same GitHub account before AI review.');
+      requireAccount(auth, helperAuth, 'copilot-to-helper', 'sdk-identity');
+      requireAccount(auth, hostAuth, 'copilot-recheck', 'sdk-identity');
       if (session.sessionId !== sessionId || metadata.isRemote !== false || await realpath(metadata.workingDirectory) !== await realpath(workspace) || !helperModels.some(m => m.id === model)) throw new Error('Could not verify an isolated review session and selected model. No evidence was sent.');
     });
     await request('sdk-tools', () => session.rpc.tools.initializeAndValidate());
@@ -273,7 +291,8 @@ export async function reviewWithCopilot(parent, model, prompt, { signal, runtime
     await request('sdk-identity', async () => {
       const [currentHost, currentHelper] = await Promise.all([parent.rpc.gitHubAuth.getStatus(), session.rpc.gitHubAuth.getStatus()]);
       sensitive.push(currentHost?.login, currentHelper?.login);
-      if (!sameAccount(auth, currentHost) || !sameAccount(auth, currentHelper)) throw new Error('Sign in to Copilot desktop and GitHub CLI with the same GitHub account before AI review.');
+      requireAccount(auth, currentHost, 'copilot-recheck', 'sdk-identity');
+      requireAccount(auth, currentHelper, 'helper-recheck', 'sdk-identity');
     });
     if (conversation) return await conversation({ sendAndWait: async message => {
       if (typeof message?.prompt !== 'string' || message.prompt.length > 100000) throw new Error('Experiment message exceeds the SDK evidence budget.');

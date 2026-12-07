@@ -45,6 +45,7 @@ export async function startServer({ parent, demo = false, collect = collectRepos
         if (next !== stage) { stage = next; logs.record('audit.progress', { run, stage }); }
       } }); signal.throwIfAborted();
       state.report = auditSnapshot(snapshot);
+      if (snapshot.identityCheck) logs.record('audit.identity', { run, stage: 'inspection', identity: snapshot.identityCheck });
       logs.record('audit.coverage', { run, inspectionDepth: input.depth, filesRead: snapshot.files.length, filesSelected: snapshot.coverage.selected, filesEligible: snapshot.coverage.eligibleFiles, filesOmitted: snapshot.coverage.notSelected, filesUnreadable: snapshot.coverage.skipped.length, treeComplete: snapshot.coverage.treeComplete });
       if (input.ai) {
         stage = 'review-preparation'; logs.record('review.started', { run, stage, model: input.model });

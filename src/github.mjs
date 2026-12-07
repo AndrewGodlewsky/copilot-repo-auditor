@@ -1,5 +1,6 @@
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
+import { compareAccounts } from './identity.mjs';
 import { textMetrics } from './file-metrics.mjs';
 import { INSPECTION_DEPTHS } from './preferences.mjs';
 const exec = promisify(execFile);
@@ -155,6 +156,7 @@ export async function collectRepository(url, { request, signal, progress = () =>
     }
   }
   const finalIdentity = repository.private ? await request.getIdentity?.() : request.identity;
-  const authIdentity = finalIdentity?.login === request.identity?.login && finalIdentity?.host === request.identity?.host ? finalIdentity : null;
-  return { repository, authIdentity, entries, files: files.sort((a, b) => a.path.localeCompare(b.path)), ci, coverage: { treeComplete: !tree.truncated && tree.tree.length <= LIMITS.treeEntries, skipped, depth, limit: plan.limit, selected: selected.length, eligibleFiles: plan.eligibleFiles, oversizedFiles: plan.oversizedFiles, notSelected: plan.notSelected, stoppedReason, groups: plan.groups.map(group => ({ ...group, read: files.filter(f => FILE_GROUPS[fileRank(f.path)] === group.label).length })) }, capturedAt: new Date().toISOString() };
+  const identityCheck = compareAccounts(request.identity, finalIdentity, 'collector-recheck');
+  const authIdentity = identityCheck.reason === 'match' ? finalIdentity : null;
+  return { repository, authIdentity, identityCheck, entries, files: files.sort((a, b) => a.path.localeCompare(b.path)), ci, coverage: { treeComplete: !tree.truncated && tree.tree.length <= LIMITS.treeEntries, skipped, depth, limit: plan.limit, selected: selected.length, eligibleFiles: plan.eligibleFiles, oversizedFiles: plan.oversizedFiles, notSelected: plan.notSelected, stoppedReason, groups: plan.groups.map(group => ({ ...group, read: files.filter(f => FILE_GROUPS[fileRank(f.path)] === group.label).length })) }, capturedAt: new Date().toISOString() };
 }

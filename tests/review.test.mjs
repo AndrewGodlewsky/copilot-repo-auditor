@@ -40,14 +40,14 @@ test('rejects invented scoring checks, duplicate judgments, bad citations and ar
     assert.equal(report.review.rejectedItems.length, scoreChecks.length);
   }
 });
-function runtimeFixture({ mismatch = false, stopFails = false, generateError, startWait = false, schemaError, respond } = {}) {
+function runtimeFixture({ mismatch = false, stopFails = false, generateError, startWait = false, schemaError, respond, authHost = 'github.com', helperHost = authHost, parentStatus } = {}) {
   let config, sent = false, stopped = false;
   const messages = [];
-  const auth = { isAuthenticated: true, host: 'github.com', login: 'owner' };
-  const rpc = { gitHubAuth: { getStatus: async () => auth }, model: { getCurrent: async () => ({ modelId: 'test-model' }), list: async () => ({ list: [{ id: 'test-model', provider: { kind: 'copilot' } }] }) } };
+  const auth = { isAuthenticated: true, host: authHost, login: 'owner' };
+  const rpc = { gitHubAuth: { getStatus: async () => parentStatus ? parentStatus() : auth }, model: { getCurrent: async () => ({ modelId: 'test-model' }), list: async () => ({ list: [{ id: 'test-model', provider: { kind: 'copilot' } }] }) } };
   class CopilotClient {
     async start() { if (startWait) await new Promise(() => {}); }
-    async createSession(options) { config = options; return { sessionId: options.sessionId, rpc: { ...rpc, gitHubAuth: { getStatus: async () => mismatch ? { ...auth, login: 'other' } : auth }, metadata: { snapshot: async () => ({ isRemote: false, workingDirectory: options.workingDirectory }) }, tools: { initializeAndValidate: async () => {}, getCurrentMetadata: async () => ({ tools: [] }) } }, sendAndWait: async (message, timeout) => { sent = true; messages.push(message); if (respond) return respond(message, timeout); if (schemaError && message.responseSchema) throw schemaError; if (generateError) throw generateError; return { data: { content: JSON.stringify(valid) } }; } }; }
+    async createSession(options) { config = options; return { sessionId: options.sessionId, rpc: { ...rpc, gitHubAuth: { getStatus: async () => mismatch ? { ...auth, host: helperHost, login: 'other' } : { ...auth, host: helperHost } }, metadata: { snapshot: async () => ({ isRemote: false, workingDirectory: options.workingDirectory }) }, tools: { initializeAndValidate: async () => {}, getCurrentMetadata: async () => ({ tools: [] }) } }, sendAndWait: async (message, timeout) => { sent = true; messages.push(message); if (respond) return respond(message, timeout); if (schemaError && message.responseSchema) throw schemaError; if (generateError) throw generateError; return { data: { content: JSON.stringify(valid) } }; } }; }
     async stop() { stopped = true; }
     async forceStop() { stopped = true; if (stopFails) throw new Error('stop failed'); }
   }
@@ -184,4 +184,46 @@ test('SDK startup timeouts name the stage and deadline without waiting in real t
   await started; t.mock.timers.tick(25001); await rejected;
   assert.ok(events.some(e => e.stage === 'sdk-start' && e.outcome === 'failed' && e.timeoutMs === 25000 && e.error.code === 'REVIEW_TIMEOUT'));
   assert.ok(events.some(e => e.stage === 'sdk-cleanup' && e.outcome === 'complete'));
+});
+
+test('private organization audit accepts the same GitHub account when SDK host is an HTTPS origin', async () => {
+  const f=runtimeFixture({authHost:'https://github.com'});
+  await reviewWithCopilot(f.parent,'test-model',prepareReview(snapshot).prompt,{runtime:f.runtime,privateRepository:true,sourceIdentity:{isAuthenticated:true,host:'github.com',login:'owner'}});
+  assert.equal(f.inspect().sent,true); assert.equal(f.inspect().stopped,true);
+});
+
+test('organization-owned private snapshot binds the collecting user to the SDK account, not to the organization owner', async () => {
+  const {collectRepository}=await import('../src/github.mjs');
+  const identity={isAuthenticated:true,host:'github.com',login:'owner'};
+  const request=async path=>path==='/repos/company/project' ? {full_name:'company/project',default_branch:'main',private:true} : path.includes('/commits/') ? {sha:'a'.repeat(40)} : path.includes('/git/trees/') ? {tree:[]} : {workflow_runs:[]};
+  request.identity=identity; request.getIdentity=async()=>({...identity,login:'OWNER'});
+  const collected=await collectRepository('https://github.com/company/project',{request});
+  assert.equal(collected.identityCheck.reason,'match'); assert.equal(collected.authIdentity.login,'OWNER');
+  const f=runtimeFixture({authHost:'https://github.com',helperHost:'github.com/'}), events=[];
+  await reviewWithCopilot(f.parent,'test-model',prepareReview(collected).prompt,{runtime:f.runtime,privateRepository:true,sourceIdentity:collected.authIdentity,onDiagnostic:e=>events.push(e)});
+  assert.equal(f.inspect().sent,true);
+  const checked=events.find(e=>e.identity?.check==='collector-to-copilot');
+  assert.equal(checked.identity.reason,'match'); assert.equal(checked.identity.expectedHostFormat,'hostname'); assert.equal(checked.identity.actualHostFormat,'https-origin');
+  request.getIdentity=async()=>({...identity,login:'other'});
+  const changed=await collectRepository('https://github.com/company/project',{request});
+  assert.equal(changed.authIdentity,null); assert.equal(changed.identityCheck.reason,'login-mismatch');
+  const blocked=runtimeFixture({authHost:'https://github.com'});
+  await assert.rejects(reviewWithCopilot(blocked.parent,'test-model','private evidence',{runtime:blocked.runtime,privateRepository:true,sourceIdentity:changed.authIdentity}),e=>e.code==='REVIEW_IDENTITY'&&e.identity.reason==='expected-unavailable');
+  assert.equal(blocked.inspect().sent,false);
+});
+
+test('private review rejects different hosts and authenticated users before starting the helper', async () => {
+  const source={isAuthenticated:true,host:'github.com',login:'owner'};
+  for (const actual of [{...source,login:'different'},{...source,host:'https://enterprise.test'},{...source,host:'https://github.com/private'},{...source,isAuthenticated:false},{...source,login:null}]) {
+    const f=runtimeFixture({parentStatus:()=>actual});
+    await assert.rejects(reviewWithCopilot(f.parent,'test-model','private evidence',{runtime:f.runtime,privateRepository:true,sourceIdentity:source}),e=>e.code==='REVIEW_IDENTITY'&&e.identity.reason!=='match');
+    assert.equal(f.inspect().sent,false); assert.equal(f.inspect().config,undefined);
+  }
+});
+
+test('an account switch immediately before generation remains blocked with an actionable identity diagnostic', async () => {
+  let calls=0;
+  const f=runtimeFixture({authHost:'https://github.com',parentStatus:()=>({isAuthenticated:true,host:'https://github.com',login:++calls<3?'owner':'other'})});
+  await assert.rejects(reviewWithCopilot(f.parent,'test-model','private evidence',{runtime:f.runtime,privateRepository:true,sourceIdentity:{isAuthenticated:true,host:'github.com',login:'owner'}}),e=>e.code==='REVIEW_IDENTITY'&&e.identity.check==='copilot-recheck'&&e.identity.reason==='login-mismatch'&&/by this review attempt/.test(e.message));
+  assert.equal(f.inspect().sent,false); assert.equal(f.inspect().stopped,true);
 });

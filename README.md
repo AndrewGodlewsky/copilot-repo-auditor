@@ -122,6 +122,16 @@ Use an account with repository read access. Organization SSO or token permission
 
 Restart Copilot desktop if GitHub CLI was installed after the app started, so the process receives the updated `PATH`.
 
+Private organization repositories use the same flow as personal private repositories. The plugin compares the **user account that read the files** with the Copilot account; your username does not need to match the organization name. Version **0.13.1** fixes a comparison bug where `github.com` from collection differed from `https://github.com` in the SDK. Update the plugin and start a new Copilot session before retrying a 0.13.0 `REVIEW_IDENTITY` failure.
+
+If the updated logs still show `login-mismatch`, check the CLI account without exposing a token:
+
+```sh
+gh api --hostname github.com user --jq .login
+```
+
+Compare that username with the account signed in to Copilot. If needed, select an already-authenticated CLI account with `gh auth switch --hostname github.com --user YOUR_USERNAME`, or sign in to the intended account. Restart Copilot after changing its environment or account. [GitHub CLI account switching](https://cli.github.com/manual/gh_auth_switch) changes stored account selection; `GH_TOKEN` and `GITHUB_TOKEN` can override stored CLI credentials, as described in the [CLI environment reference](https://cli.github.com/manual/gh_help_environment). The plugin does not switch accounts or weaken organization access controls.
+
 ## Run an audit
 
 1. Open Repository Auditor and enter a root repository URL, for example:
@@ -345,6 +355,7 @@ Version summaries are recorded in [CHANGELOG.md](CHANGELOG.md) and bundled with 
 Open **Show Logs** after a failure, then use **Copy logs** or **Download JSON**. The viewer displays every diagnostic field included in the export. Entries include UTC timestamps, severity, event names, run numbers, and the following AI-review details:
 
 - The selected model, attempt number, prompt/response/schema character counts, requested response format, number of supplied files, requested criteria, and validated response counts.
+- Identity comparisons for collection, Copilot, and its isolated helper: whether each identity is complete, username/host match booleans, hostname-versus-HTTPS-origin formats, and a precise mismatch reason. Account names, host values, and credentials are not included.
 - Start, completion, failure, elapsed milliseconds, and applicable timeout for SDK loading, authentication, model checks, temporary workspace setup, helper startup, session creation, identity/isolation checks, tool verification, generation, and cleanup.
 - Redacted error messages, error type, provider/JSON-RPC code, HTTP status, and up to two nested causes when available.
 - Validation error codes, JSON parsing offset when available, response section, zero-based item index, known criterion ID, and rejected field names. Section errors include actual types, counts, and limits where applicable. Invalid model-provided values and raw model responses are excluded.
@@ -412,6 +423,7 @@ No credentials, repository contents, or audit history are stored in that setting
 | No models available | Check Copilot sign-in and model policy/access, then reopen the canvas. File inspection remains available. |
 | Saved default model is unavailable | Choose a supported model for this run, or open Settings and save a different default or Automatic. The old named default is retained until you change it. |
 | Settings could not be saved | Check write access to the settings folder listed above. The dialog retains your edits so you can retry. |
+| `REVIEW_IDENTITY` at `sdk-auth` | Update to 0.13.1 or later for the hostname/origin fix. If it persists, inspect `error.identity.reason`: `login-mismatch` means different accounts, `host-mismatch` means different hosts, and `expected-unavailable` or `actual-unavailable` means incomplete identity evidence. See private repository access above. No AI request was sent by that review attempt. |
 | AI review failed | Open Show Logs for the specific SDK or response-parsing failure. Check accounts/model access for SDK failures. Format failures receive one automatic repair attempt; persistent failures need a fresh run. Validated results remain available. |
 | Some AI output was excluded | A response, section, finding, or assessment failed validation. Inspect Show Logs or exported rejection history. Valid items remain usable; missing required assessments receive one follow-up. |
 | CI is unknown | GitHub Actions may be unavailable to the token or have no run at the selected commit. External CI is not inspected. |

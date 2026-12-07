@@ -1,5 +1,6 @@
 export const REPOSITORY_URL = 'https://github.com/AndrewGodlewsky/copilot-repo-auditor';
 export const RELEASES = [
+  { version: '0.13.1', date: '2026-12-06', summary: 'Fixed private-repository AI review rejecting the same GitHub account because the SDK reports an HTTPS host URL and collection records a hostname. Added precise, privacy-preserving identity diagnostics and clearer recovery guidance while retaining account-mismatch protection.' },
   { version: '0.13.0', date: '2026-12-06', summary: 'Rebalanced readiness toward usable setup and validation, strengthened file and CI evidence checks, and added corroborated harmful-guidance deductions with critical readiness limits. Reports explain the arithmetic and uncertainty; History labels rubric versions without changing saved reports.' },
   { version: '0.12.0', date: '2026-12-06', summary: 'Simplified Findings into recommended changes, strengths, and evidence gaps; removed the checklist screen. Added Audit coverage, Standard and Deep inspection, broader sampling across packages, and explicit file and AI excerpt limits.' },
   { version: '0.11.1', date: '2026-12-06', summary: 'Distinguished recovered AI answers from unresolved exclusions, added a cited AI fallback for an unresolved lint/type-check command, and prioritized root instruction evidence. Reports and logs now explain remaining unassessed points.' },

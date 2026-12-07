@@ -31,6 +31,18 @@ The remaining three unassessed points came from file inspection, not a missing A
 
 The overview separates missing AI answers from insufficient evidence. Terminal logs identify each still-unassessed scoring criterion and its source. Completion means all requested answers arrived; it does not mean all answers found enough evidence to earn points.
 
+## Private-repository identity failure in 0.13.0
+
+The reported runs read 40 and 60 files successfully, then failed within one millisecond at `sdk-auth` with `REVIEW_IDENTITY`. Neither reached helper startup or generation. This establishes an identity-preflight failure, not a response-validation, context-size, or organization file-access error. The old logs did not retain the compared identity shape, so they cannot independently prove which mismatch occurred.
+
+The collector records `host: github.com`; the SDK's `SessionAuthStatus.host` contract is an authentication host URL. The locally installed SDK runtime 1.0.119-3 declares this in `generated/rpc.d.ts`. Our regression reproduced the exact error using the same authenticated username with SDK host `https://github.com`. The old literal string comparison treated equivalent origins as different accounts. Earlier fixtures used a hostname on both sides, so they missed the integration mismatch. The [SDK authentication documentation](https://docs.github.com/en/copilot/how-tos/copilot-sdk/auth/authenticate) describes the signed-in-user authentication flow; the host-format detail was verified in the installed declarations.
+
+Version **0.13.1** canonicalizes only hostname/HTTPS-origin representations. Host case, a trailing root slash, and default HTTPS port are equivalent. It rejects insecure schemes and URL credentials, paths, queries, and fragments; other hosts and nondefault ports stay distinct. Missing usernames, unauthenticated identities, different usernames, and mid-run account changes still stop review before generation. The organization's repository owner is never substituted for the collecting user's identity.
+
+Collection records a privacy-preserving before/after comparison. SDK checks record verified comparisons or attach structured comparison details to `REVIEW_IDENTITY` errors. Diagnostics retain only match booleans, field-presence states, host-format categories, and allowlisted reasons; no usernames, raw host values, or tokens. This distinguishes a format problem from missing identity data or a real account mismatch. The UI includes actionable recovery instructions, and files/partial scores remain available after a failure.
+
+Tests cover the full mocked collection-to-SDK path for an organization-owned private repository, host normalization, mismatched users and hosts, invalid identity shapes, helper differences, changes before generation, cleanup, and diagnostic redaction. The reported organization was not accessed and no live model request was made; rerun in a new installed session to verify the real account environment.
+
 ## Verification and limits
 
 Regression fixtures reproduce every findings shape covered by the old error, malformed neighboring sections, duplicate/extra IDs, excessive arrays, unreadable first and second responses, and recovery without overwriting prior answers. SDK fixtures verify schema forwarding, the explicit capability fallback, cleanup, identity checks, and no fallback for authentication, timeout, or ordinary provider failures. Export tests cover section-level diagnostics.
