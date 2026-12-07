@@ -5,7 +5,7 @@ import { collectRepository, parseRepository } from './github.mjs';
 import { auditSnapshot } from './audit.mjs';
 import { listModels, prepareReview, applyReview, reviewCoverage, reviewWithCopilot, withVerifiedReviewSession } from './review.mjs';
 import { demoReport } from './demo.mjs';
-import { markdownReport } from './export.mjs';
+import { markdownReport, sarifReport, exportFilename } from './export.mjs';
 import { createSettingsStore } from './settings.mjs';
 import { DEFAULT_PREFERENCES, INSPECTION_DEPTHS, preferredModels } from './preferences.mjs';
 import { createDiagnostics, diagnosticError } from './diagnostics.mjs';
@@ -159,7 +159,7 @@ export async function startServer({ parent, demo = false, collect = collectRepos
       if (status >= 400 && req.url?.startsWith(`${prefix}api/`)) logs.record('request.rejected', { status });
       const contentType = type.startsWith('image/') || type === 'application/octet-stream' ? type : `${type}; charset=utf-8`;
       res.writeHead(status, { 'Content-Type': contentType });
-      res.end(type === 'application/json' ? JSON.stringify(data) : data);
+      res.end(type === 'application/json' || type === 'application/sarif+json' ? JSON.stringify(data) : data);
     }
     if (req.headers.host !== new URL(origin).host || !req.url?.startsWith(prefix)) return send(404, { error: 'Not found' });
     const rawRoute = req.url.slice(prefix.length);
@@ -202,10 +202,12 @@ export async function startServer({ parent, demo = false, collect = collectRepos
         catch (error) { state.models = []; state.modelError = 'Copilot models could not be loaded. Check sign-in and reopen the canvas, or use file inspection only.'; logs.record('models.failed', { error: diagnosticError(error) }); }
         return send(200, { models: state.models, error: state.modelError });
       }
-      if (req.method === 'GET' && ['api/export.json', 'api/export.md', 'api/export.html'].includes(route)) {
+      if (req.method === 'GET' && ['api/export.json', 'api/export.md', 'api/export.html', 'api/export.sarif'].includes(route)) {
         if (!state.report) return send(404, { error: 'Run an audit first.' });
-        const format = route.split('.').at(-1); res.setHeader('Content-Disposition', `attachment; filename="repo-audit.${format}"`);
+        const format = route.split('.').at(-1);
+        res.setHeader('Content-Disposition', `attachment; filename="${exportFilename(state.report, format)}"`);
         if (format === 'html') res.setHeader('Content-Security-Policy', "default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'");
+        if (format === 'sarif') return send(200, sarifReport(state.report), 'application/sarif+json');
         return send(200, format === 'json' ? state.report : format === 'html' ? htmlReport(state.report) : markdownReport(state.report), format === 'json' ? 'application/json' : format === 'html' ? 'text/html' : 'text/markdown');
       }
       if (req.method !== 'POST') return send(404, { error: 'Not found' });

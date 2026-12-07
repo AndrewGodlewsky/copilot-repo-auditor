@@ -1,6 +1,13 @@
 import { findingGroups, scoreCalculation, deductionExplanation } from './report-view.mjs';
 import { assessmentLabel, assessmentReason, reviewIssueSummary, scoreUncertainty, scoreConfidence } from './assessment.mjs';
-const md = value => String(value ?? '').replace(/[&<>]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' })[c]).replace(/[\\`*_\[\]{}()#!|]/g, '\\$&');
+import { VERSION } from './releases.mjs';
+const md = value => String(value ?? '').replace(/\r\n?|\n/g, ' ').replace(/[&<>]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' })[c]).replace(/[\\`*_\[\]{}()#!|]/g, '\\$&');
+export function exportFilename(report, ext) {
+  const slug = String(report?.repository?.fullName || 'report').replace(/[^a-zA-Z0-9._-]+/g, '-').replace(/^-+|-+$/g, '') || 'report';
+  const sha = String(report?.repository?.sha || '').replace(/[^a-zA-Z0-9]+/g, '').slice(0, 7);
+  const safeExt = String(ext || 'txt').replace(/[^a-zA-Z0-9]+/g, '') || 'txt';
+  return `repo-audit-${slug}${sha ? `-${sha}` : ''}.${safeExt}`;
+}
 export function safeLink(value) { try { const u = new URL(value); return u.protocol === 'https:' && u.hostname === 'github.com' && !u.username && !u.password ? u.href : ''; } catch { return ''; } }
 function scoreAdjustmentsMarkdown(report) {
   const score = report.score;
@@ -26,7 +33,7 @@ function scoreAdjustmentsMarkdown(report) {
 export function markdownReport(report) {
   const score = report.score;
   const issues = reviewIssueSummary(report);
-  const scoreLines = score ? ['## AI development readiness', '', ...(issues.rejectedCount ? [md(issues.title), '', md(issues.detail), ''] : []), `**${score.value}/100 — ${md(score.band.label)}**`, '', score.provisional ? `Provisional: ${md(scoreConfidence(score))}. Unassessed points and unknown risks are not confirmed failures. ${md(scoreUncertainty(report))}` : `${md(scoreConfidence(score))}.`, '', ...(score.hasFailingCI ? ['**CI is failing at this commit. Resolve the linked failures.**', ''] : []), 'A preparation rating, not a certification of production safety.', '', '## Score breakdown', '', ...scoreAdjustmentsMarkdown(report), ...score.checks.flatMap(c => [`- **${md(c.label)}:** ${c.earned}/${c.weight} points; ${md(c.review && c.status === 'unknown' ? assessmentLabel(report.review, c) : c.status)}. ${md(c.review && c.status === 'unknown' ? assessmentReason(report.review, c) : c.reason)}`, ...c.evidence.map(e => { const url = safeLink(e.url); return url && !report.demo ? `  - [${md(e.path)}${e.line ? `:${e.line}` : ''}](${url.replaceAll('(', '%28').replaceAll(')', '%29')})` : `  - ${md(e.path)}`; })]), ''] : [];
+  const scoreLines = score ? ['## AI development readiness', '', ...(issues.rejectedCount ? [md(issues.title), '', md(issues.detail), ''] : []), `**${score.value}/100 — ${md(score.band.label)}**`, '', score.provisional ? `Provisional: ${md(scoreConfidence(score))}. Unassessed points and unknown risks are not confirmed failures. ${md(scoreUncertainty(report))}` : `${md(scoreConfidence(score))}.`, '', ...(score.hasFailingCI ? ['**CI is failing at this commit. Resolve the linked failures.**', ''] : []), 'A preparation rating, not a certification of production safety.', '', '## Score breakdown', '', ...scoreAdjustmentsMarkdown(report), ...score.checks.flatMap(c => [`- **${md(c.label)}:** ${c.earned}/${c.weight} points; ${md(c.review && c.status === 'unknown' ? assessmentLabel(report.review, c) : c.status)}. ${md(c.review && c.status === 'unknown' ? assessmentReason(report.review, c) : c.reason)}`, ...c.evidence.map(e => { const url = safeLink(e.url); return url && !report.demo ? `  - [${md(e.path)}${e.line ? `:${e.line}` : ''}](${url.replaceAll('(', '%28').replaceAll(')', '%29')})` : `  - ${md(e.path)}${e.line ? `:${e.line}` : ''}`; })]), ''] : [];
   const lines = ['# Repository readiness report', '', `Repository: ${md(report.repository.fullName)}`, `Commit: ${md(report.repository.sha)}`, `Captured: ${md(report.capturedAt)}`, `Rubric: ${md(report.rubricVersion)}`, '', ...(report.demo ? ['**Synthetic demo — not an audit of a real repository.**', ''] : []), ...scoreLines, '## Findings', ''];
   const groups = findingGroups(report);
   for (const [heading, items] of [['Recommended changes', groups.improvements], ['What is working', groups.strengths], ['Needs more evidence (not confirmed defects)', groups.gaps]]) {
@@ -57,4 +64,73 @@ export function experimentMarkdown(report) {
   lines.push('', 'File-read events and injected context are separate. Zero reads does not mean zero exposure. Full transcripts, probe results, controls, plan, and model identifiers are in the JSON export.', '', '## Proposed patch', '', report.patch !== null && report.state === 'complete' ? 'Download the patch separately and review it against the pinned commit. It has not been applied to the target repository.' : 'No validated patch is available.', '', '## Limitations', '', ...report.limitations.map(l => `- ${md(l)}`));
   if (report.error) lines.push('', `Stopped: ${md(report.error)}`);
   return lines.join('\n');
+}
+const SARIF_LEVEL = { Blocked: 'error', 'Needs attention': 'warning', Unknown: 'note' };
+const SARIF_RANK = { Blocked: 0, 'Needs attention': 1, Unknown: 2 };
+export function sarifReport(report) {
+  const items = (report.findings || [])
+    .filter(f => Object.hasOwn(SARIF_LEVEL, f.status))
+    .sort((a, b) => SARIF_RANK[a.status] - SARIF_RANK[b.status]);
+  const rulesById = new Map();
+  const results = [];
+  for (let i = 0; i < items.length; i++) {
+    const finding = items[i];
+    const level = SARIF_LEVEL[finding.status] || 'note';
+    const rawId = finding.id || `finding-${finding.category || 'general'}-${i + 1}`;
+    const ruleId = String(rawId).replace(/[^a-zA-Z0-9._-]+/g, '-');
+    if (!rulesById.has(ruleId)) {
+      rulesById.set(ruleId, {
+        id: ruleId,
+        shortDescription: { text: String(finding.title || ruleId) },
+        fullDescription: { text: String(finding.detail || finding.title || '') },
+        help: { text: String(finding.action || '') },
+        defaultConfiguration: { level },
+        properties: { category: finding.category || 'general', source: finding.source || 'File inspection', status: finding.status || 'Unknown' },
+      });
+    }
+    const locations = (finding.evidence || []).filter(e => e?.path).map(e => ({
+      physicalLocation: {
+        artifactLocation: { uri: String(e.path) },
+        ...(Number.isInteger(e.line) && e.line > 0 ? { region: { startLine: e.line } } : {}),
+      },
+    }));
+    const messageParts = [finding.title, finding.detail, finding.action ? `Next step: ${finding.action}` : ''].filter(Boolean);
+    results.push({
+      ruleId,
+      level,
+      message: { text: messageParts.join(' — ') },
+      ...(locations.length ? { locations } : {}),
+      properties: { status: finding.status || 'Unknown', source: finding.source || 'File inspection', category: finding.category || 'general' },
+    });
+  }
+  return {
+    $schema: 'https://json.schemastore.org/sarif-2.1.0.json',
+    version: '2.1.0',
+    runs: [
+      {
+        tool: {
+          driver: {
+            name: 'copilot-repo-auditor',
+            informationUri: 'https://github.com/AndrewGodlewsky/copilot-repo-auditor',
+            version: VERSION,
+            rules: [...rulesById.values()],
+          },
+        },
+        invocations: [
+          {
+            executionSuccessful: true,
+            properties: {
+              repository: report.repository?.fullName || '',
+              commit: report.repository?.sha || '',
+              score: report.score?.value ?? null,
+              band: report.score?.band?.label || '',
+              provisional: Boolean(report.score?.provisional),
+              rubricVersion: report.rubricVersion || report.score?.version || '',
+            },
+          },
+        ],
+        results,
+      },
+    ],
+  };
 }

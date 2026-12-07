@@ -120,3 +120,16 @@ test('api/state supports reportRevision to omit unchanged reports while polling'
   assert.equal(unchanged.report, undefined);
   assert.equal(unchanged.reportRevision, first.reportRevision);
 });
+
+test('server exports SARIF 2.1.0 and uses descriptive sanitized export filenames', async t => {
+  const server = await startServer({ demo: true }); t.after(() => server.close());
+  const sarifRes = await fetch(`${server.url}api/export.sarif`);
+  assert.equal(sarifRes.status, 200);
+  assert.match(sarifRes.headers.get('content-type'), /^application\/sarif\+json/);
+  assert.match(sarifRes.headers.get('content-disposition'), /filename="repo-audit-example-fieldnotes-[a-f0-9]{7}\.sarif"/);
+  const sarif = await sarifRes.json();
+  assert.equal(sarif.version, '2.1.0');
+  assert.ok(sarif.runs[0].results.length > 0);
+  const mdRes = await fetch(`${server.url}api/export.md`);
+  assert.match(mdRes.headers.get('content-disposition'), /filename="repo-audit-example-fieldnotes-[a-f0-9]{7}\.md"/);
+});
