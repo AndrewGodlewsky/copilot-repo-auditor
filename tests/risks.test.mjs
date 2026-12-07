@@ -67,7 +67,8 @@ test('targeted recovery replaces invalid risk answers without losing validated p
 test('a fresh follow-up receives prerequisite judgments as read-only context', () => {
   const initial=apply([riskAnswer()]);
   const prepared=prepareReview(snapshot,{scoreIds:[],checklistIds:[],riskIds:['harmful-direction'],followup:true,previousReport:initial});
-  const payload=JSON.parse(prepared.prompt.slice(prepared.prompt.indexOf('{"acceptedAssessments"')));
+  const start=prepared.prompt.indexOf('{"acceptedAssessments"'), end=prepared.prompt.indexOf(`\n</untrusted_repository_evidence_${prepared.evidenceBoundary}>`);
+  const payload=JSON.parse(prepared.prompt.slice(start, end > start ? end : undefined));
   assert.equal(payload.acceptedAssessments.scoreChecks.find(c=>c.id==='instruction-quality').status,'partial');
   assert.equal(payload.acceptedAssessments.riskChecks.find(c=>c.id==='stale-guidance').status,'observed');
   assert.deepEqual(prepared.scoreIds,[]); assert.deepEqual(prepared.riskIds,['harmful-direction']);
