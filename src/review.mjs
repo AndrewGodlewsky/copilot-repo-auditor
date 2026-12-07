@@ -68,7 +68,7 @@ export function prepareReview(snapshot, { scoreIds, checklistIds, includeCheckli
     }
   }
   if (prompt.length > 98000) throw reviewError('REVIEW_BUDGET', 'Repository metadata exceeds the bounded Copilot review budget. File inspection is preserved.');
-  return { prompt, evidenceBoundary: nonce, files: files.map(({ path, content, truncated }) => ({ path, content, truncated })), snapshot, ci, scoreIds, checklistIds, riskIds, followup, responseSchema: reviewSchema(scoreIds, checklistIds, riskIds, { followup }) };
+  return { prompt, evidenceBoundary: nonce, files: files.map(({ path, content, truncated }) => ({ path, content, truncated })), snapshot, ci, scoreIds, checklistIds, riskIds, followup, responseSchema: reviewSchema(scoreIds, checklistIds, riskIds) };
 }
 const textField = (value, max) => typeof value === 'string' && value.trim().length > 0 && value.length <= max;
 const valueType = value => value === null ? 'null' : Array.isArray(value) ? 'array' : typeof value;

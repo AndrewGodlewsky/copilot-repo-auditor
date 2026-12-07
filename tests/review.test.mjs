@@ -63,9 +63,13 @@ test('review sends the SDK response schema, including only requested follow-up I
   assert.deepEqual(schema.required, ['summary', 'scoreChecks', 'readinessChecks', 'findings', 'riskChecks']);
   assert.deepEqual(schema.properties.scoreChecks.items.properties.id.enum, ['instruction-quality']);
   assert.equal(schema.properties.riskChecks.items.properties.id.enum, undefined);
-  assert.equal(schema.properties.riskChecks.maxItems, 0);
-  assert.equal(schema.properties.readinessChecks.maxItems, 0);
-  assert.equal(schema.properties.findings.maxItems, 0);
+  const hasUnsupportedKeyword = node => {
+    if (!node || typeof node !== 'object') return false;
+    if ('maxItems' in node || 'minItems' in node) return true;
+    return Object.values(node).some(hasUnsupportedKeyword);
+  };
+  assert.equal(hasUnsupportedKeyword(schema), false);
+  assert.equal(hasUnsupportedKeyword(prepareReview(snapshot).responseSchema), false);
   assert.ok(f.inspect().stopped);
 });
 
@@ -94,12 +98,17 @@ test('withVerifiedReviewSession reuses one helper session across repair turns an
 });
 
 test('an explicitly unsupported response format falls back once with a diagnostic', async () => {
-  const prepared = prepareReview(snapshot), events = [];
-  const f = runtimeFixture({ schemaError: new Error('responseFormat is not supported by this model') });
-  await reviewWithCopilot(f.parent, 'test-model', prepared.prompt, { runtime: f.runtime, responseSchema: prepared.responseSchema, onDiagnostic: e => events.push(e) });
-  assert.equal(f.inspect().messages.length, 2); assert.equal(f.inspect().messages[1].responseSchema, undefined);
-  assert.ok(events.some(e => e.outcome === 'fallback' && e.responseFormat === 'prompt-json'));
-  assert.ok(f.inspect().stopped);
+  for (const message of [
+    'responseFormat is not supported by this model',
+    "Execution failed: 400 output_config.format.schema: For 'array' type, property 'maxItems' is not supported",
+  ]) {
+    const prepared = prepareReview(snapshot), events = [];
+    const f = runtimeFixture({ schemaError: new Error(message) });
+    await reviewWithCopilot(f.parent, 'test-model', prepared.prompt, { runtime: f.runtime, responseSchema: prepared.responseSchema, onDiagnostic: e => events.push(e) });
+    assert.equal(f.inspect().messages.length, 2); assert.equal(f.inspect().messages[1].responseSchema, undefined);
+    assert.ok(events.some(e => e.outcome === 'fallback' && e.responseFormat === 'prompt-json'));
+    assert.ok(f.inspect().stopped);
+  }
 });
 
 test('schema fallback does not retry provider, authentication, or timeout failures', async () => {

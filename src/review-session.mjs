@@ -260,8 +260,8 @@ export async function withVerifiedReviewSession(
               // Only an explicit format-capability rejection permits a plain-JSON fallback.
               const message = String(error?.message || '');
               const unsupported =
-                /(?:responseSchema|responseFormat|response_format|structured output|response formats?|json_schema|anyOf)\b[^\n]{0,100}\b(?:not supported|unsupported|not available)/i.test(message) ||
-                /(?:unsupported|unknown|unrecognized) (?:parameter|field|option|schema keyword)[:\s"']+(?:responseSchema|responseFormat|response_format|anyOf)\b/i.test(message);
+                /(?:responseSchema|responseFormat|response_format|output_config(?:\.format(?:\.schema)?)?|structured output|response formats?|json_schema|anyOf)\b[^\n]{0,120}\b(?:not supported|unsupported|not available)/i.test(message) ||
+                /(?:unsupported|unknown|unrecognized) (?:parameter|field|option|schema keyword)[:\s"']+(?:responseSchema|responseFormat|response_format|output_config|anyOf)\b/i.test(message);
               const remaining = Math.floor(deadline - performance.now());
               if (
                 !generating ||
