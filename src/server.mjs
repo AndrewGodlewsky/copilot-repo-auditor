@@ -15,6 +15,7 @@ import { createPluginUpdater } from './plugin-update.mjs';
 import { htmlReport } from './html-report.mjs';
 import { createHistoryStore } from './history.mjs';
 import { reviewIssueSummary } from './assessment.mjs';
+import { reportSummaryForChat } from './report-view.mjs';
 
 async function body(req) {
   const mime = String(req.headers['content-type'] || '').split(';')[0].trim().toLowerCase();
@@ -32,7 +33,7 @@ export async function startServer({ parent, demo = false, collect = collectRepos
   const logs = createDiagnostics(); let run = 0;
   const pluginUpdater = createPluginUpdater(parent, { record: (event, details) => logs.record(event, details) });
   logs.record('session.started', { platform: process.platform, arch: process.arch, nodeVersion: process.versions.node }); if (saved.warning) logs.record('settings.warning');
-  const state = { phase: 'idle', message: 'Ready to inspect a repository', report: demo ? demoReport() : null, error: '', models: [], aiAvailable: !!parent, modelError: '', demo, settings: saved.settings, settingsWarning: saved.warning, history: { state: 'idle' } };
+  const state = { phase: 'idle', message: 'Ready to inspect a repository', report: demo ? demoReport() : null, error: '', models: [], aiAvailable: !!parent, modelError: '', demo, settings: saved.settings, settingsWarning: saved.warning, history: { state: 'idle' }, prefill: null };
   const assets = new Map(await Promise.all(['index.html', 'app.css', 'app.js', 'settings.js', 'settings.css', 'toolbar.js', 'toolbar.css', 'results.js', 'results.css', 'appearance.css', 'activity.js', 'theme.js', 'page-refresh.js', 'history.js', 'history.css'].map(async name => [name, await readFile(new URL(`../panel/${name}`, import.meta.url))])));
   assets.set('preferences.mjs', await readFile(new URL('./preferences.mjs', import.meta.url)));
   assets.set('releases.mjs', await readFile(new URL('./releases.mjs', import.meta.url)));
@@ -280,7 +281,26 @@ export async function startServer({ parent, demo = false, collect = collectRepos
   });
   server.requestTimeout = 15000;
   await new Promise((resolve, reject) => { server.once('error', reject); server.listen(0, '127.0.0.1', resolve); });
-  return { url: `http://127.0.0.1:${server.address().port}${prefix}`, close: async () => {
+  let prefillRev = 0;
+  return { url: `http://127.0.0.1:${server.address().port}${prefix}`,
+    prefill(options = {}) {
+      if (!options || typeof options !== 'object') return;
+      const next = {};
+      if (typeof options.url === 'string' && options.url.trim()) next.url = options.url.trim();
+      if (options.depth && Object.hasOwn(INSPECTION_DEPTHS, options.depth)) next.depth = options.depth;
+      if (typeof options.includeCopilot === 'boolean') next.includeCopilot = options.includeCopilot;
+      if (Object.keys(next).length) state.prefill = { ...next, rev: ++prefillRev };
+    },
+    async getReportSummary() {
+      if (state.report) return reportSummaryForChat(state.report);
+      try {
+        const listed = await historyStore.list();
+        const latest = listed.entries[0];
+        if (!latest) return null;
+        return { fromHistory: true, repository: latest.repository, capturedAt: latest.scannedAt, rubricVersion: latest.rubricVersion || '', score: latest.score, band: latest.band, provisional: latest.provisional, reviewState: latest.reviewState };
+      } catch { return null; }
+    },
+    close: async () => {
     closed = true; snapshotCache.clear(); const job = active; job?.controller.abort(); server.closeAllConnections();
     await Promise.allSettled([job?.promise, pluginUpdater.settled(), ...settingsWrites, ...historyWrites, new Promise(resolve => server.close(resolve))]);
   } };

@@ -133,3 +133,42 @@ test('server exports SARIF 2.1.0 and uses descriptive sanitized export filenames
   const mdRes = await fetch(`${server.url}api/export.md`);
   assert.match(mdRes.headers.get('content-disposition'), /filename="repo-audit-example-fieldnotes-[a-f0-9]{7}\.md"/);
 });
+
+test('Copilot chat tools support validated prefill, bounded get_audit_report, and remediation prompts', async () => {
+  const { copilotFindingPrompt, copilotTopFixesPrompt } = await import('../src/report-view.mjs');
+  const { demoReport } = await import('../src/demo.mjs');
+  const report = demoReport();
+  const finding = report.findings.find(f => f.status === 'Needs attention' || f.status === 'Blocked');
+  const singlePrompt = copilotFindingPrompt(report, finding);
+  assert.match(singlePrompt, /example\/fieldnotes/);
+  assert.ok(singlePrompt.includes(finding.title));
+  assert.ok(singlePrompt.includes(finding.action));
+  const topPrompt = copilotTopFixesPrompt(report, 3);
+  assert.match(topPrompt, /85\/100/);
+  assert.match(topPrompt, /1\. /);
+
+  let config, prefilled = null;
+  const extension = await registerCanvas({
+    createCanvas: c => c,
+    joinSession: async c => { config = c; return { sessionId: 'session', rpc: { canvas: { open: async () => {} } } }; },
+    serve: async () => ({
+      url: 'http://127.0.0.1:1234/token/',
+      prefill: p => { prefilled = p; },
+      getReportSummary: async () => ({ score: 85, band: 'Strong', topFindings: [{ id: finding.id, title: finding.title }] }),
+      close: async () => {},
+    }),
+  });
+  const openTool = config.tools.find(t => t.name === 'open_repo_auditor');
+  const reportTool = config.tools.find(t => t.name === 'get_audit_report');
+  assert.ok(openTool && reportTool);
+  const msg = await openTool.handler({ url: 'owner/repo', depth: 'deep', includeCopilot: false });
+  assert.match(msg, /owner\/repo/);
+  await config.canvases[0].open({ instanceId: 'repo-auditor', sessionId: 'session' });
+  assert.deepEqual(prefilled, { url: 'owner/repo', depth: 'deep', includeCopilot: false });
+  await assert.rejects(() => openTool.handler({ url: 'https://evil.test/a/b' }));
+  await assert.rejects(() => openTool.handler({ unknown: 1 }));
+  const summary = JSON.parse(await reportTool.handler());
+  assert.equal(summary.available, true);
+  assert.equal(summary.score, 85);
+  await extension.dispose();
+});

@@ -45,3 +45,78 @@ export function coverageHtml(report, escape) {
     ${c.skipped?.length ? `<details class="coverage-files" data-view-key="coverage:skipped"><summary>Files that could not be read (${c.skipped.length})</summary><ul>${c.skipped.map(f => `<li>${escape(f.path)}: ${escape(f.reason)}</li>`).join('')}</ul></details>` : ''}
     <details class="coverage-files" data-view-key="coverage:limits"><summary>Other inspection limits</summary><ul>${report.limitations.map(l => `<li>${escape(l)}</li>`).join('')}</ul></details>`;
 }
+
+export function copilotFindingPrompt(report, finding) {
+  const repo = report?.repository?.fullName || 'this repository';
+  const sha = String(report?.repository?.sha || '').slice(0, 7);
+  const files = (finding?.evidence || []).filter(e => e?.path).slice(0, 6).map(e => `- ${e.path}${e.line ? `:${e.line}` : ''}`);
+  return [
+    `Help improve AI development readiness for ${repo}${sha ? ` (commit ${sha})` : ''}.`,
+    '',
+    `Finding: ${finding.title} (${finding.status})`,
+    `Why it matters: ${finding.detail}`,
+    `Recommended next step: ${finding.action}`,
+    ...(files.length ? ['Evidence:', ...files] : []),
+    '',
+    'Please inspect the cited files first, confirm the current behavior in this repository, and propose a minimal, verified fix.',
+  ].join('\n');
+}
+
+export function copilotTopFixesPrompt(report, limit = 3) {
+  const rank = f => f.status === 'Blocked' ? 0 : f.source === 'Copilot assessment' ? 1 : 2;
+  const items = (report?.findings || []).filter(f => ['Blocked', 'Needs attention'].includes(f.status)).sort((a, b) => rank(a) - rank(b)).slice(0, limit);
+  if (!items.length) return '';
+  const repo = report?.repository?.fullName || 'this repository';
+  const sha = String(report?.repository?.sha || '').slice(0, 7);
+  const scoreText = report?.score ? ` (current score: ${report.score.value}/100, ${report.score.band?.label || ''})` : '';
+  const lines = [
+    `Help address the top AI development readiness improvements for ${repo}${sha ? ` at commit ${sha}` : ''}${scoreText}.`,
+    '',
+  ];
+  items.forEach((f, idx) => {
+    const cites = (f.evidence || []).filter(e => e?.path).slice(0, 4).map(e => `${e.path}${e.line ? `:${e.line}` : ''}`).join(', ');
+    lines.push(`${idx + 1}. ${f.title} (${f.status})`);
+    lines.push(`   Next step: ${f.action}`);
+    if (cites) lines.push(`   Evidence: ${cites}`);
+  });
+  lines.push('', 'Please inspect the relevant files first and propose minimal, verified changes starting with item 1.');
+  return lines.join('\n');
+}
+
+export function reportSummaryForChat(report) {
+  if (!report) return null;
+  const rank = f => f.status === 'Blocked' ? 0 : f.source === 'Copilot assessment' ? 1 : 2;
+  const topFindings = (report.findings || [])
+    .filter(f => ['Blocked', 'Needs attention'].includes(f.status))
+    .sort((a, b) => rank(a) - rank(b))
+    .slice(0, 10)
+    .map(f => ({
+      id: f.id,
+      category: f.category,
+      status: f.status,
+      source: f.source,
+      title: String(f.title || '').slice(0, 200),
+      action: String(f.action || '').slice(0, 400),
+      evidence: (f.evidence || []).filter(e => e?.path).slice(0, 4).map(e => ({ path: e.path, ...(e.line ? { line: e.line } : {}) })),
+    }));
+  return {
+    repository: {
+      fullName: report.repository?.fullName || '',
+      branch: report.repository?.branch || '',
+      sha: String(report.repository?.sha || '').slice(0, 12),
+      source: report.repository?.source || 'github',
+      private: Boolean(report.repository?.private),
+    },
+    demo: Boolean(report.demo),
+    capturedAt: report.capturedAt || '',
+    rubricVersion: report.rubricVersion || report.score?.version || '',
+    score: report.score?.value ?? null,
+    band: report.score?.band?.label || '',
+    provisional: Boolean(report.score?.provisional),
+    hasFailingCI: Boolean(report.score?.hasFailingCI),
+    deductions: (report.score?.deductions || []).slice(0, 5).map(d => ({ id: d.id, label: d.label, amount: d.amount })),
+    limits: (report.score?.limits || []).slice(0, 5).map(l => ({ id: l.id, label: l.label, maximum: l.maximum })),
+    reviewState: report.review?.state || 'not-run',
+    topFindings,
+  };
+}

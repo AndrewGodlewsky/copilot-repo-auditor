@@ -2,7 +2,7 @@ import { setupSettings, modelOptions } from './settings.js';
 import { preferredModels } from './preferences.mjs';
 import { setupToolbar } from './toolbar.js';
 import { renderFindings, renderCoverage } from './results.js';
-import { findingGroups, scoreCalculation, scoreAdjustmentsHtml } from './report-view.mjs';
+import { findingGroups, scoreCalculation, scoreAdjustmentsHtml, copilotFindingPrompt, copilotTopFixesPrompt } from './report-view.mjs';
 import { assessmentLabel, assessmentReason, reviewIssueSummary, scoreUncertainty, scoreConfidence } from './assessment.mjs';
 import { renderActivity, disconnectActivity } from './activity.js';
 import { setupTheme } from './theme.js';
@@ -13,7 +13,25 @@ const escape = value => String(value ?? '').replace(/[&<>"']/g, c => ({ '&': '&a
 const refreshView = takeRefreshView();
 restoreReadingView(refreshView);
 if (refreshView) refreshStatus('Reconnecting…', true);
-let state, tab = refreshView?.tab || 'overview', lastReportRevision = -1, pollSeq = 0, polling, models = [], initialized = false, viewRestored = false;
+let state, tab = refreshView?.tab || 'overview', lastReportRevision = -1, lastPrefillRev = 0, pollSeq = 0, polling, models = [], initialized = false, viewRestored = false;
+async function copyPromptText(text, button) {
+  if (!text) return;
+  const original = button.dataset.originalLabel || button.textContent;
+  button.dataset.originalLabel = original;
+  try {
+    if (navigator.clipboard?.writeText) await navigator.clipboard.writeText(text);
+    else {
+      const area = document.createElement('textarea');
+      area.value = text; area.setAttribute('readonly', ''); area.style.position = 'fixed'; area.style.opacity = '0';
+      document.body.append(area); area.select(); document.execCommand('copy'); area.remove();
+    }
+    button.textContent = 'Copied prompt';
+    clearTimeout(button._copyTimer);
+    button._copyTimer = setTimeout(() => { button.textContent = original; }, 2000);
+  } catch {
+    error('Could not copy to clipboard in this host. Select and copy the finding details manually.');
+  }
+}
 async function api(path, data) {
   const response = await fetch(`api/${path}`, data === undefined ? {} : { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(data) });
   const result = await response.json(); if (!response.ok) throw new Error(result.error || 'Request failed.'); return result;
@@ -55,7 +73,7 @@ function renderReport(keepDetails = false) {
   const issues = reviewIssueSummary(r);
   const rejectedNotice = issues.rejectedCount ? `<div class="review-note ${issues.unresolvedCount ? 'review-exclusions' : 'review-recovered'}" role="status"><strong>${escape(issues.title)}</strong> ${escape(issues.detail)}</div>` : '';
   const overview = `<section class="score-summary ${score.band.id}" aria-labelledby="score-title"><h2 id="score-title">AI development readiness</h2><div class="score-hero"><div class="score-number" aria-label="${score.value} out of 100"><strong>${score.value}</strong><span>/ 100</span></div><div class="score-verdict"><h3>${escape(score.band.label)}</h3><p>${escape(score.provisional ? 'Based on the evidence assessed so far. Some scoring or risk evidence remains unresolved.' : score.band.description)}</p></div></div><div class="band-scale" aria-label="Readiness bands">${score.bands.map(b => `<div class="band-segment ${b.id} ${score.band.id === b.id ? 'band-current' : ''}"><span>${b.min}–${b.max}</span><strong>${escape(b.label)}</strong></div>`).join('')}</div><div class="score-confidence"><span>${score.provisional ? `<strong>Provisional score</strong> · ${escape(scoreConfidence(score))}` : `<strong>${escape(scoreConfidence(score))}</strong>`}</span><a class="text-button" href="#score-breakdown">How this score is calculated</a></div>${score.provisional ? `<p class="score-disclaimer">${escape(scoreUncertainty(r))}</p>` : ''}${score.hasFailingCI ? '<p class="score-warning">CI is failing at this commit. Resolve the linked workflow failures before relying on its feedback.</p>' : ''}<p class="score-disclaimer">A preparation rating, not a certification of production safety.</p></section>`;
-  const recommendations = `<div class="section-title"><h2>Recommended next steps</h2><button class="text-button" data-tab="findings">View all findings</button></div><div class="action-list">${priorities.slice(0, 3).map((f, i) => `<article class="action"><span class="action-number">${i + 1}</span><div><h3>${escape(f.title)}</h3><p>${escape(f.action)}</p></div></article>`).join('') || '<div class="action"><p>No additional recommendations were returned. Review unmet and unassessed checks in the score breakdown.</p></div>'}</div>`;
+  const recommendations = `<div class="section-title"><h2>Recommended next steps</h2><div class="section-actions">${priorities.length ? '<button type="button" class="text-button" data-copy-top-fixes>Copy top fixes prompt</button>' : ''}<button type="button" class="text-button" data-tab="findings">View all findings</button></div></div><div class="action-list">${priorities.slice(0, 3).map((f, i) => `<article class="action"><span class="action-number">${i + 1}</span><div><h3>${escape(f.title)}</h3><p>${escape(f.action)}</p></div></article>`).join('') || '<div class="action"><p>No additional recommendations were returned. Review unmet and unassessed checks in the score breakdown.</p></div>'}</div>`;
   const statusLabels = { pass: 'Met', partial: 'Partially met', fail: 'Not met', unknown: 'Not assessed' };
   const scoreGroups = [...new Set(score.checks.map(c => c.category))];
   const breakdown = `<section id="score-breakdown" aria-labelledby="breakdown-title" tabindex="-1"><div class="section-title"><h2 id="breakdown-title">Score breakdown</h2><span>${scoreCalculation(score).base} / 100 base points</span></div><p class="breakdown-intro">Each check has a fixed weight. Met earns full points; partially met earns half. Not met and not assessed earn no points, but remain distinct. The final score is rounded to the nearest whole number.</p>${scoreAdjustmentsHtml(r, escape, items => evidence({ evidence: items }))}${scoreGroups.map(id => { const checks = score.checks.filter(c => c.category === id); return `<section class="score-group"><div class="section-title"><h3>${escape(r.categories.find(c => c.id === id)?.name || id)}</h3><span>${checks.reduce((n, c) => n + c.earned, 0)} / ${checks.reduce((n, c) => n + c.weight, 0)} points</span></div>${checks.map(c => `<details class="score-check" data-view-key="score:${escape(c.id)}"><summary><span>${escape(c.label)}</span><span class="check-status ${c.status}">${escape(c.review && c.status === 'unknown' ? assessmentLabel(r.review, c) : statusLabels[c.status])}</span><strong>${c.earned} / ${c.weight}</strong></summary><div class="score-check-body"><div class="source">${escape(c.source)}</div><p>${escape(c.review && c.status === 'unknown' ? assessmentReason(r.review, c) : c.reason)}</p>${evidence(c)}</div></details>`).join('')}</section>`; }).join('')}</section>`;
@@ -77,6 +95,13 @@ async function refresh() {
     $('#run').disabled = busy || !initialized; $('#cancel').hidden = !['inspecting', 'reviewing'].includes(state.phase);
     error(state.error);
     historyUI.update(state);
+    if (state.prefill && state.prefill.rev > lastPrefillRev) {
+      lastPrefillRev = state.prefill.rev;
+      if (typeof state.prefill.url === 'string' && state.prefill.url) $('#repo-url').value = state.prefill.url;
+      if (state.prefill.depth && ['standard', 'deep'].includes(state.prefill.depth)) $('#inspection-depth').value = state.prefill.depth;
+      if (typeof state.prefill.includeCopilot === 'boolean' && !$('#ai').disabled) $('#ai').checked = state.prefill.includeCopilot;
+      updateAuditOptions();
+    }
     if (!next.reportUnchanged && state.reportRevision !== lastReportRevision) {
       lastReportRevision = state.reportRevision ?? -1;
       renderReport(previousRun === state.runStartedAt);
@@ -91,6 +116,14 @@ $('#audit-form').addEventListener('submit', async event => {
 });
 $('#cancel').addEventListener('click', async () => { try { await api('cancel', {}); await refresh(); } catch (e) { error(e.message); } });
 $('#report').addEventListener('click', event => {
+  const copyFinding = event.target.closest('button[data-copy-finding]');
+  if (copyFinding && state?.report) {
+    const found = state.report.findings.find(f => f.id === copyFinding.dataset.copyFinding);
+    if (found) copyPromptText(copilotFindingPrompt(state.report, found), copyFinding);
+    return;
+  }
+  const copyTop = event.target.closest('button[data-copy-top-fixes]');
+  if (copyTop && state?.report) { copyPromptText(copilotTopFixesPrompt(state.report), copyTop); return; }
   const target = event.target.closest('button[data-tab]'); if (!target) return;
   const jumpToSection = !target.closest('.report-nav');
   tab = target.dataset.tab; renderReport();
