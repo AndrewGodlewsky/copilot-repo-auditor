@@ -172,3 +172,11 @@ test('Copilot chat tools support validated prefill, bounded get_audit_report, an
   assert.equal(summary.score, 85);
   await extension.dispose();
 });
+
+test('index.html injects saved theme, text size, and reduced-motion attributes to prevent FOUC', async t => {
+  const { DEFAULT_PREFERENCES } = await import('../src/preferences.mjs');
+  const server = await startServer({ settingsStore: { load: async () => ({ settings: { ...DEFAULT_PREFERENCES, theme: 'dark', textSize: 'large', reduceMotion: true }, warning: '' }) } });
+  t.after(() => server.close());
+  const html = await (await fetch(server.url)).text();
+  assert.match(html, /<html lang="en" data-theme="dark" data-text-size="large" data-reduce-motion="true">/);
+});

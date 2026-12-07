@@ -16,6 +16,7 @@
 
 /* Shared report surfaces and semantic colors in dark mode. */
 :root[data-theme=dark]{color-scheme:dark;--ink:#e2eaf3;--muted:#aabacc;--line:#354654;--paper:#1b2a35;--wash:#13212b;--brand:#a5bfff;--soft:#2b4053;--green:#8ed8b2;--amber:#edc17e;--red:#ffa5af;--teal:#7bdbca;--teal-soft:#244b48;--header:#1d304f;--header-ink:#e3eeff;--header-line:#405b82;--header-accent:#8ebdff;--header-soft:#233c61;--header-pulse:#d0e6ff;--header-glow:#67aeff}
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]){color-scheme:dark;--ink:#e2eaf3;--muted:#aabacc;--line:#354654;--paper:#1b2a35;--wash:#13212b;--brand:#a5bfff;--soft:#2b4053;--green:#8ed8b2;--amber:#edc17e;--red:#ffa5af;--teal:#7bdbca;--teal-soft:#244b48;--header:#1d304f;--header-ink:#e3eeff;--header-line:#405b82;--header-accent:#8ebdff;--header-soft:#233c61;--header-pulse:#d0e6ff;--header-glow:#67aeff}}
 [data-theme=dark] .primary{background:#a5bfff;color:#172541;border-color:#a5bfff}[data-theme=dark] .primary:hover{background:#c0d1ff;color:#172541}
 [data-theme=dark] .error{background:#412c35;color:#ffc1c8}[data-theme=dark] .score-warning{color:var(--red)}
 [data-theme=dark] .demo-banner,[data-theme=dark] .summary,[data-theme=dark] .review-note{background:#253a50;border-color:#486283;color:#cfdef5}[data-theme=dark] .summary p,[data-theme=dark] .summary .help{color:#cfdef5}

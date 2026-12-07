@@ -13,7 +13,7 @@ const escape = value => String(value ?? '').replace(/[&<>"']/g, c => ({ '&': '&a
 const refreshView = takeRefreshView();
 restoreReadingView(refreshView);
 if (refreshView) refreshStatus('Reconnecting…', true);
-let state, viewingSaved = null, tab = refreshView?.tab || 'overview', lastReportRevision = -1, lastPrefillRev = 0, pollSeq = 0, polling, models = [], initialized = false, viewRestored = false;
+let state, viewingSaved = null, tab = refreshView?.tab || 'overview', lastReportRevision = -1, lastPrefillRev = 0, pollSeq = 0, polling, models = [], modelsLoading = false, initialized = false, viewRestored = false;
 const activeReport = () => viewingSaved?.report || state?.report || null;
 async function copyPromptText(text, button) {
   if (!text) return;
@@ -86,7 +86,7 @@ function renderReport(keepDetails = false) {
   $('#report').innerHTML = `${savedBanner}${r.demo ? '<div class="demo-banner"><strong>Demo report.</strong> Synthetic repository and illustrative Copilot findings. Evidence labels are examples, not live repository links.</div>' : ''}<div class="report-header"><div><h2 class="repo-name">${escape(r.repository.fullName)}</h2><div class="repo-meta"><span>${r.repository.private ? 'Private repository' : 'Public repository'}</span><span>${escape(r.repository.branch)}</span><code>${escape(r.repository.sha.slice(0, 7))}</code><span>${escape(new Date(r.capturedAt).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' }))}</span></div></div><div class="exports"><a href="${exportBase}.html" download>Download HTML</a><a href="${exportBase}.md" download>Export Markdown</a><a href="${exportBase}.json" download>JSON</a></div></div>${progress}${rejectedNotice}<div class="report-layout"><nav class="report-nav" aria-label="Report sections">${nav('Overview', 'overview')}${nav('Findings', 'findings', groups.improvements.length)}${nav('Audit coverage', 'limits')}</nav><div class="report-content">${tab === 'overview' ? overview + recommendations + breakdown : tab === 'limits' ? limits : findings}${!['complete', 'not-run'].includes(r.review.state) ? '' : r.review.state === 'not-run' ? `<div class="review-note"><strong>Copilot review: ${escape(r.review.state.replaceAll('-', ' '))}.</strong> ${escape(r.review.error || 'Include a Copilot review to assess instruction quality and the relevance of sampled tests.')}</div>` : `<p class="report-footnote">Copilot assessment: ${escape(r.review.model)}. ${r.review.filesSent} file excerpts reviewed. ${escape(reviewCoverage)} Confirm suggestions against your project’s requirements.</p>`}</div></div>`;
   restoreDetails(details, $('#report'));
 }
-async function refresh() {
+async function refresh({ render = true } = {}) {
   const seq = ++pollSeq;
   try {
     const previousRun = state?.runStartedAt, previousReport = state?.report;
@@ -106,7 +106,7 @@ async function refresh() {
       if (typeof state.prefill.includeCopilot === 'boolean' && !$('#ai').disabled) $('#ai').checked = state.prefill.includeCopilot;
       updateAuditOptions();
     }
-    if (!next.reportUnchanged && state.reportRevision !== lastReportRevision) {
+    if (render && !next.reportUnchanged && state.reportRevision !== lastReportRevision) {
       lastReportRevision = state.reportRevision ?? -1;
       renderReport(previousRun === state.runStartedAt);
     }
@@ -138,8 +138,13 @@ $('#report').addEventListener('click', event => {
   if (jumpToSection) $('#report .report-nav').scrollIntoView({ block: 'start', behavior: 'instant' });
 });
 function updateAuditOptions() {
-  $('#model').disabled = !$('#ai').checked;
-  $('#audit-option-summary').textContent = ($('#inspection-depth').value === 'deep' ? 'Deep inspection · ' : '') + ($('#ai').checked ? `AI review · ${$('#model').selectedOptions[0]?.textContent || 'Choose a model'}` : 'File inspection only');
+  $('#model').disabled = modelsLoading || !$('#ai').checked;
+  const depthPrefix = $('#inspection-depth').value === 'deep' ? 'Deep inspection · ' : '';
+  if (modelsLoading) {
+    $('#audit-option-summary').textContent = `${depthPrefix}Checking Copilot models…`;
+    return;
+  }
+  $('#audit-option-summary').textContent = depthPrefix + ($('#ai').checked ? `AI review · ${$('#model').selectedOptions[0]?.textContent || 'Choose a model'}` : 'File inspection only');
 }
 $('#ai').addEventListener('change', updateAuditOptions);
 $('#model').addEventListener('change', updateAuditOptions);
@@ -179,11 +184,11 @@ function showRefreshStatus() {
   else if (refreshView) refreshStatus('Page reloaded and reconnected.');
 }
 setupToolbar({ api, reload: details => reloadPage({ tab, history: historyUI.snapshot(), ...details }, { pending: initialized ? null : refreshView, restored: viewRestored, refresh: () => api('plugin-refresh', {}) }) });
-await refresh();
+await refresh({ render: false });
 if (state) {
-  applyReadingPreferences(state.settings, refreshView);
   const initialPreferences = state.settings;
   try { const saved = await api('settings'); if (state.settings === initialPreferences) { state.settings = saved.settings; state.settingsWarning = saved.warning; } } catch { /* Initial state still contains validated preferences. */ }
+  lastReportRevision = state.reportRevision ?? -1;
   applyReadingPreferences(state.settings, refreshView);
   let interacted = false;
   const reconnectEvents = new AbortController();
@@ -192,20 +197,29 @@ if (state) {
   await new Promise(requestAnimationFrame);
   if (!interacted) restorePosition(refreshView);
   viewRestored = true;
+  const busy = ['inspecting', 'reviewing'].includes(state.phase) || state.history?.state === 'saving' || ['checking', 'installing'].includes(state.pluginUpdate?.state);
+  $('#inspection-depth').value = state.settings.inspectionDepth;
+  if (state.aiAvailable) {
+    modelsLoading = true;
+    $('#ai').checked = false; $('#ai').disabled = true;
+    updateAuditOptions();
+  }
+  initialized = true; $('#run').disabled = busy;
+  if (state.settingsWarning) { $('#settings-status').textContent = state.settingsWarning; $('#settings-status').hidden = false; }
   if (state.aiAvailable) {
     const result = await api('models').catch(() => ({ models: [], error: 'Could not load Copilot models.' }));
-    models = result.models; state.modelError = result.error;
+    models = result.models; state.modelError = result.error; modelsLoading = false;
   }
+  const typedUrl = $('#repo-url').value;
   const choices = refreshView && { ...refreshView, ai: $('#ai').checked, values: { ...refreshView.values, 'inspection-depth': $('#inspection-depth').value } };
   settingsUI.setModels(models); applyPreferences(state.settings, false);
-  restoreRunChoices(choices, models); updateAuditOptions();
+  restoreRunChoices(choices, models);
+  if (typedUrl && $('#repo-url').value !== typedUrl) $('#repo-url').value = typedUrl;
+  updateAuditOptions();
   reconnectEvents.abort();
   if (refreshView) {
     showRefreshStatus();
     if (!interacted) restorePosition(refreshView, false);
   }
-  const busy = ['inspecting', 'reviewing'].includes(state.phase) || state.history?.state === 'saving' || ['checking', 'installing'].includes(state.pluginUpdate?.state);
-  initialized = true; $('#run').disabled = busy;
-  if (state.settingsWarning) { $('#settings-status').textContent = state.settingsWarning; $('#settings-status').hidden = false; }
 } else if (refreshView) refreshStatus('Could not reconnect. Try Refresh again or close and reopen the plugin.');
 history.scrollRestoration = 'auto';

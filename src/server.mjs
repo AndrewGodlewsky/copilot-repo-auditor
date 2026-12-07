@@ -173,8 +173,17 @@ export async function startServer({ parent, demo = false, collect = collectRepos
     const documentNavigation = req.method === 'GET' && ['', 'index.html'].includes(route) && (!req.headers['sec-fetch-mode'] || req.headers['sec-fetch-mode'] === 'navigate');
     if (!documentNavigation && (req.headers.origin && req.headers.origin !== origin || req.headers['sec-fetch-site'] === 'cross-site')) return send(403, { error: 'Cross-origin requests are not allowed.' });
     try {
-      if (req.method === 'GET' && ['', 'index.html'].includes(route)) logs.record('page.loaded');
-      if (req.method === 'GET' && (route === '' || assets.has(route))) { const file = route || 'index.html'; return send(200, assets.get(file), file.endsWith('.png') ? 'image/png' : file.endsWith('.css') ? 'text/css' : /\.m?js$/.test(file) ? 'text/javascript' : 'text/html'); }
+      if (req.method === 'GET' && ['', 'index.html'].includes(route)) {
+        logs.record('page.loaded');
+        const attrs = [
+          state.settings.theme && state.settings.theme !== 'system' ? `data-theme="${state.settings.theme}"` : '',
+          state.settings.textSize ? `data-text-size="${state.settings.textSize}"` : '',
+          `data-reduce-motion="${String(!!state.settings.reduceMotion)}"`,
+        ].filter(Boolean).join(' ');
+        const html = assets.get('index.html').toString('utf8').replace('<html lang="en">', `<html lang="en" ${attrs}>`);
+        return send(200, html, 'text/html');
+      }
+      if (req.method === 'GET' && assets.has(route)) { const file = route; return send(200, assets.get(file), file.endsWith('.png') ? 'image/png' : file.endsWith('.css') ? 'text/css' : /\.m?js$/.test(file) ? 'text/javascript' : 'text/html'); }
       if (req.method === 'GET' && route === 'api/state') {
         const since = query?.has('reportRevision') ? Number(query.get('reportRevision')) : NaN;
         return send(200, publicState(Number.isInteger(since) && since === reportRevision));

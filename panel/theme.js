@@ -1,8 +1,9 @@
 export function setupTheme({ api, onSaved, onError }) {
   const system = matchMedia('(prefers-color-scheme: dark)'), root = document.documentElement;
   const button = document.querySelector('#theme-toggle');
-  let preference = 'system', saving = false;
+  let preference = 'system', saving = false, initialized = false;
   function apply(theme) {
+    initialized = true;
     preference = theme;
     const dark = theme === 'dark' || theme === 'system' && system.matches;
     root.dataset.theme = dark ? 'dark' : 'light';
@@ -11,7 +12,7 @@ export function setupTheme({ api, onSaved, onError }) {
     button.querySelector('span').textContent = dark ? 'Light mode' : 'Dark mode';
     button.disabled = saving;
   }
-  system.addEventListener('change', () => apply(preference));
+  system.addEventListener('change', () => { if (initialized) apply(preference); });
   button.addEventListener('click', async () => {
     saving = true; button.disabled = true;
     try {
