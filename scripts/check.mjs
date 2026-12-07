@@ -23,5 +23,16 @@ async function check(directory) {
 }
 for (const directory of ['src', 'scripts', 'tests', 'panel', 'com.github.copilot']) await check(directory);
 const readme = await readFile('README.md', 'utf8');
-for (const match of readme.matchAll(/!\[[^\]]*\]\(([^)]+)\)/g)) if (!match[1].startsWith('https://')) await access(match[1]);
+const referencedImages = new Set();
+for (const match of readme.matchAll(/!\[[^\]]*\]\(([^)]+)\)/g)) {
+  if (!match[1].startsWith('https://')) {
+    await access(match[1]);
+    referencedImages.add(match[1].replace(/^\.\//, ''));
+  }
+}
+for (const entry of await readdir('docs/images', { withFileTypes: true })) {
+  if (!entry.isFile()) continue;
+  const rel = `docs/images/${entry.name}`;
+  assert.ok(referencedImages.has(rel), `Orphan image not referenced in README.md: ${rel}`);
+}
 console.log('Manifest versions, entry points, JavaScript syntax, and README screenshot paths are valid.');
