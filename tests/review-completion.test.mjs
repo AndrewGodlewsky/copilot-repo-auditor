@@ -224,8 +224,8 @@ test('server repairs only the malformed section and preserves its valid neighbor
   let calls = 0;
   const server = await startServer({ parent, collect: async () => snapshot, review: async (_parent, _model, _prompt, { responseSchema }) => {
     if (++calls === 1) return JSON.stringify({ ...response, scoreChecks: [scoreAnswer, ...unknownScores.filter(c => c.id !== scoreAnswer.id)], readinessChecks: {} });
-    assert.equal(responseSchema.properties.scoreChecks.items.properties.id.enum, undefined);
-    assert.equal(responseSchema.properties.riskChecks.items.properties.id.enum, undefined);
+    assert.equal(responseSchema.properties.scoreChecks, undefined);
+    assert.equal(responseSchema.properties.riskChecks, undefined);
     return JSON.stringify({ ...response, riskChecks: [], scoreChecks: [], readinessChecks: assessableChecklist });
   } }); t.after(() => server.close());
   await run(server, { extendedChecklist: true });

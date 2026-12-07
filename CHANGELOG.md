@@ -2,6 +2,12 @@
 
 These notes record versions published to the marketplace's `main` branch. The installed plugin displays the same summaries in its **Release history** popup. Version numbers do not imply a separate GitHub Release or tag.
 
+## 0.14.0 — 2026-12-06
+
+Hardened AI review schemas and fallback for Claude and OpenAI structured outputs, added GraphQL blob batching, secret redaction, branch/GHES/local Git targeting, SARIF CLI export, interactive History comparison, Copilot remediation prompts, and WCAG 2.1 AA accessibility improvements.
+
+Simplified the structured-output JSON schema to omit unrequested sections, eliminate unsupported `maxItems` constraints, and collapse overlapping CI citation unions into a compact disjoint two-branch union, with plain-JSON fallback for `output_config.format.schema` and compiled-grammar limits. Fixed lockfile, matrix CI, monorepo, and comment-stripping accuracy bugs; decoupled the 62-item readiness checklist from default reviews; added line-numbered tiered evidence budgeting, helper session reuse, secret redaction, randomized prompt boundaries, and isolated helper temp/cache directories. Upgraded `scripts/audit.mjs` with SARIF 2.1.0 and CI gating flags, expanded polyglot ecosystem and AI instruction detection, added interactive History report reload and comparison, added Copilot chat remediation tools, removed retired experiment code, shrank the plugin icon, modularized server/panel code, and added Playwright UI E2E checks in CI.
+
 ## 0.13.1 — 2026-12-06
 
 Fixed private-repository AI review rejecting the same GitHub account because the SDK reports an HTTPS host URL and collection records a hostname. Added precise, privacy-preserving identity diagnostics and clearer recovery guidance while retaining account-mismatch protection.

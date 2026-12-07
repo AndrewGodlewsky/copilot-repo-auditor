@@ -261,7 +261,8 @@ export async function withVerifiedReviewSession(
               const message = String(error?.message || '');
               const unsupported =
                 /(?:responseSchema|responseFormat|response_format|output_config(?:\.format(?:\.schema)?)?|structured output|response formats?|json_schema|anyOf)\b[^\n]{0,120}\b(?:not supported|unsupported|not available)/i.test(message) ||
-                /(?:unsupported|unknown|unrecognized) (?:parameter|field|option|schema keyword)[:\s"']+(?:responseSchema|responseFormat|response_format|output_config|anyOf)\b/i.test(message);
+                /(?:unsupported|unknown|unrecognized) (?:parameter|field|option|schema keyword)[:\s"']+(?:responseSchema|responseFormat|response_format|output_config|anyOf)\b/i.test(message) ||
+                /(?:compiled grammar is too large|grammar is too large|schema is too (?:large|complex))/i.test(message);
               const remaining = Math.floor(deadline - performance.now());
               if (
                 !generating ||
