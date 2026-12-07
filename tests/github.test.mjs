@@ -126,3 +126,43 @@ test('empty repository with missing default_branch throws friendly empty-repo er
     /Empty repositories cannot be audited yet/
   );
 });
+
+test('GraphQL blob batching fetches files in batches via variables, falls back cleanly, and respects identity-scoped cache', async () => {
+  const sha = 'f'.repeat(40);
+  let gqlCalls = 0, treeCalls = 0;
+  const entries = Array.from({ length: 45 }, (_, i) => ({ path: `src/mod${i}.js`, type: 'blob', size: 20 }));
+  entries.push({ path: 'src/bin.js', type: 'blob', size: 20 });
+  const request = async path => {
+    if (path === '/repos/a/b') return { full_name: 'a/b', default_branch: 'main', private: true };
+    if (path.includes('/commits/')) return { sha };
+    if (path.includes('/git/trees/')) { treeCalls++; return { tree: entries }; }
+    if (path.includes('/actions/runs')) return { workflow_runs: [] };
+    throw new Error(`REST /contents should not be called when GraphQL succeeds: ${path}`);
+  };
+  request.identity = { isAuthenticated: true, login: 'alice', host: 'github.com' };
+  request.getIdentity = async () => request.identity;
+  request.graphql = async (query, variables) => {
+    gqlCalls++;
+    assert.ok(query.includes('$e0: String!'));
+    const repoObj = {};
+    for (const [k, v] of Object.entries(variables)) {
+      if (!k.startsWith('e')) continue;
+      const idx = k.slice(1);
+      repoObj[`f${idx}`] = v.endsWith('bin.js') ? { byteSize: 20, isBinary: true, text: null } : { byteSize: 20, isBinary: false, text: `export const x = ${idx};\n` };
+    }
+    return { data: { repository: repoObj } };
+  };
+  const cache = new Map();
+  const first = await collectRepository('https://github.com/a/b', { request, cache });
+  assert.equal(gqlCalls, 2);
+  assert.equal(first.files.length, 45);
+  assert.equal(first.coverage.skipped.length, 1);
+  const second = await collectRepository('https://github.com/a/b', { request, cache });
+  assert.equal(treeCalls, 1);
+  assert.equal(gqlCalls, 2);
+  assert.equal(second.files.length, 45);
+  request.identity = { isAuthenticated: true, login: 'bob', host: 'github.com' };
+  const third = await collectRepository('https://github.com/a/b', { request, cache });
+  assert.equal(treeCalls, 2);
+  assert.equal(third.files.length, 45);
+});

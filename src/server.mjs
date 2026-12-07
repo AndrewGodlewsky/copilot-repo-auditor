@@ -26,7 +26,7 @@ async function body(req) {
 }
 export async function startServer({ parent, demo = false, collect = collectRepository, review = reviewWithCopilot, settingsStore = createSettingsStore(), historyStore = createHistoryStore() } = {}) {
   const token = randomBytes(32).toString('hex'), prefix = `/${token}/`;
-  let active, closed = false, settingsRevision = 0; const settingsWrites = new Set(), historyWrites = new Set(), clientErrorTimes = [];
+  let active, closed = false, settingsRevision = 0; const settingsWrites = new Set(), historyWrites = new Set(), clientErrorTimes = [], snapshotCache = new Map();
   const saved = await settingsStore.load();
   const logs = createDiagnostics(); let run = 0;
   const pluginUpdater = createPluginUpdater(parent, { record: (event, details) => logs.record(event, details) });
@@ -42,7 +42,7 @@ export async function startServer({ parent, demo = false, collect = collectRepos
   async function audit(input, signal) {
     let stage = 'inspection';
     try {
-      const snapshot = await collect(input.url, { signal, depth: input.depth, progress: message => {
+      const snapshot = await collect(input.url, { signal, depth: input.depth, cache: snapshotCache, progress: message => {
         state.message = message;
         const next = message === 'Resolving repository and default branch' ? 'resolve' : message === 'Reading the file tree at the selected commit' ? 'tree' : /^Reading evidence files \(\d+\/\d+\)$/.test(message) ? 'files' : ['Checking GitHub Actions at the same commit', 'Reading available CI job and step evidence'].includes(message) ? 'ci' : 'inspection';
         if (next !== stage) { stage = next; logs.record('audit.progress', { run, stage }); }
@@ -254,7 +254,7 @@ export async function startServer({ parent, demo = false, collect = collectRepos
   server.requestTimeout = 15000;
   await new Promise((resolve, reject) => { server.once('error', reject); server.listen(0, '127.0.0.1', resolve); });
   return { url: `http://127.0.0.1:${server.address().port}${prefix}`, close: async () => {
-    closed = true; const job = active; job?.controller.abort(); server.closeAllConnections();
+    closed = true; snapshotCache.clear(); const job = active; job?.controller.abort(); server.closeAllConnections();
     await Promise.allSettled([job?.promise, pluginUpdater.settled(), ...settingsWrites, ...historyWrites, new Promise(resolve => server.close(resolve))]);
   } };
 }
