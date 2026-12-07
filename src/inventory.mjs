@@ -1,9 +1,9 @@
 import { inspectableEntry } from './github.mjs';
 
 export function agentTextKind(path) {
-  if (/(^|\/)(AGENTS|CLAUDE|GEMINI)\.md$/i.test(path) || /(^|\/)copilot-instructions\.md$/i.test(path)) return 'instructions';
+  if (/(^|\/)(AGENTS|CLAUDE|GEMINI|CODEX)\.md$/i.test(path) || /(^|\/)copilot-instructions\.md$/i.test(path)) return 'instructions';
   if (/(^|\/)SKILL\.md$/i.test(path)) return 'skill';
-  if (/(^|\/)\.cursorrules$/i.test(path) || /(^|\/)(?:\.cursor|\.claude)\/rules\/.*\.(?:md|mdc)$/i.test(path) || /\.instructions\.md$/i.test(path)) return 'rule';
+  if (/(^|\/)(?:\.cursorrules|\.windsurfrules|\.clinerules)$/i.test(path) || /(^|\/)(?:\.cursor|\.claude)\/rules\/.*\.(?:md|mdc)$/i.test(path) || /(^|\/)\.roo\/rules\/[^/]+$/i.test(path) || /\.instructions\.md$/i.test(path)) return 'rule';
   if (/\.(?:md|mdx|markdown)$/i.test(path)) return /(^|\/)skills\//i.test(path) ? 'skill-reference' : 'document';
   return null;
 }

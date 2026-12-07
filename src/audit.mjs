@@ -40,7 +40,7 @@ export function auditSnapshot(snapshot) {
   add('setup', setupStatus, manifests.length ? 'Make setup reproducible' : 'Confirm whether a build environment is needed', `${locks.length} recognized dependency lockfile(s) found. No dependencies were installed and no setup commands were run.`, 'Document runtime requirements, setup commands, and required external services or environment variables.', manifests);
   const tests = [...new Set([...match(patterns.tests), ...snapshot.files.filter(f => paths.includes(f.path) && inlineRustTests(f)).map(f => f.path)])], workflows = match(patterns.workflow);
   const packages = snapshot.files.filter(f => /(^|\/)package\.json$/.test(f.path));
-  const commands = packages.flatMap(f => { try { return Object.entries(JSON.parse(f.content).scripts || {}).filter(([key]) => /test|lint|typecheck|check/.test(key)).map(([name, command]) => ({ path: f.path, name, command: String(command) })); } catch { return []; } });
+  const commands = packages.flatMap(f => { try { return Object.entries(JSON.parse(f.content).scripts || {}).filter(([key]) => /(?:^|[:_-])(?:test|lint|typecheck|check)(?:$|[:_-])/i.test(key)).map(([name, command]) => ({ path: f.path, name, command: String(command) })); } catch { return []; } });
   const ciHealth = score.checks.find(c => c.id === 'ci-health');
   const failures = ciHealth?.status === 'pass' ? [] : snapshot.ci.runs.filter(r => ['failure', 'timed_out', 'action_required', 'startup_failure'].includes(r.conclusion));
   const validationStatus = failures.length ? 'Blocked' : 'Unknown';

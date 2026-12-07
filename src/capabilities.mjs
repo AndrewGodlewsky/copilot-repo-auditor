@@ -4,7 +4,7 @@ import { patterns, inspectableEntry } from './github.mjs';
 const ids = ['instruction-entry', 'readme', 'build-manifest', 'runtime-version', 'lockfile', 'setup-command', 'test-files', 'test-command', 'static-checks', 'ci-workflow', 'ci-health', 'contribution-guide'];
 const packagePattern = /(^|\/)package\.json$/;
 const nativePattern = /(^|\/)(pyproject\.toml|requirements[^/]*\.txt|Cargo\.toml|go\.mod)$/;
-const externalCI = /(^|\/)(\.gitlab-ci\.ya?ml|\.travis\.ya?ml|Jenkinsfile|azure-pipelines\.ya?ml|bitbucket-pipelines\.ya?ml|\.circleci\/config\.ya?ml|\.buildkite\/[^/]+\.ya?ml)$/;
+const externalCI = patterns.externalCI;
 const commentless = (text, path = '') => {
   const hashLang = /\.(?:py|toml|ya?ml|sh|rb)$|(^|\/)(?:Dockerfile|\.tool-versions|requirements[^/]*\.txt)$/i.test(path);
   let out = '', i = 0;
@@ -178,10 +178,10 @@ export function inspectCapabilities(snapshot) {
     }
     return aggregate(candidates, found, operational ? 'Inspected documentation does not contain substantive operational guidance.' : 'No substantive project overview was found.');
   }
-  checks['readme'] = textEvidence(matching(/(^|\/)README(?:\.[^/]*)?$/i));
-  const guidance = paths.filter(path => patterns.instructions.test(path) || /(^|\/)(README|CONTRIBUTING)(?:\.[^/]*)?$/i.test(path));
+  checks['readme'] = textEvidence(matching(patterns.readme));
+  const guidance = paths.filter(path => patterns.instructions.test(path) || /(^|\/)(README|CONTRIBUTING)(?:\.(?:md|mdx|markdown|rst|txt|adoc))?$/i.test(path));
   checks['instruction-entry'] = textEvidence(guidance, true);
-  checks['contribution-guide'] = textEvidence(paths.filter(path => /(^|\/)(README|CONTRIBUTING)(?:\.[^/]*)?$/i.test(path)), true);
+  checks['contribution-guide'] = textEvidence(paths.filter(path => /(^|\/)(README|CONTRIBUTING)(?:\.(?:md|mdx|markdown|rst|txt|adoc))?$/i.test(path)), true);
 
   function manifestInfo(file) {
     if (packagePattern.test(file.path)) {
@@ -190,7 +190,7 @@ export function inspectCapabilities(snapshot) {
       const declared = ['name', 'scripts', 'dependencies', 'devDependencies', 'workspaces'].some(key => Object.hasOwn(data, key));
       return declared ? result('pass', 'A structured package manifest declares the project or its commands.', [matchRef(file, /"(?:name|scripts|dependencies|devDependencies|workspaces)"/)]) : result('fail', 'The package manifest contains no project, dependency, or command declarations.', [ref(file)]);
     }
-    const expression = /pyproject\.toml$/.test(file.path) ? /^\s*\[(?:project|build-system|tool\.poetry)\]/m : /Cargo\.toml$/.test(file.path) ? /^\s*\[(?:package|workspace)\]/m : /go\.mod$/.test(file.path) ? /^module\s+\S+/m : /requirements[^/]*\.txt$/.test(file.path) ? /^\s*[a-zA-Z][\w.-]*(?:\[[^\]]+\])?(?:[=<>!~]|\s*$)/m : null;
+    const expression = /pyproject\.toml$/.test(file.path) ? /^\s*\[(?:project|build-system|tool\.poetry)\]/m : /Cargo\.toml$/.test(file.path) ? /^\s*\[(?:package|workspace)\]/m : /go\.mod$/.test(file.path) ? /^module\s+\S+/m : /requirements[^/]*\.txt$/.test(file.path) ? /^\s*[a-zA-Z][\w.-]*(?:\[[^\]]+\])?(?:[=<>!~]|\s*$)/m : /deno\.jsonc?$/i.test(file.path) ? /"(?:tasks|imports|exports|name|compilerOptions)"\s*:/ : /bunfig\.toml$/i.test(file.path) ? /^\s*(?:\[[\w.-]+\]|[\w.-]+\s*=)/m : /\.csproj$/i.test(file.path) ? /<Project\b/i : /build\.gradle(?:\.kts)?$/i.test(file.path) ? /\b(?:plugins|dependencies|tasks|repositories|apply)\b/ : /pom\.xml$/i.test(file.path) ? /<project\b/i : /(^|\/)Gemfile$/i.test(file.path) ? /^\s*(?:source|gem)\s+/m : /composer\.json$/i.test(file.path) ? /"(?:name|require|require-dev|scripts)"\s*:/ : null;
     if (!expression) return unknown('This manifest format needs content review.', [ref(file)]);
     return expression.test(commentless(file.content, file.path)) ? result('pass', 'A recognized build or dependency declaration is present.', [matchRef(file, expression)]) : file.truncated ? unknown('The manifest excerpt is incomplete.', [ref(file)]) : result('fail', 'The manifest lacks a recognized project declaration.', [ref(file)]);
   }
@@ -206,8 +206,16 @@ export function inspectCapabilities(snapshot) {
       if (typeof data.engines?.node === 'string' && /\d|lts/i.test(data.engines.node)) runtimes.push(result('pass', 'A Node runtime constraint is declared.', [matchRef(file, /"node"\s*:/)]));
       continue;
     }
-    const expression = /(^|\/)(\.nvmrc|\.node-version|\.python-version)$/.test(path) ? /^\s*(?:v?\d+(?:\.\d+)*|lts\/[\w*.-]+)\s*$/m : /rust-toolchain(?:\.toml)?$/.test(path) ? /(?:channel\s*=\s*["'])?(?:\d+\.\d+|stable|beta|nightly)/ : /requires-python\s*=\s*["'][^"']*\d|rust-version\s*=\s*["']\d|^go\s+\d|^\s*FROM\s+\S+:\d|^\s*(?:nodejs|python|golang|rust)\s+\d|"sdk"\s*:\s*\{[^]*?"version"\s*:\s*"\d/mi;
-    if (expression.test(commentless(file.content, path))) runtimes.push(result('pass', 'A runtime version or supported release channel is declared.', [matchRef(file, expression)]));
+    const stripped = commentless(file.content, path);
+    const expression = /(^|\/)(\.nvmrc|\.node-version|\.python-version)$/.test(path) ? /^\s*(?:v?\d+(?:\.\d+)*|lts\/[\w*.-]+)\s*$/m
+      : /rust-toolchain(?:\.toml)?$/.test(path) ? /(?:channel\s*=\s*["'])?(?:\d+\.\d+|stable|beta|nightly)/
+      : /(^|\/)mise\.toml$/i.test(path) ? /^\s*(?:node|nodejs|python|go|golang|rust|ruby|java|deno|bun)\s*=\s*["'][^"']*(?:\d|lts)/mi
+      : /pyproject\.toml$/i.test(path) ? /(?:requires-python\s*=\s*["'][^"']*\d|\[tool\.poetry\.dependencies\][^]*?^\s*python\s*=\s*["'][^"']*\d)/mi
+      : /\.csproj$/i.test(path) ? /<TargetFrameworks?>\s*net\d/i
+      : /composer\.json$/i.test(path) ? /"php"\s*:\s*"[^"]*\d/i
+      : /(^|\/)Gemfile$/i.test(path) ? /^\s*ruby\s+["'][^"']*\d/m
+      : /requires-python\s*=\s*["'][^"']*\d|rust-version\s*=\s*["']\d|^go\s+\d|^\s*FROM\s+\S+:\d|^\s*(?:nodejs|python|golang|rust)\s+\d|"sdk"\s*:\s*\{[^]*?"version"\s*:\s*"\d/mi;
+    if (expression.test(stripped)) runtimes.push(result('pass', 'A runtime version or supported release channel is declared.', [matchRef(file, expression)]));
   }
   if (unsupportedManifests.length) runtimes.push(unknown('Runtime requirements for this manifest format need content review.', unsupportedManifests.slice(0, 2).map(path => ref(path))));
   checks['runtime-version'] = aggregate(runtimePaths, runtimes, 'No recognized runtime version declaration was found.');
@@ -223,7 +231,7 @@ export function inspectCapabilities(snapshot) {
   const dependencyPaths = [...packages, ...matching(nativePattern)], lockPaths = matching(patterns.lock), reproducibility = [];
   for (const path of lockPaths) {
     const file = byPath.get(path); if (!file) continue;
-    const recognized = /(?:package-lock|npm-shrinkwrap)\.json$/.test(path) ? validPackageLock(file) : /pnpm-lock\.yaml$/.test(path) ? /^lockfileVersion:/m.test(file.content) : /yarn\.lock$/.test(path) ? /^(?:__metadata:|[^\n]+:\n\s+(?:version|resolution))/m.test(file.content) : /Cargo\.lock$/.test(path) ? /\[\[package\]\][^]*?\bversion\s*=/m.test(file.content) : /go\.sum$/.test(path) ? /^\S+\s+v\S+\s+h1:\S+/m.test(file.content) : /uv\.lock$/.test(path) ? /^version\s*=\s*\d/m.test(file.content) && /\[\[package\]\]/.test(file.content) : /poetry\.lock$/.test(path) ? /\[\[package\]\]/.test(file.content) : /composer\.lock$/.test(path) ? /"packages"\s*:\s*\[/.test(file.content) : /bun\.lock$/.test(path) ? /"lockfileVersion"\s*:\s*\d/.test(file.content) && /"packages"\s*:\s*\{/.test(file.content) : /GEM\n|specs:|PLATFORMS/.test(file.content);
+    const recognized = /(?:package-lock|npm-shrinkwrap)\.json$/.test(path) ? validPackageLock(file) : /pnpm-lock\.yaml$/.test(path) ? /^lockfileVersion:/m.test(file.content) : /yarn\.lock$/.test(path) ? /^(?:__metadata:|[^\n]+:\n\s+(?:version|resolution))/m.test(file.content) : /Cargo\.lock$/.test(path) ? /\[\[package\]\][^]*?\bversion\s*=/m.test(file.content) : /go\.sum$/.test(path) ? /^\S+\s+v\S+\s+h1:\S+/m.test(file.content) : /uv\.lock$/.test(path) ? /^version\s*=\s*\d/m.test(file.content) && /\[\[package\]\]/.test(file.content) : /poetry\.lock$/.test(path) ? /\[\[package\]\]/.test(file.content) : /composer\.lock$/.test(path) ? /"packages"\s*:\s*\[/.test(file.content) : /bun\.lock$/.test(path) ? /"lockfileVersion"\s*:\s*\d/.test(file.content) && /"packages"\s*:\s*\{/.test(file.content) : /deno\.lock$/.test(path) ? /"version"\s*:\s*"\d/.test(file.content) : /packages\.lock\.json$/.test(path) ? /"version"\s*:\s*\d/.test(file.content) && /"dependencies"\s*:\s*\{/.test(file.content) : /GEM\n|specs:|PLATFORMS/.test(file.content);
     if (recognized) reproducibility.push(result('pass', 'Dependency resolution is recorded in a recognized lock format.', [ref(file)]));
     else if (file.truncated) reproducibility.push(unknown('The lockfile excerpt is incomplete.', [ref(file)]));
   }
@@ -240,8 +248,9 @@ export function inspectCapabilities(snapshot) {
     }
     else if (/go\.mod$/.test(path)) free = /^module\s+\S+/m.test(file.content) && !/^\s*(?:require|replace)\s/m.test(file.content);
     else if (/requirements/.test(path)) {
-      const declarations = file.content.split('\n').map(line => line.replace(/\s+#.*$/, '').trim()).filter(line => line && !line.startsWith('#'));
-      pinned = declarations.length > 0 && declarations.every(line => /^[\w.-]+(?:\[[^\]]+\])?==[\w.+-]+(?:\s*;[^]*)?$/.test(line));
+      const joined = file.content.replace(/\\\r?\n/g, ' ');
+      const declarations = joined.split('\n').map(line => line.replace(/\s+#.*$/, '').trim()).filter(line => line && !line.startsWith('#') && !/^--?(?:index-url|extra-index-url|find-links|trusted-host|require-hashes)\b/.test(line));
+      pinned = declarations.length > 0 && declarations.every(line => /^[\w.-]+(?:\[[^\]]+\])?==[\w.+-]+(?:\s*;[^--]*)?(?:\s+--hash=[a-z0-9]+:[a-f0-9]+)*\s*$/i.test(line));
     }
     if (free || pinned) reproducibility.push(result('pass', free ? 'The complete manifest explicitly declares no external dependencies requiring a lockfile.' : 'Every inspected requirement is pinned to an exact version.', [ref(file)]));
   }
@@ -258,14 +267,15 @@ export function inspectCapabilities(snapshot) {
     const file = byPath.get(path); if (!file) continue;
     const text = sourceText(file.content, path);
     const isJs = /\.[cm]?[jt]sx?$/.test(path);
-    const declaration = isJs ? /\b(?:test|it)(?:\.only)?\s*\(/g : /\.py$/.test(path) ? /^\s*(?:async\s+)?def\s+test_\w+\s*\(/gm : /\.rs$/.test(path) ? /#\s*\[\s*(?:(?:tokio|async_std)::)?test\s*\]/g : /\.go$/.test(path) ? /\bfunc\s+Test\w*\s*\(\s*\w+\s+\*testing\.T\s*\)/g : null;
+    const declaration = isJs ? /\b(?:(?:test|it)(?:\.(?:only|each|concurrent|serial))*|Deno\.test)\s*\(/g : /\.py$/.test(path) ? /^\s*(?:async\s+)?def\s+test_\w+\s*\(/gm : /\.rs$/.test(path) ? /#\s*\[\s*(?:(?:tokio|async_std)::)?test\s*\]/g : /\.go$/.test(path) ? /\bfunc\s+Test\w*\s*\(\s*\w+\s+\*testing\.T\s*\)/g : null;
     if (!declaration) { tests.set(path, unknown('This test language or framework requires content review.', [ref(file)])); continue; }
-    const assertions = isJs ? /\b(?:assert(?:\.[\w]+)?|expect)\s*\(/ : /\.py$/.test(path) ? /\bassert\s+\S|\bself\.assert\w+\s*\(/ : /\.rs$/.test(path) ? /\b(?:assert(?:_eq|_ne)?|panic)\s*!\s*\(/ : /\b\w+\.(?:Errorf?|Fatalf?|FailNow)\s*\(|\b(?:assert|require)\.\w+\s*\(/;
+    const assertions = isJs ? /\b(?:assert(?:\.strict)?(?:\.[\w]+)?|expect)\s*\(|\bt\.(?:is|not|deepEqual|notDeepEqual|true|false|truthy|falsy|throws|throwsAsync|notThrows|notThrowsAsync|pass|fail|equal|strictSame|same|ok|match)\s*\(/ : /\.py$/.test(path) ? /\bassert\s+\S|\bself\.assert\w+\s*\(|\bpytest\.raises\s*\(/ : /\.rs$/.test(path) ? /\b(?:assert(?:_eq|_ne)?|panic)\s*!\s*\(/ : /\b\w+\.(?:Errorf?|Fatalf?|FailNow|Fail)\s*\(|\b(?:assert|require)\.\w+\s*\(/;
     let declared = false, assessment = result('fail', 'Inspected tests contain only empty or disabled declarations.', [ref(file)]);
     for (const match of text.matchAll(declaration)) {
       declared = true;
       const body = testBody(text, match.index, /\.py$/.test(path), isJs);
-      if (assertions.test(body)) { assessment = result('pass', 'A runnable test declaration contains an assertion or failure check; behavioral quality is reviewed separately.', [ref(file, lineAt(file, match.index))]); break; }
+      const shouldPanic = /\.rs$/.test(path) && /#\s*\[\s*should_panic\b/.test(text.slice(Math.max(0, match.index - 120), match.index + 160));
+      if (shouldPanic || assertions.test(body)) { assessment = result('pass', 'A runnable test declaration contains an assertion or failure check; behavioral quality is reviewed separately.', [ref(file, lineAt(file, match.index))]); break; }
       const executable = /\.py$/.test(path) ? body.split('\n').slice(1).join('\n') : body.replace(/^\{|\}$/g, '');
       if (!/^[\s{}();]*$|^\s*pass\s*$/.test(executable) && !printsOnly(executable)) assessment = unknown('The test body uses checks that need content review.', [ref(file, lineAt(file, match.index))]);
     }
@@ -437,6 +447,35 @@ export function inspectCapabilities(snapshot) {
         if (purpose === 'static' && (tool === 'mypy' || /^(?:python3?\s+-m\s+)?ruff\s+check\b/.test(command))) return supported('The command invokes a declared validation tool.', contextEvidence);
       }
       return unknown('The native command or tool availability needs content review.', contextEvidence);
+    }
+    const polyglot = /^(bun|deno|dotnet|(?:\.\/)?mvnw?|(?:\.\/)?gradlew?|bundle|rspec|composer|phpunit)\b/.exec(command);
+    if (polyglot) {
+      const cmd = polyglot[1].replace(/^\.\//, '');
+      const ecoPattern = cmd === 'bun' ? /(^|\/)(?:package\.json|bunfig\.toml)$/i : cmd === 'deno' ? /(^|\/)deno\.jsonc?$/i : cmd === 'dotnet' ? /(^|\/)[^/]+\.(?:csproj|sln)$/i : /^mvn/.test(cmd) ? /(^|\/)pom\.xml$/i : /^gradle/.test(cmd) ? /(^|\/)build\.gradle(?:\.kts)?$/i : /^(?:bundle|rspec)$/.test(cmd) ? /(^|\/)Gemfile$/i : /(^|\/)composer\.json$/i;
+      const contexts = nativeAt(cwd, ecoPattern), available = contexts.map(path => byPath.get(path)).filter(Boolean);
+      if (!available.length || contexts.some(path => !complete(path))) return unknown('The command’s project manifest context is unavailable or incomplete.', evidence);
+      const contextEvidence = [...evidence, ref(available[0])];
+      if (cmd === 'bun') {
+        if (/^bun\s+install(?:\s|$)/.test(command) && purpose === 'setup') return supported('The command invokes Bun dependency installation in its manifest context.', contextEvidence);
+        if (/^bun\s+test(?:\s|$)/.test(command) && purpose === 'test') return supportedTests('The command invokes Bun test runner with inspected tests.', contextEvidence, cwd, /\.[cm]?[jt]sx?$/);
+      } else if (cmd === 'deno') {
+        if (/^deno\s+test(?:\s|$)/.test(command) && purpose === 'test') return supportedTests('The command invokes Deno test runner with inspected tests.', contextEvidence, cwd, /\.[cm]?[jt]sx?$/);
+        if (/^deno\s+(?:check|lint)(?:\s|$)/.test(command) && purpose === 'static') return supported('The command invokes Deno static validation.', contextEvidence);
+      } else if (cmd === 'dotnet') {
+        if (/^dotnet\s+(?:restore|build)(?:\s|$)/.test(command) && purpose === 'setup') return supported('The command invokes .NET dependency restoration or build.', contextEvidence);
+        if (/^dotnet\s+test(?:\s|$)/.test(command) && purpose === 'test') return supportedTests('The command invokes dotnet test with inspected tests.', contextEvidence, cwd, /\.cs$/i);
+      } else if (/^mvn/.test(cmd)) {
+        if (/^(?:\.\/)?mvnw?\s+(?:test|verify)(?:\s|$)/.test(command) && purpose === 'test') return supportedTests('The command invokes Maven test execution with inspected tests.', contextEvidence, cwd, /\.(?:java|kt)$/i);
+      } else if (/^gradle/.test(cmd)) {
+        if (/^(?:\.\/)?gradlew?\s+(?:test|check)(?:\s|$)/.test(command) && purpose === 'test') return supportedTests('The command invokes Gradle test execution with inspected tests.', contextEvidence, cwd, /\.(?:java|kt)$/i);
+      } else if (cmd === 'bundle' || cmd === 'rspec') {
+        if (/^bundle\s+install(?:\s|$)/.test(command) && purpose === 'setup') return supported('The command invokes Bundler dependency installation.', contextEvidence);
+        if (/^(?:bundle\s+exec\s+)?rspec(?:\s|$)/.test(command) && purpose === 'test') return supportedTests('The command invokes RSpec with inspected tests.', contextEvidence, cwd, /\.rb$/i);
+      } else if (cmd === 'composer' || cmd === 'phpunit') {
+        if (/^composer\s+install(?:\s|$)/.test(command) && purpose === 'setup') return supported('The command invokes Composer dependency installation.', contextEvidence);
+        if (/^(?:composer\s+(?:test|exec\s+phpunit)|phpunit)(?:\s|$)/.test(command) && purpose === 'test') return supportedTests('The command invokes PHPUnit with inspected tests.', contextEvidence, cwd, /\.php$/i);
+      }
+      return unknown('The command or tool availability needs content review.', contextEvidence);
     }
     const binary = /^(\S+)/.exec(command)?.[1];
     const testTools = { vitest: 'vitest', jest: 'jest', mocha: 'mocha', ava: 'ava', tap: 'tap', playwright: '@playwright/test' };

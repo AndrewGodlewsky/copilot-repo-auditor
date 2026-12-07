@@ -3,18 +3,10 @@ import { promisify } from 'node:util';
 import { compareAccounts } from './identity.mjs';
 import { textMetrics } from './file-metrics.mjs';
 import { INSPECTION_DEPTHS } from './preferences.mjs';
+import { patterns } from './patterns.mjs';
+export { patterns };
 const exec = promisify(execFile);
 export const LIMITS = Object.freeze({ files: 60, fileBytes: 128 * 1024, lockFileBytes: 5 * 1024 * 1024, excerptChars: 8000, treeEntries: 100000 });
-export const patterns = {
-  instructions: /(^|\/)(AGENTS\.md|CLAUDE\.md|GEMINI\.md|copilot-instructions\.md|\.cursorrules)$|(^|\/)(\.github\/instructions\/.*\.instructions\.md|\.cursor\/rules\/.*\.mdc|\.claude\/rules\/.*\.md)$/,
-  context: /(^|\/)(README[^/]*|CONTRIBUTING[^/]*|ARCHITECTURE[^/]*|GLOSSARY[^/]*)$|^docs\/.*\.md$/i,
-  manifest: /(^|\/)(package\.json|pyproject\.toml|requirements[^/]*\.txt|Cargo\.toml|go\.mod|pom\.xml|build\.gradle|Gemfile|Makefile|justfile|\.nvmrc|\.node-version|\.python-version|rust-toolchain(?:\.toml)?|global\.json|Dockerfile|devcontainer\.json)$/i,
-  externalCI: /(^|\/)(\.gitlab-ci\.ya?ml|\.travis\.ya?ml|Jenkinsfile|azure-pipelines\.ya?ml|bitbucket-pipelines\.ya?ml|\.circleci\/config\.ya?ml|\.buildkite\/[^/]+\.ya?ml)$/i,
-  lock: /(^|\/)(package-lock\.json|npm-shrinkwrap\.json|pnpm-lock\.yaml|yarn\.lock|uv\.lock|poetry\.lock|Cargo\.lock|go\.sum|Gemfile\.lock|composer\.lock|bun\.lock)$/,
-  tests: /(?:^|\/)(?:__tests__|tests?|specs?)\/.*\.(?:[cm]?[jt]sx?|py|go|rs|java|kt|cs|rb|php|swift|cpp|c|h)$|[._](test|spec)\.[cm]?[jt]sx?$|(^|\/)test_[^/]+\.py$|_test\.go$/i,
-  workflow: /^\.github\/workflows\/[^/]+\.ya?ml$/,
-  qualityConfig: /(^|\/)(?:\.gitignore|\.editorconfig|CODEOWNERS|OWNERS|SECURITY[^/]*|SKILL\.md|\.cursorrules|(?:eslint|prettier|vitest|jest|playwright|cypress)\.config\.[^/]+|\.eslintrc[^/]*|\.prettier[^/]*|tsconfig[^/]*\.json|pyrightconfig\.json|mypy\.ini|pytest\.ini|tox\.ini|ruff\.toml|\.ruff\.toml|biome\.jsonc?|stryker[^/]*|\.golangci[^/]*|rustfmt\.toml|(?:docker-)?compose[^/]*\.ya?ml|openapi[^/]*|schema\.json|Taskfile\.ya?ml|\.tool-versions|mise\.toml|junit[^/]*\.xml|test-results[^/]*\.json|coverage[^/]*\.json|lcov\.info)$/i,
-};
 export function parseRepository(value) {
   if (typeof value !== 'string' || value.length > 300) throw new Error('Enter a GitHub repository URL: https://github.com/owner/repository');
   const match = /^https:\/\/github\.com\/([a-z0-9](?:[a-z0-9-]{0,38}))\/([a-z0-9_.-]+?)\/?$/i.exec(value.trim());
@@ -25,13 +17,16 @@ export function parseRepository(value) {
 }
 export function inspectableEntry(entry) {
   return entry.type === 'blob' && entry.mode !== '120000' &&
-    !/(^|\/)(node_modules|vendor|dist|build|\.git|secrets?|credentials)(\/|$)/i.test(entry.path) &&
+    !/(^|\/)(node_modules|vendor|dist|target|\.next|\.nuxt|__pycache__|\.venv|\.gradle|obj|bin|\.git)(\/|$)/i.test(entry.path) &&
+    !/^(?:build|(?:packages|apps|libs|modules)\/[^/]+\/build)(\/|$)/i.test(entry.path) &&
+    !/^(?:\.?secrets?|credentials)(\/|$)/i.test(entry.path) &&
+    !/(^|\/)(?:\.?secrets?|credentials)\.(?:json|ya?ml|toml|env|txt|ini|cfg|conf|xml|pem|key)$/i.test(entry.path) &&
     !/\.(pem|key|p12|pfx|p8|jks|keystore|tfvars)$/i.test(entry.path) &&
     !/(^|\/)(\.npmrc|\.pypirc|\.netrc|\.envrc|id_(?:rsa|ed25519|dsa|ecdsa)(?:\.pub)?|kubeconfig)$/i.test(entry.path) &&
     !/(^|\/)\.env(?!\.(example|sample|template)$)/i.test(entry.path);
 }
 const FILE_GROUPS = ['Agent instructions', 'READMEs', 'Build and dependencies', 'CI workflows', 'Project documentation', 'Tests', 'Environment examples', 'Source code', 'Quality configuration'];
-const fileRank = path => patterns.instructions.test(path) ? 0 : /(^|\/)README/i.test(path) ? 1 : patterns.manifest.test(path) || patterns.lock.test(path) || /(^|\/)(\.tool-versions|mise\.toml)$/.test(path) ? 2 : patterns.workflow.test(path) || patterns.externalCI.test(path) ? 3 : patterns.context.test(path) ? 4 : patterns.tests.test(path) ? 5 : /(^|\/)\.env\.(example|sample|template)$/.test(path) ? 6 : patterns.qualityConfig.test(path) ? 8 : /\.(?:[cm]?[jt]sx?|py|go|rs|java|kt|cs|rb|php|swift|cpp|c|h)$/i.test(path) && !/(^|\/)(docs|examples|fixtures|testdata)(\/|$)/i.test(path) ? 7 : 99;
+const fileRank = path => patterns.binaryAsset.test(path) ? 99 : patterns.instructions.test(path) ? 0 : patterns.readme.test(path) ? 1 : patterns.manifest.test(path) || patterns.lock.test(path) || /(^|\/)(\.tool-versions|mise\.toml)$/.test(path) ? 2 : patterns.workflow.test(path) || patterns.externalCI.test(path) ? 3 : patterns.context.test(path) ? 4 : patterns.tests.test(path) ? 5 : /(^|\/)\.env\.(example|sample|template)$/.test(path) ? 6 : patterns.qualityConfig.test(path) ? 8 : /\.(?:[cm]?[jt]sx?|py|go|rs|java|kt|cs|rb|php|swift|cpp|cc|cxx|c|h)$/i.test(path) && !/(^|\/)(docs|examples|fixtures|testdata)(\/|$)/i.test(path) ? 7 : 99;
 function interleave(groups, limit) {
   const result = [];
   for (let round = 0; result.length < limit; round++) {

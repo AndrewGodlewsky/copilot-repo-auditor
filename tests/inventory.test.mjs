@@ -21,3 +21,12 @@ test('inventory distinguishes file byte size from excerpt size and does not impl
   assert.equal(inventory.files.find(f => f.path === 'README.md').bytes, null);
   assert.equal(inventory.files.find(f => f.path === 'README.md').inspection, 'not-read');
 });
+test('inventory classifies CODEX.md, Windsurf, Cline, and Roo rules consistently', () => {
+  const paths = ['CODEX.md', '.windsurfrules', '.clinerules', '.roo/rules/style.md', 'SKILL.md'];
+  const inventory = inventoryAgentText({ entries: paths.map(path => ({ path, type: 'blob', size: 50 })), files: [], coverage: { treeComplete: true, skipped: [] } });
+  assert.equal(inventory.files.find(f => f.path === 'CODEX.md').kind, 'instructions');
+  assert.equal(inventory.files.find(f => f.path === '.windsurfrules').kind, 'rule');
+  assert.equal(inventory.files.find(f => f.path === '.clinerules').kind, 'rule');
+  assert.equal(inventory.files.find(f => f.path === '.roo/rules/style.md').kind, 'rule');
+  assert.equal(inventory.files.find(f => f.path === 'SKILL.md').kind, 'skill');
+});

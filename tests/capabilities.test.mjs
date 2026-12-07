@@ -345,3 +345,30 @@ test('language-aware comment/string stripping, node:test options, arrow tests, R
   const libInstall = inspectCapabilities(fixture({ 'README.md': '## Install\nRun `npm install my-cool-lib` in your project.', 'package.json': pkg({ name: 'my-cool-lib' }) }));
   assert.equal(libInstall['setup-command'].status, 'fail');
 });
+
+test('polyglot ecosystems, mise.toml, Poetry, hash-pinned requirements, and modern test idioms are recognized', () => {
+  const mise = inspectCapabilities(fixture({ 'mise.toml': '[tools]\nnode = "22"\n', 'package.json': pkg({ name: 'a' }) }));
+  assert.equal(mise['runtime-version'].status, 'pass');
+  const poetry = inspectCapabilities(fixture({ 'pyproject.toml': '[tool.poetry]\nname = "a"\n[tool.poetry.dependencies]\npython = "^3.11"\n' }));
+  assert.equal(poetry['runtime-version'].status, 'pass');
+  const hashedReq = inspectCapabilities(fixture({ 'requirements.txt': 'requests==2.32.3 \\\n  --hash=sha256:abcdef0123456789\n' }));
+  assert.equal(hashedReq.lockfile.status, 'pass');
+  const deno = inspectCapabilities(fixture({ 'deno.json': '{"tasks":{"test":"deno test"}}', 'deno.lock': '{"version":"4"}', 'README.md': 'Run `deno test` and `deno lint`.', 'tests/app_test.ts': 'Deno.test("ok", () => { assert.strict.equal(1, 1); });\n' }));
+  assert.equal(deno['build-manifest'].status, 'pass');
+  assert.equal(deno.lockfile.status, 'pass');
+  assert.equal(deno['test-files'].status, 'pass');
+  assert.equal(deno['test-command'].status, 'pass');
+  assert.equal(deno['static-checks'].status, 'pass');
+  const dotnet = inspectCapabilities(fixture({ 'App.csproj': '<Project Sdk="Microsoft.NET.Sdk"><PropertyGroup><TargetFramework>net8.0</TargetFramework></PropertyGroup></Project>', 'README.md': 'Run `dotnet test` to verify.' }));
+  assert.equal(dotnet['build-manifest'].status, 'pass');
+  assert.equal(dotnet['runtime-version'].status, 'pass');
+  const gradle = inspectCapabilities(fixture({ 'build.gradle.kts': 'plugins { kotlin("jvm") }\ndependencies { testImplementation("junit") }\n' }));
+  assert.equal(gradle['build-manifest'].status, 'pass');
+  const idioms = inspectCapabilities(fixture({
+    'tests/a.test.js': 'test.each([1,2])("n", n => { expect(n).toBeGreaterThan(0); });\n',
+    'tests/ava.test.js': 'test("ava", t => { t.deepEqual({ a: 1 }, { a: 1 }); });\n',
+    'tests/py_test.py': 'def test_err():\n    with pytest.raises(ValueError):\n        int("x")\n',
+    'src/lib.rs': '#[test]\n#[should_panic]\nfn explodes() { panic!("boom"); }\n',
+  }));
+  assert.equal(idioms['test-files'].status, 'pass');
+});

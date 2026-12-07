@@ -166,3 +166,17 @@ test('GraphQL blob batching fetches files in batches via variables, falls back c
   assert.equal(treeCalls, 2);
   assert.equal(third.files.length, 45);
 });
+
+test('sampling ignores README images, preserves src/build, excludes target/.venv, and includes modern agent rules', () => {
+  const paths = ['README.md', 'README_banner.png', 'src/build/index.js', 'build/output.js', 'target/debug/app.rs', '.venv/lib/x.py', 'CODEX.md', '.windsurfrules', '.clinerules', 'SKILL.md', 'packages/ui/docs/guide.md', 'app.csproj', 'build.gradle.kts', 'deno.json', 'bun.lock'];
+  const selected = chooseFiles(paths.map(path => ({ path, type: 'blob', mode: '100644', size: 100 }))).map(e => e.path);
+  assert.ok(selected.includes('README.md'));
+  assert.ok(!selected.includes('README_banner.png'));
+  assert.ok(selected.includes('src/build/index.js'));
+  assert.ok(!selected.includes('build/output.js'));
+  assert.ok(!selected.includes('target/debug/app.rs'));
+  assert.ok(!selected.includes('.venv/lib/x.py'));
+  for (const p of ['CODEX.md', '.windsurfrules', '.clinerules', 'SKILL.md', 'packages/ui/docs/guide.md', 'app.csproj', 'build.gradle.kts', 'deno.json', 'bun.lock']) {
+    assert.ok(selected.includes(p), p);
+  }
+});
