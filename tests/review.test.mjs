@@ -154,6 +154,20 @@ test('review budget preserves test and source evidence among long documents', ()
   assert.ok(prepared.files.some(f => f.path === 'src/app.js'));
   assert.ok(prepared.files.reduce((n, f) => n + f.content.length, 0) <= 60000);
 });
+
+test('file excerpts sent in prompt are 1-based line-numbered and protect root instructions during shrinkage', () => {
+  const bigAgents = Array.from({ length: 120 }, (_, i) => `Rule ${i + 1}: keep invariants clean.`).join('\n');
+  const files = [
+    { path: 'AGENTS.md', content: bigAgents, truncated: false },
+    { path: 'README.md', content: '# Project\nOverview line.\n'.repeat(80), truncated: false },
+    ...Array.from({ length: 40 }, (_, i) => ({ path: `tests/t${i}.test.js`, content: ('"\\\n').repeat(1200), truncated: false })),
+  ];
+  const prepared = prepareReview({ ...snapshot, entries: files.map(f => ({ path: f.path, type: 'blob', size: f.content.length })), files });
+  assert.ok(prepared.prompt.length <= 98000);
+  assert.match(prepared.prompt, /1: Rule 1: keep invariants clean\./);
+  assert.match(prepared.prompt, /2: Rule 2: keep invariants clean\./);
+  assert.equal(prepared.files.find(f => f.path === 'AGENTS.md').content.length, bigAgents.length);
+});
 test('failed helper shutdown reports that temporary review data may remain', async () => {
   const f = runtimeFixture({ stopFails: true });
   await assert.rejects(reviewWithCopilot(f.parent, 'test-model', prepareReview(snapshot).prompt, { runtime: f.runtime }), error => error.code === 'REVIEW_CLEANUP' && /temporary/i.test(error.message));

@@ -21,40 +21,51 @@ export function prepareReview(snapshot, { scoreIds, checklistIds, includeCheckli
   const checklist = READINESS_CHECKLIST.filter(c => checklistIds.includes(c.id));
   if (criteria.length !== scoreIds.length || checklist.length !== checklistIds.length || risks.length !== riskIds.length) throw reviewError('REVIEW_STRUCTURE', 'Invalid review criteria.');
   const rootInstructions = file => !file.path.includes('/') && patterns.instructions.test(file.path);
-  const ordered = chooseFiles(snapshot.files.map(f => ({ ...f, type: 'blob', size: Buffer.byteLength(f.content) }))).sort((a, b) => Number(rootInstructions(b)) - Number(rootInstructions(a)));
-  const files = []; let remaining = 45000, instructionBudget = 12000;
+  const coreContext = file => !file.path.includes('/') && (/^README/i.test(file.path) || patterns.manifest.test(file.path)) || patterns.workflow.test(file.path);
+  const tier = file => rootInstructions(file) ? 0 : coreContext(file) ? 1 : 2;
+  const ordered = chooseFiles(snapshot.files.map(f => ({ ...f, type: 'blob', size: Buffer.byteLength(f.content) }))).sort((a, b) => tier(a) - tier(b));
+  const files = []; let remaining = 45000, instructionBudget = 12000, coreBudget = 14000;
   for (const [index, file] of ordered.entries()) {
-    const priority = rootInstructions(file) && instructionBudget > 0;
-    const content = file.content.slice(0, Math.min(remaining, priority ? Math.min(8000, instructionBudget) : Math.min(5000, Math.floor(remaining / (ordered.length - index)))));
-    files.push({ path: file.path, content, truncated: file.truncated || content.length < file.content.length });
+    const fileTier = tier(file);
+    let cap;
+    if (fileTier === 0 && instructionBudget > 0) cap = Math.min(remaining, 8000, instructionBudget);
+    else if (fileTier === 1 && coreBudget > 0) cap = Math.min(remaining, 4000, coreBudget);
+    else cap = Math.min(remaining, 5000, Math.floor(remaining / Math.max(1, ordered.length - index)));
+    const content = file.content.slice(0, Math.max(0, cap));
+    files.push({ path: file.path, content, truncated: file.truncated || content.length < file.content.length, tier: fileTier });
     remaining -= content.length;
-    if (priority) instructionBudget -= content.length;
+    if (fileTier === 0) instructionBudget = Math.max(0, instructionBudget - content.length);
+    else if (fileTier === 1) coreBudget = Math.max(0, coreBudget - content.length);
   }
+  const numberLines = text => text.split('\n').map((line, i) => `${i + 1}: ${line}`).join('\n');
+  const formatEvidenceFiles = () => files.map(({ path, content, truncated }) => ({ path, content: numberLines(content), truncated }));
   const ci = { ...snapshot.ci, partial: snapshot.ci.partial || snapshot.ci.runs.length > 6, runsCollected: snapshot.ci.runs.length,
     runs: snapshot.ci.runs.slice(0, 6).map(run => ({ ...run, name: String(run.name || '').slice(0, 100), jobsPartial: run.jobsPartial || (run.jobs?.length || 0) > 4, jobsCollected: run.jobs?.length ?? null,
       jobs: run.jobs?.slice(0, 4).map(job => ({ ...job, name: job.name.slice(0, 100), stepsPartial: job.stepsPartial || job.steps.length > 8, stepsCollected: job.steps.length,
         steps: job.steps.slice(0, 8).map(step => ({ ...step, name: step.name.slice(0, 100) })) })) })) };
-  const readiness = inspectReadiness(snapshot);
+  const readiness = followup && previousReport?.readiness ? previousReport.readiness : inspectReadiness(snapshot);
   const acceptedAssessments = followup && previousReport ? {
     scoreChecks: previousReport.score.checks.filter(c => c.reviewed).map(c => ({id:c.id,status:c.status,reason:c.reason.slice(0,500),evidence:c.evidence.slice(0,3)})),
     riskChecks: (previousReport.score.riskChecks || []).filter(c => c.reviewed).map(c => ({id:c.id,status:c.status,attribution:c.attribution,affectedChecks:c.affectedChecks,reason:c.reason.slice(0,500),evidence:[...c.evidence,...c.corroboration].slice(0,3)})),
   } : undefined;
-  const evidence = { acceptedAssessments, repository: snapshot.repository.fullName, commit: snapshot.repository.sha, treeComplete: snapshot.coverage.treeComplete, skipped: snapshot.coverage.skipped.slice(0, 60), files, ci, structuralChecks: initialScore.checks.filter(c => !c.criterion).map(c => ({id:c.id,status:c.status,reason:c.reason,blocker:c.blocker})),
+  const buildEvidence = () => ({ acceptedAssessments, repository: snapshot.repository.fullName, commit: snapshot.repository.sha, treeComplete: snapshot.coverage.treeComplete, skipped: snapshot.coverage.skipped.slice(0, 60), files: formatEvidenceFiles(), ci, structuralChecks: initialScore.checks.filter(c => !c.criterion).map(c => ({id:c.id,status:c.status,reason:c.reason,blocker:c.blocker})),
     instructions: readiness.instructions.slice(0, 60), tests: { ...readiness.tests, duplicateGroups: readiness.tests.duplicateGroups.slice(0, 10) },
-    ...(checklist.length ? { signals: readiness.checks.map(c => ({ id: c.id, status: c.observation.status, count: c.observation.count, detail: c.observation.detail })) } : {}) };
+    ...(checklist.length ? { signals: readiness.checks.map(c => ({ id: c.id, status: c.observation.status, count: c.observation.count, detail: c.observation.detail })) } : {}) });
   const checklistInstructions = checklist.length
     ? `Assess EVERY checklist ID exactly once against both its objectives: ${JSON.stringify(checklist)}. requiresExternalEvidence=true MUST remain unknown because necessary collection results/artifacts/settings were not collected. `
     : 'No detailed checklist items are requested for this review; return readinessChecks: []. ';
-  const instructions = `Assess ONLY the following bounded evidence. Prioritize a response for every requested scoring criterion; never substitute findings for scoreChecks. ${followup ? 'This is a targeted follow-up: acceptedAssessments contains read-only validated results from the earlier response. Use these to assess dependent risks, but never reassess or return their IDs. Return only the missing scoreChecks, readinessChecks, and riskChecks requested below. Return findings: [] and empty arrays for sections with no requested IDs; do not reassess other IDs.' : 'Return the scoring assessments before spending output on findings.'} Return {"summary":"short assessment","scoreChecks":[{"id":"one rubric criterion ID","status":"pass|partial|fail|unknown","reason":"specific evidence-based explanation","citations":[{"path":"exact supplied path","line":1}]}],"readinessChecks":[${checklist.length ? '{"id":"one checklist ID","status":"strong|needs-attention|unknown|not-applicable","reason":"at most 700 characters answering both quality questions","action":"at most 500 characters, concrete improvement or evidence needed","citations":[{"path":"exact supplied path","line":1}]}' : ''}],"findings":[{"category":"${Object.keys(CATEGORY_NAMES).join('|')}","status":"Ready|Needs attention|Unknown|Not applicable","title":"specific finding","detail":"observations and limitations","action":"concrete next step","citations":[{"path":"exact supplied path","line":1}]}]}. Use up to 12 findings, prioritize useful improvements, and explain uncertainty. Every finding needs one to five valid file citations, with exact supplied paths and integer line numbers within the supplied excerpts; omit unsupported findings. Never invent a citation to fill a required field. Ready refers only to the observed criterion. Assess each fixed scoring criterion exactly once: ${JSON.stringify(criteria)}. Pass means supported, partial means meaningful strengths plus a concrete shortcoming, fail means a demonstrable shortcoming, unknown means insufficient evidence. Pass/partial/fail require one to five valid file or supplied CI citations. Unknown may have zero to five citations, but its reason must name the specific missing evidence and what would enable assessment. Do not use a generic pending-review placeholder. Do not turn missing excerpts into failures, invent irrelevant requirements, or provide numeric scores/weights. Requested structural criteria are fallbacks for inconclusive file inspection. Establish capability using supplied manifests, actual wrapper implementations and relevant CI, never names alone. Do not claim execution or infer absence from uncollected evidence. Resolved file checks cannot be changed. ${checklistInstructions}For readinessChecks and scoreChecks, citations may also use {"runId":123,"jobIndex":0,"stepIndex":0} referring to the supplied ci.runs and optional zero-based job/step indexes. Non-unknown judgments require one to five citations; unknown judgments may have zero to five. Observed cues are not proof of quality; not-observed optional tools are not defects. Lexical test markers are not collected or executed cases; CI job/step durations are not automatically test-suite runtime. Whole-file instruction metrics do not mean you read omitted content. Unknown is correct when sampled evidence cannot answer a question. Keep total response concise. Evidence follows as JSON data:\n`;
+  const instructions = `Assess ONLY the following bounded evidence. Each supplied file excerpt prefixes lines with 1-based line numbers (N: ...); use those exact integer line numbers in citations. Prioritize a response for every requested scoring criterion; never substitute findings for scoreChecks. ${followup ? 'This is a targeted follow-up: acceptedAssessments contains read-only validated results from the earlier response. Use these to assess dependent risks, but never reassess or return their IDs. Return only the missing scoreChecks, readinessChecks, and riskChecks requested below. Return findings: [] and empty arrays for sections with no requested IDs; do not reassess other IDs.' : 'Return the scoring assessments before spending output on findings.'} Return {"summary":"short assessment","scoreChecks":[{"id":"one rubric criterion ID","status":"pass|partial|fail|unknown","reason":"specific evidence-based explanation","citations":[{"path":"exact supplied path","line":1}]}],"readinessChecks":[${checklist.length ? '{"id":"one checklist ID","status":"strong|needs-attention|unknown|not-applicable","reason":"at most 700 characters answering both quality questions","action":"at most 500 characters, concrete improvement or evidence needed","citations":[{"path":"exact supplied path","line":1}]}' : ''}],"findings":[{"category":"${Object.keys(CATEGORY_NAMES).join('|')}","status":"Ready|Needs attention|Unknown|Not applicable","title":"specific finding","detail":"observations and limitations","action":"concrete next step","citations":[{"path":"exact supplied path","line":1}]}]}. Use up to 12 findings, prioritize useful improvements, and explain uncertainty. Every finding needs one to five valid file citations, with exact supplied paths and integer line numbers within the supplied excerpts; omit unsupported findings. Never invent a citation to fill a required field. Ready refers only to the observed criterion. Assess each fixed scoring criterion exactly once: ${JSON.stringify(criteria)}. Pass means supported, partial means meaningful strengths plus a concrete shortcoming, fail means a demonstrable shortcoming, unknown means insufficient evidence. Pass/partial/fail require one to five valid file or supplied CI citations. Unknown may have zero to five citations, but its reason must name the specific missing evidence and what would enable assessment. Do not use a generic pending-review placeholder. Do not turn missing excerpts into failures, invent irrelevant requirements, or provide numeric scores/weights. Requested structural criteria are fallbacks for inconclusive file inspection. Establish capability using supplied manifests, actual wrapper implementations and relevant CI, never names alone. Do not claim execution or infer absence from uncollected evidence. Resolved file checks cannot be changed. ${checklistInstructions}For readinessChecks and scoreChecks, citations may also use {"runId":123,"jobIndex":0,"stepIndex":0} referring to the supplied ci.runs and optional zero-based job/step indexes. Non-unknown judgments require one to five citations; unknown judgments may have zero to five. Observed cues are not proof of quality; not-observed optional tools are not defects. Lexical test markers are not collected or executed cases; CI job/step durations are not automatically test-suite runtime. Whole-file instruction metrics do not mean you read omitted content. Unknown is correct when sampled evidence cannot answer a question. Keep total response concise. Evidence follows as JSON data:\n`;
   const riskInstructions = `\nAlso assess every requested risk ID exactly once: ${JSON.stringify(risks)}. Return riskChecks: [{id,status:"observed|not-observed|unknown",reason,scope,action,attribution:"supported|unclear",attributionReason,affectedChecks:["owning scoring ID"],citations:[{path,line}],corroboration:[{path,line}]}]. Observed requires an actionable directive/mechanism citation AND independent corroborating contract/configuration evidence, a specific scope, action, and explanation. Use only each rule's owners for affectedChecks; attribute only losses caused by this defect. Do not return numerical penalties or ceilings. For non-observed/unknown use affectedChecks:[] and attribution:"unclear". Not-observed means no supported hazard in the supplied sample, not a guarantee about unseen files. If scope, authority, alternatives or prerequisites are unresolved, use unknown. Missing optional tools, long/old docs, justified skips, security examples, or isolated tokens are not hazards. Material misdirection needs a failed instruction-quality assessment; setup-blocked needs the provided native blocker; validation-untrustworthy needs false-validation and failed test-command. No execution claims. Avoid repeating risk findings in findings. Score/checklist/risk responses are all required; in follow-up return ONLY requested IDs. Score and corroboration citations may include the supplied CI record format.\n`;
   const correctionNote = followup && corrections.length ? `Previous answers for the requested criteria failed validation. Correct these problems without changing other IDs: ${JSON.stringify(corrections)}\n` : '';
-  let prompt = instructions + riskInstructions + correctionNote + JSON.stringify(evidence);
-  while (prompt.length > 98000 && files.some(file => file.content.length > 200)) {
-    for (const file of files) if (file.content.length > 200) { file.content = file.content.slice(0, Math.max(200, Math.floor(file.content.length * .8))); file.truncated = true; }
-    prompt = instructions + riskInstructions + correctionNote + JSON.stringify(evidence);
+  let prompt = instructions + riskInstructions + correctionNote + JSON.stringify(buildEvidence());
+  for (const shrinkTier of [2, 1, 0]) {
+    while (prompt.length > 98000 && files.some(file => file.tier === shrinkTier && file.content.length > 200)) {
+      for (const file of files) if (file.tier === shrinkTier && file.content.length > 200) { file.content = file.content.slice(0, Math.max(200, Math.floor(file.content.length * .8))); file.truncated = true; }
+      prompt = instructions + riskInstructions + correctionNote + JSON.stringify(buildEvidence());
+    }
   }
   if (prompt.length > 98000) throw reviewError('REVIEW_BUDGET', 'Repository metadata exceeds the bounded Copilot review budget. File inspection is preserved.');
-  return { prompt, files, snapshot, ci, scoreIds, checklistIds, riskIds, followup, responseSchema: reviewSchema(scoreIds, checklistIds, riskIds) };
+  return { prompt, files: files.map(({ path, content, truncated }) => ({ path, content, truncated })), snapshot, ci, scoreIds, checklistIds, riskIds, followup, responseSchema: reviewSchema(scoreIds, checklistIds, riskIds) };
 }
 const textField = (value, max) => typeof value === 'string' && value.trim().length > 0 && value.length <= max;
 const valueType = value => value === null ? 'null' : Array.isArray(value) ? 'array' : typeof value;
@@ -112,27 +123,27 @@ function validateReview(report, prepared, raw, model, context) {
       }
     });
   }
-  function citations(items, allowEmpty = false) {
+  function citations(items, allowEmpty = false, field = 'citations') {
     if (!Array.isArray(items) || (!allowEmpty && !items.length) || items.length > 5) {
-      context.invalidFields = ['citations'];
+      context.invalidFields = [field];
       throw reviewError('REVIEW_CITATION', !Array.isArray(items) ? 'Citations must be an array.' : !items.length ? 'A supported finding or assessment requires at least one citation.' : `The citation list has ${items.length} entries; at most five are allowed.`);
     }
     return items.map(c => {
       const file = prepared.files.find(file => file.path === c?.path);
-      if (!file || !Number.isInteger(c.line) || c.line < 1 || c.line > file.content.split('\n').length) { context.invalidFields = ['citations']; throw reviewError('REVIEW_CITATION', file ? 'Copilot cited a line outside the supplied file excerpt.' : 'Copilot cited a file path outside the supplied evidence.'); }
+      if (!file || !Number.isInteger(c.line) || c.line < 1 || c.line > file.content.split('\n').length) { context.invalidFields = [field]; throw reviewError('REVIEW_CITATION', file ? 'Copilot cited a line outside the supplied file excerpt.' : 'Copilot cited a file path outside the supplied evidence.'); }
       return fileEvidence(prepared.snapshot, c.path, c.line);
     });
   }
-  function mixedCitations(items, allowEmpty = false) {
-    if (!Array.isArray(items) || (!allowEmpty && !items.length) || items.length > 5) { context.invalidFields = ['citations']; throw reviewError('REVIEW_CITATION', 'Expected up to five citations from supplied files or CI records.'); }
+  function mixedCitations(items, allowEmpty = false, field = 'citations') {
+    if (!Array.isArray(items) || (!allowEmpty && !items.length) || items.length > 5) { context.invalidFields = [field]; throw reviewError('REVIEW_CITATION', 'Expected up to five citations from supplied files or CI records.'); }
     return items.map(c => {
-      if (!c || typeof c !== 'object' || Array.isArray(c)) { context.invalidFields = ['citations']; throw reviewError('REVIEW_CITATION', 'Each citation must identify a supplied file or CI record.'); }
-      if (!Object.hasOwn(c, 'runId')) return citations([c])[0];
+      if (!c || typeof c !== 'object' || Array.isArray(c)) { context.invalidFields = [field]; throw reviewError('REVIEW_CITATION', 'Each citation must identify a supplied file or CI record.'); }
+      if (!Object.hasOwn(c, 'runId')) return citations([c], false, field)[0];
       const run = prepared.ci.runs.find(run => Number.isSafeInteger(c.runId) && run.id === c.runId);
-      if (!run || c.stepIndex !== undefined && c.jobIndex === undefined) throw reviewError('REVIEW_CI_CITATION', 'Copilot cited CI evidence that was not supplied.');
+      if (!run || c.stepIndex !== undefined && c.jobIndex === undefined) { context.invalidFields = [field]; throw reviewError('REVIEW_CI_CITATION', 'Copilot cited CI evidence that was not supplied.'); }
       const job = c.jobIndex === undefined ? undefined : Number.isInteger(c.jobIndex) && run.jobs?.[c.jobIndex];
       const step = c.stepIndex === undefined ? undefined : Number.isInteger(c.stepIndex) && job?.steps?.[c.stepIndex];
-      if (c.jobIndex !== undefined && !job || c.stepIndex !== undefined && !step) throw reviewError('REVIEW_CI_CITATION', 'Copilot cited CI evidence that was not supplied.');
+      if (c.jobIndex !== undefined && !job || c.stepIndex !== undefined && !step) { context.invalidFields = [field]; throw reviewError('REVIEW_CI_CITATION', 'Copilot cited CI evidence that was not supplied.'); }
       return { path: `CI: ${run.name}${job ? ` / ${job.name}` : ''}${step ? ` / ${step.name}` : ''}`, url: job?.url || run.url };
     });
   }
@@ -174,9 +185,9 @@ function validateReview(report, prepared, raw, model, context) {
     context.criterion = rule?.id;
     context.invalidFields = [(!rule || !prepared.riskIds.includes(item?.id)) && 'id', duplicateRisks.has(item?.id) && 'duplicate', !['observed', 'not-observed', 'unknown'].includes(item?.status) && 'status', !textField(item?.reason, 1000) && 'reason', (typeof item?.scope !== 'string' || item.scope.length > 400 || observed && !item.scope.trim()) && 'scope', (typeof item?.action !== 'string' || item.action.length > 500 || observed && !item.action.trim()) && 'action', !['supported', 'unclear'].includes(item?.attribution) && 'attribution', (typeof item?.attributionReason !== 'string' || item.attributionReason.length > 700 || observed && item.attribution === 'supported' && !item.attributionReason.trim()) && 'attributionReason', (!Array.isArray(item?.affectedChecks) || item.affectedChecks.length > 3 || new Set(item.affectedChecks).size !== item.affectedChecks.length || item.affectedChecks.some(id => !rule?.owners.includes(id)) || !observed && item.affectedChecks.length || observed && item.attribution === 'supported' && !item.affectedChecks.length) && 'affectedChecks'].filter(Boolean);
     if (context.invalidFields.length) throw reviewError('REVIEW_RISK', 'Copilot returned an invalid risk assessment or attribution.');
-    const evidence = citations(item.citations, !observed);
+    const evidence = citations(item.citations, !observed, 'citations');
+    const corroboration = mixedCitations(item.corroboration, !observed, 'corroboration');
     context.invalidFields = ['corroboration'];
-    const corroboration = mixedCitations(item.corroboration, !observed);
     const distinct = corroboration.some(c => !evidence.some(e => e.path === c.path && e.line === c.line));
     if (observed && !distinct) throw reviewError('REVIEW_RISK', 'A risk requires separate directive and corroborating evidence; repeating one citation is insufficient.');
     if (observed && rule.id === 'setup-blocked') {

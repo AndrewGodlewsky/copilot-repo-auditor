@@ -52,6 +52,10 @@ test('risk protocol validates bounds, independent corroboration, IDs, and owners
   const valid=apply([riskAnswer()]); assert.equal(valid.score.deductionTotal,1);
   assert.equal(valid.review.riskReturned,1); assert.equal(valid.review.missingRiskChecks.includes('stale-guidance'),false);
   const duplicate=apply([riskAnswer(),riskAnswer()]); assert.equal(duplicate.review.riskReturned,0);
+  const badCorrob=apply([riskAnswer({corroboration:[{path:'package.json',line:99}]})]);
+  assert.deepEqual(badCorrob.review.rejectedItems[0].validation.invalidFields,['corroboration']);
+  const badCiCorrob=apply([riskAnswer({corroboration:[{runId:999}]})]);
+  assert.deepEqual(badCiCorrob.review.rejectedItems[0].validation.invalidFields,['corroboration']);
 });
 test('targeted recovery replaces invalid risk answers without losing validated points', () => {
   const initial=apply([riskAnswer({corroboration:evidence})]);
