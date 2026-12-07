@@ -26,7 +26,9 @@ export function parseRepository(value) {
 export function inspectableEntry(entry) {
   return entry.type === 'blob' && entry.mode !== '120000' &&
     !/(^|\/)(node_modules|vendor|dist|build|\.git|secrets?|credentials)(\/|$)/i.test(entry.path) &&
-    !/\.(pem|key|p12|pfx)$/i.test(entry.path) && !/(^|\/)\.env(?!\.(example|sample|template)$)/i.test(entry.path);
+    !/\.(pem|key|p12|pfx|p8|jks|keystore|tfvars)$/i.test(entry.path) &&
+    !/(^|\/)(\.npmrc|\.pypirc|\.netrc|\.envrc|id_(?:rsa|ed25519|dsa|ecdsa)(?:\.pub)?|kubeconfig)$/i.test(entry.path) &&
+    !/(^|\/)\.env(?!\.(example|sample|template)$)/i.test(entry.path);
 }
 const FILE_GROUPS = ['Agent instructions', 'READMEs', 'Build and dependencies', 'CI workflows', 'Project documentation', 'Tests', 'Environment examples', 'Source code', 'Quality configuration'];
 const fileRank = path => patterns.instructions.test(path) ? 0 : /(^|\/)README/i.test(path) ? 1 : patterns.manifest.test(path) || patterns.lock.test(path) || /(^|\/)(\.tool-versions|mise\.toml)$/.test(path) ? 2 : patterns.workflow.test(path) || patterns.externalCI.test(path) ? 3 : patterns.context.test(path) ? 4 : patterns.tests.test(path) ? 5 : /(^|\/)\.env\.(example|sample|template)$/.test(path) ? 6 : patterns.qualityConfig.test(path) ? 8 : /\.(?:[cm]?[jt]sx?|py|go|rs|java|kt|cs|rb|php|swift|cpp|c|h)$/i.test(path) && !/(^|\/)(docs|examples|fixtures|testdata)(\/|$)/i.test(path) ? 7 : 99;

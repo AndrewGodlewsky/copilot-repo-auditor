@@ -2,6 +2,7 @@ import { patterns, inspectableEntry } from './github.mjs';
 import { scoreSnapshot, inlineRustTests, RUBRIC_VERSION } from './score.mjs';
 import { inventoryAgentText } from './inventory.mjs';
 import { inspectReadiness } from './readiness.mjs';
+import { redactSecrets } from './secrets.mjs';
 export const CATEGORY_NAMES = { instructions: 'Agent instructions', context: 'Project context', setup: 'Development setup', validation: 'Tests & feedback', boundaries: 'Change guidance' };
 export function fileEvidence(snapshot, path, line = 1) {
   return { path, line, url: `${snapshot.repository.url}/blob/${snapshot.repository.sha}/${path.split('/').map(encodeURIComponent).join('/')}#L${line}` };
@@ -49,7 +50,12 @@ export function auditSnapshot(snapshot) {
   const boundaries = paths.filter(p => /(^|\/)(CONTRIBUTING[^/]*|CODEOWNERS|\.editorconfig)$|(^|\/)(eslint|biome|ruff|\.prettier)/i.test(p));
   category('boundaries', 'Unknown', `${boundaries.length} contribution or convention file(s) found; change constraints need content review.`);
   add('boundaries', 'Unknown', 'Make important change boundaries explicit', 'Generated files, migrations, compatibility requirements, and test conventions can require project-specific guidance.', 'Document applicable constraints and link existing formatting/lint checks instead of duplicating their rules.', boundaries);
+  const secretHits = snapshot.files.filter(f => paths.includes(f.path)).map(f => ({ path: f.path, ...redactSecrets(f.content) })).filter(item => item.count > 0);
+  if (secretHits.length) {
+    add('boundaries', 'Needs attention', 'Remove potential hardcoded secrets from tracked files', `High-confidence credential patterns were detected in ${secretHits.length} sampled file(s). Matching values are redacted before AI review and never printed in this report.`, 'Rotate any exposed credentials, remove them from version control, and load secrets from environment variables or a secret manager.', [], secretHits.slice(0, 4).map(hit => fileEvidence(snapshot, hit.path, hit.lines[0] || 1)));
+  }
   const limitations = ['Read-only inspection: repository code, setup commands, and tests were not executed.', 'A bounded file sample cannot establish complete test coverage, instruction quality, or future agent success.', 'CI evidence includes GitHub Actions only, at the inspected commit. External CI execution and branch protections are not collected; supplied alternative CI configuration can receive content review.'];
+  if (secretHits.length) limitations.push(`Detected secret-like patterns in ${secretHits.length} sampled file(s) were redacted before AI review.`);
   if (!complete) limitations.push('File discovery is partial: GitHub or the tree-size cap omitted entries. Missing files cannot be treated as absent.');
   if (snapshot.coverage.notSelected) limitations.push(`${snapshot.coverage.notSelected} eligible files were outside this inspection sample. A larger repository is not fully assessed by this scan.`);
   if (snapshot.coverage.oversizedFiles) limitations.push(`${snapshot.coverage.oversizedFiles} relevant files exceeded the 128 KiB per-file read limit.`);

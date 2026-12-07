@@ -195,6 +195,24 @@ test('file excerpts sent in prompt are 1-based line-numbered and protect root in
   assert.match(prepared.prompt, /2: Rule 2: keep invariants clean\./);
   assert.equal(prepared.files.find(f => f.path === 'AGENTS.md').content.length, bigAgents.length);
 });
+
+test('high-confidence secrets in sampled files are redacted before prompt assembly while preserving line numbers', () => {
+  const secretToken = 'ghp_1234567890abcdefghij1234567890abcd';
+  const dbSecret = 'S3cur3Pr0dPass99';
+  const content = `Line 1\nGITHUB_TOKEN=${secretToken}\nDATABASE_URL=postgres://app:${dbSecret}@db.internal/prod\nLine 4`;
+  const s = { ...snapshot, entries: [{ path: '.env.example', type: 'blob', size: content.length }], files: [{ path: '.env.example', content, truncated: false }] };
+  const prepared = prepareReview(s);
+  assert.equal(prepared.prompt.includes(secretToken), false);
+  assert.equal(prepared.prompt.includes(dbSecret), false);
+  assert.match(prepared.prompt, /2: GITHUB_TOKEN=\[REDACTED_SECRET\]/);
+  assert.match(prepared.prompt, /3: DATABASE_URL=postgres:\/\/app:\[REDACTED_SECRET\]@db\.internal\/prod/);
+  assert.match(prepared.prompt, /4: Line 4/);
+  const report = auditSnapshot(s);
+  const finding = report.findings.find(f => /secret/i.test(f.title));
+  assert.ok(finding);
+  assert.equal(finding.evidence[0].line, 2);
+  assert.equal(JSON.stringify(report).includes(secretToken), false);
+});
 test('failed helper shutdown reports that temporary review data may remain', async () => {
   const f = runtimeFixture({ stopFails: true });
   await assert.rejects(reviewWithCopilot(f.parent, 'test-model', prepareReview(snapshot).prompt, { runtime: f.runtime }), error => error.code === 'REVIEW_CLEANUP' && /temporary/i.test(error.message));

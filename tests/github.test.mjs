@@ -21,7 +21,7 @@ test('snapshot uses immutable commit for tree, files and CI; file failures remai
   for (const path of calls.filter(p => /contents|trees|actions/.test(p))) assert.ok(path.includes(sha), path);
 });
 test('sampling excludes secrets, vendor code, symlinks and oversized files', () => {
-  const paths = ['README.md', '.env', '.env.example', 'secrets/token.json', 'node_modules/a/AGENTS.md', 'tests/app.test.js', 'AGENTS.md'];
+  const paths = ['README.md', '.env', '.env.example', '.npmrc', '.pypirc', '.netrc', '.envrc', 'id_rsa', 'id_ed25519', 'certs/app.jks', 'certs/key.p8', 'infra/prod.tfvars', 'secrets/token.json', 'node_modules/a/AGENTS.md', 'tests/app.test.js', 'AGENTS.md'];
   const entries = paths.map(path => ({ path, type: 'blob', mode: '100644', size: path === 'AGENTS.md' ? 900000 : 20 }));
   entries.push({ path: 'docs/AGENTS.md', type: 'blob', mode: '120000', size: 20 });
   assert.deepEqual(chooseFiles(entries).map(e => e.path).sort(), ['.env.example', 'README.md', 'tests/app.test.js'].sort());
