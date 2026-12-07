@@ -321,3 +321,27 @@ test('regex script names, monorepo flags, hoisted devDependencies, tsc tsconfig,
   assert.equal(yarnAndRuff['setup-command'].status, 'pass');
   assert.equal(yarnAndRuff['static-checks'].status, 'pass');
 });
+
+test('language-aware comment/string stripping, node:test options, arrow tests, Rust lifetimes, and library install snippets work accurately', () => {
+  const pyDiv = inspectCapabilities(fixture({ 'tests/test_math.py': 'def test_div():\n    assert 10 // 3 == 3\n' }));
+  assert.equal(pyDiv['test-files'].status, 'pass');
+  const rustLifetimes = inspectCapabilities(fixture({
+    'Cargo.toml': '[package]\nname = "app"\nversion = "0.1.0"\n[target.\'cfg(unix)\'.dependencies]\nlibc = "0.2"\n',
+    'src/lib.rs': "pub fn first<'a>(s: &'a str) -> &'a str { s }\n#[cfg(test)]\nmod tests {\n  use super::*;\n  #[test]\n  fn works() {\n    let x: &'static str = \"ok\";\n    assert_eq!(first(x), \"ok\");\n  }\n}\n",
+  }));
+  assert.equal(rustLifetimes['test-files'].status, 'pass');
+  assert.equal(rustLifetimes.lockfile.status, 'fail');
+  const zeroTestRust = inspectCapabilities(fixture({ 'Cargo.toml': '[package]\nname = "app"\nversion = "0.1.0"\n', 'src/main.rs': 'fn main() { println!("hi"); }\n' }));
+  assert.equal(zeroTestRust['test-files'].status, 'fail');
+  const jsEdge = inspectCapabilities(fixture({
+    'tests/opts.test.mjs': "test('with options', { timeout: 5000 }, () => { assert.equal(1, 1); });\n",
+    'tests/arrow.test.mjs': "test('expr arrow', () => expect(2).toBe(2));\n",
+    'tests/glob.test.mjs': "test('glob string', () => { const p = 'src/**/*.ts'; const q = '*/'; assert.equal(p.length > 0, true); });\n",
+  }));
+  assert.equal(jsEdge['test-files'].status, 'pass');
+  const tomlComment = inspectCapabilities(fixture({ 'pyproject.toml': '# [project]\n# requires-python = ">=3.11"\n' }));
+  assert.equal(tomlComment['build-manifest'].status, 'fail');
+  assert.equal(tomlComment['runtime-version'].status, 'fail');
+  const libInstall = inspectCapabilities(fixture({ 'README.md': '## Install\nRun `npm install my-cool-lib` in your project.', 'package.json': pkg({ name: 'my-cool-lib' }) }));
+  assert.equal(libInstall['setup-command'].status, 'fail');
+});

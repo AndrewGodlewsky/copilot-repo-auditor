@@ -5,8 +5,94 @@ const ids = ['instruction-entry', 'readme', 'build-manifest', 'runtime-version',
 const packagePattern = /(^|\/)package\.json$/;
 const nativePattern = /(^|\/)(pyproject\.toml|requirements[^/]*\.txt|Cargo\.toml|go\.mod)$/;
 const externalCI = /(^|\/)(\.gitlab-ci\.ya?ml|\.travis\.ya?ml|Jenkinsfile|azure-pipelines\.ya?ml|bitbucket-pipelines\.ya?ml|\.circleci\/config\.ya?ml|\.buildkite\/[^/]+\.ya?ml)$/;
-const commentless = text => text.replace(/<!--[^]*?-->|\/\*[^]*?\*\//g, match => match.replace(/[^\n]/g, ' ')).replace(/^\s*\/\/[^\n]*/gm, '');
-const sourceText = text => commentless(text).replace(/(['"`])(?:\\[^]|(?!\1)[^\\])*?\1/g, match => match.replace(/[^\n]/g, ' ')).replace(/\/\/[^\n]*/g, match => ' '.repeat(match.length));
+const commentless = (text, path = '') => {
+  const hashLang = /\.(?:py|toml|ya?ml|sh|rb)$|(^|\/)(?:Dockerfile|\.tool-versions|requirements[^/]*\.txt)$/i.test(path);
+  let out = '', i = 0;
+  while (i < text.length) {
+    const ch = text[i], next = text[i + 1];
+    if (ch === '<' && text.startsWith('<!--', i)) {
+      const end = text.indexOf('-->', i + 4);
+      const slice = end < 0 ? text.slice(i) : text.slice(i, end + 3);
+      out += slice.replace(/[^\n]/g, ' ');
+      i += slice.length; continue;
+    }
+    if (!hashLang && ch === '/' && next === '*') {
+      const end = text.indexOf('*/', i + 2);
+      const slice = end < 0 ? text.slice(i) : text.slice(i, end + 2);
+      out += slice.replace(/[^\n]/g, ' ');
+      i += slice.length; continue;
+    }
+    if (!hashLang && ch === '/' && next === '/') {
+      const end = text.indexOf('\n', i + 2);
+      const slice = end < 0 ? text.slice(i) : text.slice(i, end);
+      out += ' '.repeat(slice.length);
+      i += slice.length; continue;
+    }
+    if (hashLang && ch === '#') {
+      const end = text.indexOf('\n', i + 1);
+      const slice = end < 0 ? text.slice(i) : text.slice(i, end);
+      out += ' '.repeat(slice.length);
+      i += slice.length; continue;
+    }
+    if (ch === '"' || (ch === "'" && !/\.rs$/i.test(path) && !/\.(?:md|txt)$/i.test(path)) || (ch === '`' && !/\.(?:md|txt)$/i.test(path))) {
+      const quote = ch;
+      let j = i + 1;
+      while (j < text.length && text[j] !== quote) { if (text[j] === '\\') j += 2; else j++; }
+      const slice = j < text.length ? text.slice(i, j + 1) : text.slice(i);
+      out += slice; i += slice.length; continue;
+    }
+    out += ch; i++;
+  }
+  return out;
+};
+const sourceText = (text, path = '') => {
+  const isPy = /\.py$/i.test(path), isRs = /\.rs$/i.test(path), isHash = isPy || /\.(?:toml|ya?ml|sh|rb)$/i.test(path);
+  let out = '', i = 0;
+  while (i < text.length) {
+    const ch = text[i], next = text[i + 1];
+    if (ch === '<' && text.startsWith('<!--', i)) {
+      const end = text.indexOf('-->', i + 4);
+      const slice = end < 0 ? text.slice(i) : text.slice(i, end + 3);
+      out += slice.replace(/[^\n]/g, ' '); i += slice.length; continue;
+    }
+    if (!isHash && ch === '/' && next === '*') {
+      const end = text.indexOf('*/', i + 2);
+      const slice = end < 0 ? text.slice(i) : text.slice(i, end + 2);
+      out += slice.replace(/[^\n]/g, ' '); i += slice.length; continue;
+    }
+    if (!isHash && ch === '/' && next === '/') {
+      const end = text.indexOf('\n', i + 2);
+      const slice = end < 0 ? text.slice(i) : text.slice(i, end);
+      out += ' '.repeat(slice.length); i += slice.length; continue;
+    }
+    if (isHash && ch === '#') {
+      const end = text.indexOf('\n', i + 1);
+      const slice = end < 0 ? text.slice(i) : text.slice(i, end);
+      out += ' '.repeat(slice.length); i += slice.length; continue;
+    }
+    if (isPy && ((ch === '"' && text.startsWith('"""', i)) || (ch === "'" && text.startsWith("'''", i)))) {
+      const delim = text.slice(i, i + 3);
+      let j = i + 3;
+      while (j < text.length && !text.startsWith(delim, j)) { if (text[j] === '\\') j += 2; else j++; }
+      const slice = j < text.length ? text.slice(i, j + 3) : text.slice(i);
+      out += slice.replace(/[^\n]/g, ' '); i += slice.length; continue;
+    }
+    if (isRs && ch === "'") {
+      const charLit = /^'(?:\\(?:x[0-9a-fA-F]{2}|u\{[0-9a-fA-F_]+\}|.)|[^'\\])'/.exec(text.slice(i));
+      if (charLit) { out += ' '.repeat(charLit[0].length); i += charLit[0].length; continue; }
+      out += ch; i++; continue;
+    }
+    if (ch === '"' || ch === "'" || (!isPy && !isRs && ch === '`')) {
+      const quote = ch;
+      let j = i + 1;
+      while (j < text.length && text[j] !== quote) { if (text[j] === '\\') j += 2; else j++; }
+      const slice = j < text.length ? text.slice(i, j + 1) : text.slice(i);
+      out += slice.replace(/[^\n]/g, ' '); i += slice.length; continue;
+    }
+    out += ch; i++;
+  }
+  return out;
+};
 const unquote = text => text.trim().replace(/^(['"])([^]*)\1$/, '$2');
 const usefulText = line => line.replace(/[#*_>`\[\]()]/g, '').trim();
 const placeholder = line => /^(?:todo\b|tbd\b|fixme\b|coming soon\b|add (?:description|instructions|documentation)\b|placeholder\b)/i.test(usefulText(line));
@@ -15,12 +101,43 @@ const unique = evidence => [...new Map(evidence.map(e => [`${e.path}:${e.line}`,
 const lineAt = (file, index) => file.content.slice(0, index).split('\n').length;
 const printsOnly = text => /^(?:\s*console\.(?:log|info|warn)\(\s*(?:[\d+.,\s-]|true|false|null)*\s*\)\s*;?\s*)+$/.test(sourceText(text));
 
-function testBody(text, start, python) {
+function testBody(text, start, python, jsCall = false) {
   const rest = text.slice(start);
   if (python) {
     const lines = rest.split('\n'), indent = /^\s*/.exec(lines[0])[0].length;
     let end = 1; while (end < lines.length && (!lines[end].trim() || /^\s*/.exec(lines[end])[0].length > indent)) end++;
     return lines.slice(0, end).join('\n');
+  }
+  if (jsCall) {
+    const paren = rest.indexOf('(');
+    if (paren >= 0) {
+      let depth = 1, i = paren + 1;
+      for (; i < rest.length && depth; i++) { if (rest[i] === '(') depth++; else if (rest[i] === ')') depth--; }
+      const callSlice = rest.slice(paren, i);
+      let callbackPos = -1, pDepth = 0, bDepth = 0;
+      for (let j = 1; j < callSlice.length - 1; j++) {
+        const c = callSlice[j];
+        if (c === '(') pDepth++; else if (c === ')') pDepth--;
+        else if (c === '{') bDepth++; else if (c === '}') bDepth--;
+        else if (pDepth === 0 && bDepth === 0) {
+          if (c === '=' && callSlice[j + 1] === '>') { callbackPos = j + 2; break; }
+          if (callSlice.startsWith('function', j) && !/\w/.test(callSlice[j - 1] || '') && !/\w/.test(callSlice[j + 8] || '')) {
+            const fnBrace = callSlice.indexOf('{', j + 8);
+            if (fnBrace >= 0) { callbackPos = fnBrace; break; }
+          }
+        }
+      }
+      if (callbackPos >= 0) {
+        const after = callSlice.slice(callbackPos).trimStart();
+        if (after.startsWith('{')) {
+          const open = callbackPos + callSlice.slice(callbackPos).indexOf('{');
+          let bd = 1, k = open + 1;
+          for (; k < callSlice.length && bd; k++) { if (callSlice[k] === '{') bd++; else if (callSlice[k] === '}') bd--; }
+          return callSlice.slice(open, k);
+        }
+        return `{ ${after.replace(/\)\s*$/, '')} }`;
+      }
+    }
   }
   const open = rest.indexOf('{');
   if (open < 0) return rest.split('\n')[0];
@@ -75,7 +192,7 @@ export function inspectCapabilities(snapshot) {
     }
     const expression = /pyproject\.toml$/.test(file.path) ? /^\s*\[(?:project|build-system|tool\.poetry)\]/m : /Cargo\.toml$/.test(file.path) ? /^\s*\[(?:package|workspace)\]/m : /go\.mod$/.test(file.path) ? /^module\s+\S+/m : /requirements[^/]*\.txt$/.test(file.path) ? /^\s*[a-zA-Z][\w.-]*(?:\[[^\]]+\])?(?:[=<>!~]|\s*$)/m : null;
     if (!expression) return unknown('This manifest format needs content review.', [ref(file)]);
-    return expression.test(commentless(file.content)) ? result('pass', 'A recognized build or dependency declaration is present.', [matchRef(file, expression)]) : file.truncated ? unknown('The manifest excerpt is incomplete.', [ref(file)]) : result('fail', 'The manifest lacks a recognized project declaration.', [ref(file)]);
+    return expression.test(commentless(file.content, file.path)) ? result('pass', 'A recognized build or dependency declaration is present.', [matchRef(file, expression)]) : file.truncated ? unknown('The manifest excerpt is incomplete.', [ref(file)]) : result('fail', 'The manifest lacks a recognized project declaration.', [ref(file)]);
   }
   const buildPaths = manifests.filter(path => !/(^|\/)(\.nvmrc|\.node-version|\.python-version|rust-toolchain(?:\.toml)?)$/.test(path));
   const unsupportedManifests = buildPaths.filter(path => !packagePattern.test(path) && !nativePattern.test(path) && !/(^|\/)(Dockerfile|devcontainer\.json)$/.test(path));
@@ -90,7 +207,7 @@ export function inspectCapabilities(snapshot) {
       continue;
     }
     const expression = /(^|\/)(\.nvmrc|\.node-version|\.python-version)$/.test(path) ? /^\s*(?:v?\d+(?:\.\d+)*|lts\/[\w*.-]+)\s*$/m : /rust-toolchain(?:\.toml)?$/.test(path) ? /(?:channel\s*=\s*["'])?(?:\d+\.\d+|stable|beta|nightly)/ : /requires-python\s*=\s*["'][^"']*\d|rust-version\s*=\s*["']\d|^go\s+\d|^\s*FROM\s+\S+:\d|^\s*(?:nodejs|python|golang|rust)\s+\d|"sdk"\s*:\s*\{[^]*?"version"\s*:\s*"\d/mi;
-    if (expression.test(commentless(file.content))) runtimes.push(result('pass', 'A runtime version or supported release channel is declared.', [matchRef(file, expression)]));
+    if (expression.test(commentless(file.content, path))) runtimes.push(result('pass', 'A runtime version or supported release channel is declared.', [matchRef(file, expression)]));
   }
   if (unsupportedManifests.length) runtimes.push(unknown('Runtime requirements for this manifest format need content review.', unsupportedManifests.slice(0, 2).map(path => ref(path))));
   checks['runtime-version'] = aggregate(runtimePaths, runtimes, 'No recognized runtime version declaration was found.');
@@ -117,7 +234,10 @@ export function inspectCapabilities(snapshot) {
       const data = json(file); if (!data) { reproducibility.push(unknown('Dependency declarations could not be parsed.', [ref(file)])); continue; }
       free = !!(data.name || data.scripts || Object.hasOwn(data, 'dependencies')) && !data.workspaces && ['dependencies', 'devDependencies', 'optionalDependencies', 'peerDependencies'].every(key => !data[key] || typeof data[key] === 'object' && Object.keys(data[key]).length === 0);
     } else if (/pyproject\.toml$/.test(path)) free = /\[project\]/.test(file.content) && /^dependencies\s*=\s*\[\s*\]/m.test(file.content) && !/\[project\.optional-dependencies\]|\[dependency-groups\]|\[tool\.poetry\.dependencies\]|\[build-system\]/.test(file.content);
-    else if (/Cargo\.toml$/.test(path)) free = /\[package\]/.test(file.content) && !/\[workspace\]|(?:^|\n)\s*[^#\n]*\bdependencies\.[^\n]+\]/.test(file.content) && !/\[(?:(?:dev|build)-)?dependencies\]\s*\n(?:\s*#[^\n]*\n|\s*\n)*\s*[^#\s\[]/m.test(file.content);
+    else if (/Cargo\.toml$/.test(path)) {
+      const stripped = commentless(file.content, path);
+      free = /\[package\]/.test(stripped) && !/\[workspace\]|(?:^|\n)\s*\[[^\]]*\bdependencies\.[^\n]+\]/.test(stripped) && !/\[(?:target\.[^\]]+\.)?(?:(?:dev|build)-)?dependencies\]\s*\n(?:\s*\n)*\s*[^\s\[]/m.test(stripped);
+    }
     else if (/go\.mod$/.test(path)) free = /^module\s+\S+/m.test(file.content) && !/^\s*(?:require|replace)\s/m.test(file.content);
     else if (/requirements/.test(path)) {
       const declarations = file.content.split('\n').map(line => line.replace(/\s+#.*$/, '').trim()).filter(line => line && !line.startsWith('#'));
@@ -128,17 +248,23 @@ export function inspectCapabilities(snapshot) {
   if (unsupportedManifests.length) reproducibility.push(unknown('Dependency reproducibility for this manifest format needs content review.', unsupportedManifests.slice(0, 2).map(path => ref(path))));
   checks.lockfile = aggregate([...dependencyPaths, ...lockPaths], reproducibility, 'No recognized dependency lock or dependency-free declaration was found.');
 
-  const testPaths = paths.filter(path => patterns.tests.test(path) || path.endsWith('.rs')), tests = new Map();
+  const rustInline = path => {
+    if (!path.endsWith('.rs') || patterns.tests.test(path)) return false;
+    const file = byPath.get(path);
+    return Boolean(file && /#\s*\[\s*(?:(?:tokio|async_std)::)?test\s*\]|#\s*\[\s*cfg\s*\(\s*test\s*\)\s*\]/.test(sourceText(file.content, path)));
+  };
+  const testPaths = paths.filter(path => patterns.tests.test(path) || rustInline(path)), tests = new Map();
   for (const path of testPaths) {
     const file = byPath.get(path); if (!file) continue;
-    const text = sourceText(file.content).replace(/\.py$/.test(path) ? /#[^\n]*/g : /(?!)/g, match => ' '.repeat(match.length));
-    const declaration = /\.[cm]?[jt]sx?$/.test(path) ? /\b(?:test|it)(?:\.only)?\s*\(/g : /\.py$/.test(path) ? /^\s*(?:async\s+)?def\s+test_\w+\s*\(/gm : /\.rs$/.test(path) ? /#\s*\[\s*(?:(?:tokio|async_std)::)?test\s*\]/g : /\.go$/.test(path) ? /\bfunc\s+Test\w*\s*\(\s*\w+\s+\*testing\.T\s*\)/g : null;
+    const text = sourceText(file.content, path);
+    const isJs = /\.[cm]?[jt]sx?$/.test(path);
+    const declaration = isJs ? /\b(?:test|it)(?:\.only)?\s*\(/g : /\.py$/.test(path) ? /^\s*(?:async\s+)?def\s+test_\w+\s*\(/gm : /\.rs$/.test(path) ? /#\s*\[\s*(?:(?:tokio|async_std)::)?test\s*\]/g : /\.go$/.test(path) ? /\bfunc\s+Test\w*\s*\(\s*\w+\s+\*testing\.T\s*\)/g : null;
     if (!declaration) { tests.set(path, unknown('This test language or framework requires content review.', [ref(file)])); continue; }
-    const assertions = /\.[cm]?[jt]sx?$/.test(path) ? /\b(?:assert(?:\.[\w]+)?|expect)\s*\(/ : /\.py$/.test(path) ? /\bassert\s+\S|\bself\.assert\w+\s*\(/ : /\.rs$/.test(path) ? /\b(?:assert(?:_eq|_ne)?|panic)\s*!\s*\(/ : /\b\w+\.(?:Errorf?|Fatalf?|FailNow)\s*\(|\b(?:assert|require)\.\w+\s*\(/;
+    const assertions = isJs ? /\b(?:assert(?:\.[\w]+)?|expect)\s*\(/ : /\.py$/.test(path) ? /\bassert\s+\S|\bself\.assert\w+\s*\(/ : /\.rs$/.test(path) ? /\b(?:assert(?:_eq|_ne)?|panic)\s*!\s*\(/ : /\b\w+\.(?:Errorf?|Fatalf?|FailNow)\s*\(|\b(?:assert|require)\.\w+\s*\(/;
     let declared = false, assessment = result('fail', 'Inspected tests contain only empty or disabled declarations.', [ref(file)]);
     for (const match of text.matchAll(declaration)) {
       declared = true;
-      const body = testBody(text, match.index, /\.py$/.test(path));
+      const body = testBody(text, match.index, /\.py$/.test(path), isJs);
       if (assertions.test(body)) { assessment = result('pass', 'A runnable test declaration contains an assertion or failure check; behavioral quality is reviewed separately.', [ref(file, lineAt(file, match.index))]); break; }
       const executable = /\.py$/.test(path) ? body.split('\n').slice(1).join('\n') : body.replace(/^\{|\}$/g, '');
       if (!/^[\s{}();]*$|^\s*pass\s*$/.test(executable) && !printsOnly(executable)) assessment = unknown('The test body uses checks that need content review.', [ref(file, lineAt(file, match.index))]);
@@ -224,6 +350,10 @@ export function inspectCapabilities(snapshot) {
       const data = json(context.file), packageEvidence = [...evidence, ref(context.file)];
       if (/^(?:ci|install|i)(?:\s|$)/.test(tail)) {
         if (purpose !== 'setup') return result('fail', 'Dependency installation alone does not run the requested validation.', packageEvidence);
+        const installArgs = tail.replace(/^(?:ci|install|i)\b/, '').trim().split(/\s+/).filter(Boolean);
+        if (/^(?:install|i)\b/.test(tail) && installArgs.some(arg => !arg.startsWith('-') && arg !== '.' && !arg.startsWith('./'))) {
+          return result('fail', 'Installing a named external package does not establish repository development setup.', packageEvidence);
+        }
         if (/^ci\b/.test(tail) && !paths.includes(posix.join(posix.dirname(context.path), 'package-lock.json')) && !paths.includes(posix.join(posix.dirname(context.path), 'npm-shrinkwrap.json'))) return result(treeComplete ? 'fail' : 'unknown', 'npm ci requires a package lock in the selected package context.', packageEvidence);
         if (/^ci\b/.test(tail)) {
           const lock = byPath.get(posix.join(posix.dirname(context.path), 'package-lock.json')) || byPath.get(posix.join(posix.dirname(context.path), 'npm-shrinkwrap.json'));
