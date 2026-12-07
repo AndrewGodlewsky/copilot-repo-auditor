@@ -17,6 +17,7 @@ export function setupSettings({ api, onSaved }) {
     modelOptions($('#settings-model'), models, preferences.defaultModel, true);
     $('#settings-ai').checked = preferences.includeCopilot;
     $('#settings-depth').value = preferences.inspectionDepth;
+    $('#settings-save-private').checked = preferences.savePrivateHistory !== false;
     $('#settings-text-size').value = preferences.textSize; $('#settings-view').value = preferences.defaultView;
     $('#settings-details').value = preferences.findingDetails; $('#settings-motion').checked = preferences.reduceMotion;
     $('#settings-theme').value = preferences.theme;
@@ -36,7 +37,7 @@ export function setupSettings({ api, onSaved }) {
   $('#settings-form').addEventListener('submit', async event => {
     event.preventDefault(); error(''); saving = true; controls(true, true);
     try {
-      const result = await api('settings', { defaultModel: $('#settings-model').value, includeCopilot: $('#settings-ai').checked, inspectionDepth: $('#settings-depth').value, textSize: $('#settings-text-size').value, defaultView: $('#settings-view').value, findingDetails: $('#settings-details').value, reduceMotion: $('#settings-motion').checked, theme: $('#settings-theme').value });
+      const result = await api('settings', { defaultModel: $('#settings-model').value, includeCopilot: $('#settings-ai').checked, inspectionDepth: $('#settings-depth').value, savePrivateHistory: $('#settings-save-private').checked, textSize: $('#settings-text-size').value, defaultView: $('#settings-view').value, findingDetails: $('#settings-details').value, reduceMotion: $('#settings-motion').checked, theme: $('#settings-theme').value });
       onSaved(result.settings); dialog.close(); $('#settings-status').textContent = 'Settings saved. Reading preferences applied; run defaults apply to your next run.'; $('#settings-status').hidden = false;
     } catch (e) { error(e.message); }
     finally { saving = false; controls(false); }

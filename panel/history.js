@@ -23,14 +23,14 @@ export function historyView(entries, { query = '', review = 'all', sort = 'newes
 }
 
 export function setupHistory({ api, onChange, initialView }) {
-  const screen = $('#history-view'); let visible = false, loaded = false, entries = [], pending = '', deleting = false, generation = 0, revision = '', skipped = 0;
+  const screen = $('#history-view'); let visible = false, loaded = false, entries = [], pending = '', clearingAll = false, deleting = false, generation = 0, revision = '', skipped = 0;
   let auditScroll = initialView?.auditScroll || { x: 0, y: 0 }, returnFocus = initialView?.returnFocus || 'history-open';
   const filters = () => ({ query: $('#history-search').value, review: $('#history-review').value, sort: $('#history-sort').value });
   $('#history-search').value = typeof initialView?.query === 'string' ? initialView.query.slice(0, 256) : '';
   $('#history-review').value = initialView?.review || 'all'; if (!$('#history-review').value) $('#history-review').value = 'all';
   $('#history-sort').value = initialView?.sort || 'newest'; if (!$('#history-sort').value) $('#history-sort').value = 'newest';
   const error = message => { $('#history-error').textContent = message; $('#history-error').hidden = !message; };
-  const controls = loading => { $('#history-reload').disabled = loading || deleting; for (const id of ['history-search', 'history-review', 'history-sort', 'history-clear']) $(`#${id}`).disabled = deleting; $('#history-list').setAttribute('aria-busy', String(loading || deleting)); };
+  const controls = loading => { $('#history-reload').disabled = loading || deleting; for (const id of ['history-search', 'history-review', 'history-sort', 'history-clear', 'history-clear-all', 'history-clear-confirm-yes', 'history-clear-confirm-no']) { const el = $(`#${id}`); if (el) el.disabled = deleting; } $('#history-list').setAttribute('aria-busy', String(loading || deleting)); };
   function render() {
     const view = historyView(entries, filters());
     const warning = [skipped ? `${skipped} saved report(s) could not be read. Other history remains available. Check the local history folder for damaged or incomplete files.` : '', historyComparison(view.matches)].filter(Boolean).join(' ');
@@ -40,6 +40,12 @@ export function setupHistory({ api, onChange, initialView }) {
     $('#history-latest').textContent = view.latest ? scanTime(view.latest) : 'No scans yet';
     $('#history-empty').hidden = !loaded || entries.length > 0;
     $('#history-no-results').hidden = !loaded || entries.length === 0 || view.matches.length > 0;
+    const clearAllBtn = $('#history-clear-all'), clearConfirm = $('#history-clear-confirm');
+    if (clearAllBtn && clearConfirm) {
+      if (!entries.length) clearingAll = false;
+      clearAllBtn.hidden = !loaded || !entries.length || clearingAll;
+      clearConfirm.hidden = !loaded || !entries.length || !clearingAll;
+    }
     if (loaded) $('#history-load-status').textContent = `Showing ${view.matches.length} of ${entries.length} saved scans`;
     $('#history-list').innerHTML = view.matches.map(entry => {
       const href = repoLink(entry.repository.url), band = entry.score >= 75 ? 'strong' : entry.score >= 50 ? 'reasonable' : entry.score >= 25 ? 'limited' : 'unprepared';
@@ -67,11 +73,22 @@ export function setupHistory({ api, onChange, initialView }) {
     pending = ''; setVisible(true); $('#history-title').focus({ preventScroll: true }); screen.scrollIntoView({ block: 'start', behavior: 'instant' }); load();
   });
   $('#history-back').addEventListener('click', () => {
-    setVisible(false); generation++; pending = ''; controls(false);
+    setVisible(false); generation++; pending = ''; clearingAll = false; controls(false);
     document.getElementById(returnFocus)?.focus({ preventScroll: true });
     scrollTo({ left: auditScroll.x, top: auditScroll.y, behavior: 'instant' });
   });
   $('#history-reload').addEventListener('click', load);
+  $('#history-clear-all')?.addEventListener('click', () => { if (deleting) return; pending = ''; clearingAll = true; render(); $('#history-clear-confirm-yes')?.focus({ preventScroll: true }); });
+  $('#history-clear-confirm-no')?.addEventListener('click', () => { clearingAll = false; render(); $('#history-clear-all')?.focus({ preventScroll: true }); });
+  $('#history-clear-confirm-yes')?.addEventListener('click', async () => {
+    if (deleting) return;
+    deleting = true; generation++; controls(false); render(); error('');
+    try {
+      await api('history/clear', {}); entries = []; pending = ''; clearingAll = false;
+      render(); await onChange(); if (visible) await load();
+    } catch (e) { error(e.message); }
+    finally { deleting = false; controls(false); if (visible) { render(); $('#history-reload').focus({ preventScroll: true }); } }
+  });
   let searchTimer;
   $('#history-search').addEventListener('input', () => { clearTimeout(searchTimer); searchTimer = setTimeout(() => { pending = ''; render(); }, 150); });
   for (const id of ['history-review', 'history-sort']) $(`#${id}`).addEventListener('change', () => { pending = ''; render(); });
@@ -95,7 +112,7 @@ export function setupHistory({ api, onChange, initialView }) {
     async restore() { if (initialView?.visible) { setVisible(true); await load(); } },
     update(state) {
       const item = state.history || { state: 'idle' }, key = JSON.stringify(item);
-      const message = item.state === 'saving' ? 'Saving this report to History…' : item.state === 'saved' ? 'Saved to History on this device.' : item.state === 'failed' ? item.error : item.state === 'removed' ? 'Saved copy removed from History. You can still download the current report.' : '';
+      const message = item.state === 'saving' ? 'Saving this report to History…' : item.state === 'saved' ? 'Saved to History on this device.' : item.state === 'skipped' ? (item.message || 'Not saved to History.') : item.state === 'failed' ? item.error : item.state === 'removed' ? 'Saved copy removed from History. You can still download the current report.' : '';
       $('#history-save-status').textContent = message; $('#history-save-status').hidden = !message;
       $('#history-save-status').classList.toggle('history-save-failed', item.state === 'failed');
       const busy = ['inspecting', 'reviewing'].includes(state.phase) || item.state === 'saving';

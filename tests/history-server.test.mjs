@@ -73,3 +73,19 @@ test('closing a canvas during AI review saves the cancelled partial report befor
   await server.close();
   const history = await historyStore.list(); assert.equal(history.entries.length, 1); assert.equal(history.entries[0].reviewState, 'cancelled');
 });
+
+test('savePrivateHistory=false skips auto-saving private repos and api/history/clear removes all saved scans', async t => {
+  const historyStore = await storeFor(t);
+  const noPrivate = { load: async () => ({ settings: { ...DEFAULT_PREFERENCES, savePrivateHistory: false }, warning: '' }) };
+  const server = await startServer({ historyStore, settingsStore: noPrivate, collect: async () => snapshot() }); t.after(() => server.close());
+  await post(server, 'audit', { url: 'https://github.com/example/history', ai: false });
+  const state = await settled(server);
+  assert.equal(state.history.state, 'skipped');
+  assert.equal((await historyStore.list()).entries.length, 0);
+  const publicServer = await startServer({ historyStore, settingsStore: noPrivate, collect: async () => ({ ...snapshot(), repository: { ...snapshot().repository, private: false } }) }); t.after(() => publicServer.close());
+  await post(publicServer, 'audit', { url: 'https://github.com/example/history', ai: false });
+  await settled(publicServer);
+  assert.equal((await historyStore.list()).entries.length, 1);
+  assert.equal((await post(publicServer, 'history/clear', {})).status, 200);
+  assert.equal((await historyStore.list()).entries.length, 0);
+});

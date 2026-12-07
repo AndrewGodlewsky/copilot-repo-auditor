@@ -59,3 +59,14 @@ test('a failed write reports an error and the save queue can recover', async t =
   await rm(blocked); await store.save(DEFAULT_PREFERENCES);
   assert.deepEqual((await store.load()).settings, DEFAULT_PREFERENCES);
 });
+
+test('savePrivateHistory preference validates and oversized settings files are rejected safely', async t => {
+  const directory = await mkdtemp(join(tmpdir(), 'auditor-settings-size-')); t.after(() => rm(directory, { recursive: true, force: true }));
+  const path = join(directory, 'settings.json'), store = createSettingsStore(path);
+  assert.equal(validatePreferences({ savePrivateHistory: false }).savePrivateHistory, false);
+  assert.throws(() => validatePreferences({ savePrivateHistory: 'no' }));
+  await writeFile(path, JSON.stringify({ version: 1, pad: 'x'.repeat(5000) }));
+  const loaded = await store.load();
+  assert.match(loaded.warning, /could not be read/);
+  assert.deepEqual(loaded.settings, DEFAULT_PREFERENCES);
+});

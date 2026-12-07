@@ -133,15 +133,19 @@ export async function startServer({ parent, demo = false, collect = collectRepos
       logs.record(signal.aborted ? 'run.cancelled' : 'audit.failed', { run, stage, code: error.code });
     } finally {
       if (state.report && !state.report.demo) {
-        state.history = { state: 'saving' };
-        const started = performance.now();
-        try {
-          const saved = await historyStore.save(state.report);
-          state.history = { state: 'saved', id: saved.id };
-          logs.record('history.saved', { run, elapsedMs: Math.round(performance.now() - started), reviewState: state.report.review.state });
-        } catch (error) {
-          state.history = { state: 'failed', error: 'This report could not be saved to history. Download it now; check access to the plugin history folder and see Show Logs.' };
-          logs.record('history.save-failed', { run, elapsedMs: Math.round(performance.now() - started), error: diagnosticError(error) });
+        if (state.report.repository.private && state.settings.savePrivateHistory === false) {
+          state.history = { state: 'skipped', message: 'Not saved to History (private-repo auto-save is off in Settings).' };
+        } else {
+          state.history = { state: 'saving' };
+          const started = performance.now();
+          try {
+            const saved = await historyStore.save(state.report);
+            state.history = { state: 'saved', id: saved.id };
+            logs.record('history.saved', { run, elapsedMs: Math.round(performance.now() - started), reviewState: state.report.review.state });
+          } catch (error) {
+            state.history = { state: 'failed', error: 'This report could not be saved to history. Download it now; check access to the plugin history folder and see Show Logs.' };
+            logs.record('history.save-failed', { run, elapsedMs: Math.round(performance.now() - started), error: diagnosticError(error) });
+          }
         }
       }
       active = null;
@@ -212,6 +216,16 @@ export async function startServer({ parent, demo = false, collect = collectRepos
         while (clientErrorTimes.length && now - clientErrorTimes[0] > 60000) clientErrorTimes.shift();
         if (clientErrorTimes.length < 20) { clientErrorTimes.push(now); logs.record('client.failed'); }
         return send(200, { ok: true });
+      }
+      if (route === 'api/history/clear') {
+        if (closed) return send(503, { error: 'Canvas is closing.' });
+        const write = historyStore.clear(); historyWrites.add(write);
+        try {
+          const removed = await write;
+          if (state.history.state === 'saved') state.history = { state: 'removed', id: state.history.id };
+          logs.record('history.removed'); return send(200, { ok: true, removed });
+        } catch (error) { logs.record('history.remove-failed', { error: diagnosticError(error) }); return send(500, { error: 'Saved history could not be cleared.' }); }
+        finally { historyWrites.delete(write); }
       }
       if (route === 'api/history/remove') {
         if (closed) return send(503, { error: 'Canvas is closing.' });

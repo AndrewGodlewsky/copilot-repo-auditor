@@ -1,4 +1,5 @@
-import { readFile, writeFile, mkdir, rename, rm } from 'node:fs/promises';
+import { open, writeFile, mkdir, rename, rm } from 'node:fs/promises';
+import { constants } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { homedir } from 'node:os';
 import { randomUUID } from 'node:crypto';
@@ -23,8 +24,23 @@ export function createSettingsStore(path = settingsPath()) {
   return {
     async load() {
       try {
-        const text = await readFile(path, 'utf8');
-        if (text.length > 4096) throw new Error('Oversized settings');
+        const flags = constants.O_RDONLY | (constants.O_NOFOLLOW || 0);
+        const handle = await open(path, flags);
+        let text;
+        try {
+          const info = await handle.stat();
+          if (!info.isFile() || info.size > 4096) throw new Error('Oversized settings');
+          const buf = Buffer.allocUnsafe(info.size);
+          let offset = 0;
+          while (offset < info.size) {
+            const { bytesRead } = await handle.read(buf, offset, info.size - offset, offset);
+            if (bytesRead === 0) break;
+            offset += bytesRead;
+          }
+          text = buf.subarray(0, offset).toString('utf8');
+        } finally {
+          await handle.close();
+        }
         const { version, judgeModel, dockerImage, ...value } = JSON.parse(text);
         if (version !== 1) throw new Error('Unsupported settings version');
         return { settings: validatePreferences(value), warning: '' };

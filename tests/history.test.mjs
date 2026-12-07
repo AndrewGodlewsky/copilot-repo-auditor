@@ -56,3 +56,22 @@ test('demos and running reports are not archived; save failures leave no complet
   await assert.rejects(createHistoryStore(blocked).save(report()));
   assert.deepEqual((await store.list()).entries, []);
 });
+
+test('history migrates legacy entries, clears cleanly, and strictly validates metadata fields', async t => {
+  const legacyDir = await directory(t), nextDir = await directory(t);
+  const legacyStore = createHistoryStore(legacyDir);
+  const saved = await legacyStore.save(report());
+  const migratedStore = createHistoryStore(nextDir, { legacyDirectory: legacyDir });
+  const listed = await migratedStore.list();
+  assert.equal(listed.entries.length, 1);
+  assert.equal(listed.entries[0].id, saved.id);
+  const badId = randomUUID();
+  await mkdir(join(nextDir, badId));
+  await writeFile(join(nextDir, badId, 'report.html'), '<!doctype html>');
+  await writeFile(join(nextDir, badId, 'metadata.json'), JSON.stringify({ ...saved, id: badId, repository: { ...saved.repository, private: 'yes' } }));
+  const afterBad = await migratedStore.list();
+  assert.equal(afterBad.entries.length, 1);
+  assert.equal(afterBad.skipped, 1);
+  assert.equal(await migratedStore.clear(), 2);
+  assert.deepEqual((await migratedStore.list()).entries, []);
+});
