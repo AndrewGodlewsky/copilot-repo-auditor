@@ -118,3 +118,18 @@ test('structured SDK failure reasons and known versions reach redacted update di
     assert.doesNotMatch(updater.snapshot().message, /Authentication expired|secret-value/);
   }
 });
+
+test('hung plugin update RPC times out cleanly and cancel aborts immediately without deadlocking', async () => {
+  const hung = { rpc: { plugins: { list: () => new Promise(() => {}), marketplaces: { refresh: () => new Promise(() => {}) }, checkUpdate: () => new Promise(() => {}), update: () => new Promise(() => {}) } } };
+  const timed = createPluginUpdater(hung, { timeoutMs: 25 });
+  timed.start();
+  await timed.settled();
+  assert.equal(timed.snapshot().state, 'failed');
+  assert.equal(timed.busy, false);
+  const cancelled = createPluginUpdater(hung, { timeoutMs: 30000 });
+  cancelled.start();
+  cancelled.cancel();
+  await cancelled.settled();
+  assert.equal(cancelled.snapshot().state, 'failed');
+  assert.equal(cancelled.busy, false);
+});

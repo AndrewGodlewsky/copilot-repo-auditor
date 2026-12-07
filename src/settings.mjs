@@ -4,6 +4,16 @@ import { homedir } from 'node:os';
 import { randomUUID } from 'node:crypto';
 import { DEFAULT_PREFERENCES, validatePreferences } from './preferences.mjs';
 
+const RETRY_CODES = new Set(['EPERM', 'EACCES', 'EBUSY']);
+async function retryRename(from, to) {
+  for (let attempt = 0; ; attempt++) {
+    try { await rename(from, to); return; }
+    catch (error) {
+      if (!RETRY_CODES.has(error?.code) || attempt >= 4) throw error;
+      await new Promise(resolve => setTimeout(resolve, 50 * (attempt + 1)));
+    }
+  }
+}
 export function settingsPath() {
   const base = process.platform === 'win32' ? process.env.LOCALAPPDATA || join(homedir(), 'AppData', 'Local') : process.platform === 'darwin' ? join(homedir(), 'Library', 'Application Support') : process.env.XDG_CONFIG_HOME || join(homedir(), '.config');
   return join(base, 'copilot-repo-auditor', 'settings.json');
@@ -29,7 +39,7 @@ export function createSettingsStore(path = settingsPath()) {
         try {
           await mkdir(dirname(path), { recursive: true, mode: 0o700 });
           await writeFile(temporary, `${JSON.stringify({ version: 1, ...settings }, null, 2)}\n`, { mode: 0o600, flag: 'wx' });
-          await rename(temporary, path);
+          await retryRename(temporary, path);
           return { ...settings };
         } catch { throw new Error('Settings could not be saved. Check access to the plugin settings folder and try again.'); }
         finally { await rm(temporary, { force: true }).catch(() => {}); }

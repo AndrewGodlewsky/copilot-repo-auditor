@@ -18,7 +18,7 @@ export function reviewIssueSummary(report) {
     if (!(report.review.attempts > item.attempt) || item.validation?.reason === 'too-many' || item.validation?.invalidFields?.includes('id')) return false;
     const { section, criterion, index } = item.validation || {};
     if (section === 'scoreChecks' || section === 'readinessChecks' || section === 'riskChecks') {
-      const checks = section === 'scoreChecks' ? report.score.checks.filter(c => c.review) : section === 'riskChecks' ? report.score.riskChecks || [] : report.readiness.checks.map(c => ({ id: c.id, ...c.assessment }));
+      const checks = section === 'scoreChecks' ? report.score.checks.filter(c => c.review) : section === 'riskChecks' ? report.score.riskChecks || [] : (report.readiness?.checks || []).map(c => ({ id: c.id, ...c.assessment }));
       return criterion ? checks.some(c => c.id === criterion && c.reviewed) : index === undefined && checks.length > 0 && checks.every(c => c.reviewed);
     }
     return ['response', 'json', 'structure'].includes(section) && report.review.state === 'complete';

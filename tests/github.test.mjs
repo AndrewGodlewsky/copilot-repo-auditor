@@ -119,3 +119,10 @@ test('recognized lockfiles larger than 128 KiB are inspected via bounded prefix 
   assert.equal(result.files[0].content.length, LIMITS.excerptChars);
   assert.equal(result.coverage.oversizedFiles, 1);
 });
+
+test('empty repository with missing default_branch throws friendly empty-repo error', async () => {
+  await assert.rejects(
+    collectRepository('https://github.com/a/empty', { request: async () => ({ full_name: 'a/empty', default_branch: null }) }),
+    /Empty repositories cannot be audited yet/
+  );
+});

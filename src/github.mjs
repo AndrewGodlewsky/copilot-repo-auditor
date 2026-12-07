@@ -77,7 +77,17 @@ export async function createGitHubRequest(signal) {
         return JSON.parse(stdout);
       } catch (error) { signal?.throwIfAborted(); throw apiError(Number(/HTTP (\d+)/.exec(error.stderr || '')?.[1])); }
     }
-    const response = await fetch(`https://api.github.com${path}`, { headers: { Accept: 'application/vnd.github+json', 'User-Agent': 'copilot-repo-auditor' }, redirect: 'error', signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(25000)]) : AbortSignal.timeout(25000) });
+    let targetUrl = `https://api.github.com${path}`, response;
+    for (let hops = 0; hops < 4; hops++) {
+      response = await fetch(targetUrl, { headers: { Accept: 'application/vnd.github+json', 'User-Agent': 'copilot-repo-auditor' }, redirect: 'manual', signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(25000)]) : AbortSignal.timeout(25000) });
+      if (response.status >= 300 && response.status < 400) {
+        const location = response.headers.get('location');
+        const next = location ? new URL(location, targetUrl) : null;
+        if (!next || next.origin !== 'https://api.github.com' || !/^\/(?:repos|repositories)\//.test(next.pathname)) throw apiError(response.status);
+        targetUrl = next.href; continue;
+      }
+      break;
+    }
     if (!response.ok) throw apiError(response.status);
     const data = await response.text();
     if (data.length > 20 * 1024 * 1024) throw new Error('GitHub response exceeds the inspection limit.');
@@ -101,6 +111,7 @@ export async function collectRepository(url, { request, signal, progress = () =>
   const base = `/repos/${owner}/${repo}`;
   progress('Resolving repository and default branch');
   const metadata = await request(base);
+  if (typeof metadata?.default_branch !== 'string' || !metadata.default_branch) throw new Error('GitHub did not return a usable commit. Empty repositories cannot be audited yet.');
   const commit = await request(`${base}/commits/${encodeURIComponent(metadata.default_branch)}`);
   if (!/^[a-f0-9]{40}$/.test(commit.sha)) throw new Error('GitHub did not return a usable commit. Empty repositories cannot be audited yet.');
   const repository = { fullName: metadata.full_name, url: `https://github.com/${metadata.full_name}`, private: !!metadata.private, branch: metadata.default_branch, sha: commit.sha, access: request.access || 'Provided API client' };

@@ -8,6 +8,16 @@ import { VERSION } from './releases.mjs';
 
 const ID = /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/;
 const states = new Set(['complete', 'incomplete', 'failed', 'cancelled', 'not-run']);
+const RETRY_CODES = new Set(['EPERM', 'EACCES', 'EBUSY']);
+async function retryRename(from, to) {
+  for (let attempt = 0; ; attempt++) {
+    try { await rename(from, to); return; }
+    catch (error) {
+      if (!RETRY_CODES.has(error?.code) || attempt >= 4) throw error;
+      await new Promise(resolve => setTimeout(resolve, 50 * (attempt + 1)));
+    }
+  }
+}
 const MAX_HTML_BYTES = 8 * 1024 * 1024;
 export const historyPath = () => join(dirname(settingsPath()), 'history');
 
@@ -44,11 +54,11 @@ export function createHistoryStore(directory = historyPath()) {
         await mkdir(root, { recursive: true, mode: 0o700 }); await mkdir(staging, { mode: 0o700 });
         await writeFile(join(staging, 'report.html'), html, { mode: 0o600, flag: 'wx' });
         await writeFile(join(staging, 'metadata.json'), json, { mode: 0o600, flag: 'wx' });
-        await rename(staging, destination);
+        await retryRename(staging, destination);
         return metadata;
       } finally {
         if (dirname(staging) !== root) throw new Error('Invalid history cleanup path.');
-        await rm(staging, { recursive: true, force: true }).catch(() => {});
+        await rm(staging, { recursive: true, force: true, maxRetries: 3, retryDelay: 100 }).catch(() => {});
       }
     },
     async list() {
@@ -57,6 +67,10 @@ export function createHistoryStore(directory = historyPath()) {
       catch (error) { if (error.code === 'ENOENT') return { entries: [], skipped: 0 }; throw error; }
       const entries = []; let skipped = 0;
       for (const directory of directories) {
+        if (directory.name.startsWith('.tmp-')) {
+          try { const info = await lstat(join(root, directory.name)); if (Date.now() - info.mtimeMs > 3600000) await rm(join(root, directory.name), { recursive: true, force: true, maxRetries: 2, retryDelay: 50 }).catch(() => {}); } catch {}
+          continue;
+        }
         if (!ID.test(directory.name)) continue;
         try {
           const metadata = await metadataFor(directory.name);
@@ -74,7 +88,7 @@ export function createHistoryStore(directory = historyPath()) {
     async remove(id) {
       const path = pathFor(id); await metadataFor(id);
       if (dirname(path) !== root) throw new Error('Invalid history removal path.');
-      await rm(path, { recursive: true });
+      await rm(path, { recursive: true, maxRetries: 3, retryDelay: 100 });
     },
   };
 }

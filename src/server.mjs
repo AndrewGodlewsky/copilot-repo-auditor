@@ -16,10 +16,13 @@ import { createHistoryStore } from './history.mjs';
 import { reviewIssueSummary } from './assessment.mjs';
 
 async function body(req) {
-  if (!req.headers['content-type']?.startsWith('application/json')) throw new Error('Send application/json.');
+  const mime = String(req.headers['content-type'] || '').split(';')[0].trim().toLowerCase();
+  if (mime !== 'application/json') throw Object.assign(new Error('Send application/json.'), { httpStatus: 415 });
   let size = 0, parts = [];
-  for await (const part of req) { size += part.length; if (size > 4096) throw new Error('Request is too large.'); parts.push(part); }
-  return JSON.parse(Buffer.concat(parts).toString('utf8'));
+  for await (const part of req) { size += part.length; if (size > 4096) throw Object.assign(new Error('Request is too large.'), { httpStatus: 413 }); parts.push(part); }
+  const parsed = JSON.parse(Buffer.concat(parts).toString('utf8'));
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) throw Object.assign(new Error('Send a JSON object.'), { httpStatus: 400 });
+  return parsed;
 }
 export async function startServer({ parent, demo = false, collect = collectRepository, review = reviewWithCopilot, settingsStore = createSettingsStore(), historyStore = createHistoryStore() } = {}) {
   const token = randomBytes(32).toString('hex'), prefix = `/${token}/`;
@@ -80,7 +83,7 @@ export async function startServer({ parent, demo = false, collect = collectRepos
               state.report.review = { ...state.report.review, state: 'incomplete', ...reviewCoverage(state.report), rejectedItems: [...(state.report.review.rejectedItems || []), rejected] };
               if (attempt === 2) throw error;
             }
-            for (const rejection of state.report.review.rejectedItems.slice(previousRejections)) if (!['response', 'json', 'structure'].includes(rejection.validation.section)) logs.record('review.item-rejected', { run, stage, model: input.model, attempt, code: rejection.code, error: rejection });
+            for (const rejection of state.report.review.rejectedItems.slice(previousRejections)) if (!['response', 'json', 'structure'].includes(rejection.validation?.section)) logs.record('review.item-rejected', { run, stage, model: input.model, attempt, code: rejection.code, error: rejection });
             const issues = reviewIssueSummary(state.report);
             logs.record('review.validated', { run, stage, model: input.model, attempt, elapsedMs: Math.round(performance.now() - validationStarted), scoreReturned: state.report.review.scoreReturned, checklistReturned: state.report.review.checklistReturned, riskReturned: state.report.review.riskReturned, reviewState: state.report.review.state, rejectedCount: issues.rejectedCount, newRejectedCount: issues.rejectedCount - previousRejections, recoveredCount: issues.recoveredCount, unresolvedCount: issues.unresolvedCount });
             state.report.review.attempts = attempt;
@@ -90,7 +93,7 @@ export async function startServer({ parent, demo = false, collect = collectRepos
               state.message = 'Copilot is completing missing assessments; validated findings are available';
               stage = 'review-preparation';
               const missing = [...state.report.review.missingScoreChecks, ...state.report.review.missingChecklistChecks, ...state.report.review.missingRiskChecks];
-              const corrections = state.report.review.rejectedItems.filter(item => missing.includes(item.validation?.criterion) || item.validation?.index === undefined).map(item => ({ id: item.validation.criterion, section: item.validation.section, problem: item.message, invalidFields: item.validation.invalidFields }));
+              const corrections = state.report.review.rejectedItems.filter(item => missing.includes(item.validation?.criterion) || item.validation?.index === undefined).map(item => ({ id: item.validation?.criterion, section: item.validation?.section, problem: item.message, invalidFields: item.validation?.invalidFields }));
               prepared = prepareReview(snapshot, { scoreIds: state.report.review.missingScoreChecks, checklistIds: state.report.review.missingChecklistChecks, riskIds: state.report.review.missingRiskChecks, followup: true, corrections, previousReport: state.report });
             } else logs.record('review.incomplete', { run, stage, model: input.model, attempt, scoreReturned: state.report.review.scoreReturned, checklistReturned: state.report.review.checklistReturned, riskReturned: state.report.review.riskReturned });
           }
@@ -135,7 +138,12 @@ export async function startServer({ parent, demo = false, collect = collectRepos
     const origin = `http://127.0.0.1:${server.address()?.port}`;
     res.setHeader('Cache-Control', 'no-store'); res.setHeader('Referrer-Policy', 'no-referrer'); res.setHeader('X-Content-Type-Options', 'nosniff');
     res.setHeader('Content-Security-Policy', "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self'; base-uri 'none'; form-action 'self'");
-    function send(status, data, type = 'application/json') { if (status >= 400 && req.url?.startsWith(`${prefix}api/`)) logs.record('request.rejected', { status }); res.writeHead(status, { 'Content-Type': `${type}; charset=utf-8` }); res.end(type === 'application/json' ? JSON.stringify(data) : data); }
+    function send(status, data, type = 'application/json') {
+      if (status >= 400 && req.url?.startsWith(`${prefix}api/`)) logs.record('request.rejected', { status });
+      const contentType = type.startsWith('image/') || type === 'application/octet-stream' ? type : `${type}; charset=utf-8`;
+      res.writeHead(status, { 'Content-Type': contentType });
+      res.end(type === 'application/json' ? JSON.stringify(data) : data);
+    }
     if (req.headers.host !== new URL(origin).host || !req.url?.startsWith(prefix)) return send(404, { error: 'Not found' });
     const route = req.url.slice(prefix.length);
     const documentNavigation = req.method === 'GET' && ['', 'index.html'].includes(route) && (!req.headers['sec-fetch-mode'] || req.headers['sec-fetch-mode'] === 'navigate');
@@ -221,12 +229,16 @@ export async function startServer({ parent, demo = false, collect = collectRepos
         return send(202, { ok: true });
       }
       return send(404, { error: 'Not found' });
-    } catch (error) { return send(400, { error: error instanceof SyntaxError ? 'Invalid JSON request.' : error.message }); }
+    } catch (error) {
+      const status = Number.isInteger(error?.httpStatus) ? error.httpStatus : 400;
+      const message = error instanceof SyntaxError ? 'Invalid JSON request.' : error instanceof TypeError ? 'Invalid request.' : error?.message || 'Invalid request.';
+      return send(status, { error: message });
+    }
   });
   server.requestTimeout = 15000;
   await new Promise((resolve, reject) => { server.once('error', reject); server.listen(0, '127.0.0.1', resolve); });
   return { url: `http://127.0.0.1:${server.address().port}${prefix}`, close: async () => {
     closed = true; const job = active; job?.controller.abort(); server.closeAllConnections();
-    await Promise.all([job?.promise, pluginUpdater.settled(), ...settingsWrites, ...historyWrites, new Promise(resolve => server.close(resolve))]);
+    await Promise.allSettled([job?.promise, pluginUpdater.settled(), ...settingsWrites, ...historyWrites, new Promise(resolve => server.close(resolve))]);
   } };
 }

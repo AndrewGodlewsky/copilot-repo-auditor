@@ -29,7 +29,7 @@ export function scoreAdjustmentsHtml(report, escape, evidence) {
 }
 
 export function coverageHtml(report, escape) {
-  const c = report.coverage, ai = report.review.fileCoverage;
+  const c = report.coverage, ai = report.review?.fileCoverage;
   const number = value => Number.isInteger(value) ? value.toLocaleString('en-US') : 'Not recorded';
   const row = cells => `<tr>${cells.map(cell => `<td>${escape(cell)}</td>`).join('')}</tr>`;
   const table = (headings, rows) => `<div class="table-scroll"><table class="category-table"><thead><tr>${headings.map(h => `<th scope="col">${h}</th>`).join('')}</tr></thead><tbody>${rows.join('')}</tbody></table></div>`;

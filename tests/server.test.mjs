@@ -94,3 +94,17 @@ test('retired experiment entry points and assets are unavailable', async t => {
   const state = await (await fetch(`${server.url}api/state`)).json();
   assert.equal(state.phase, 'idle'); assert.equal(Object.hasOwn(state, 'experiment'), false);
 });
+
+test('server validates JSON objects, enforces 413/415 statuses, serves PNG without charset, and closes cleanly on failing writes', async t => {
+  const server = await startServer({ historyStore: { list: async () => ({ entries: [], skipped: 0 }), save: async () => { throw new Error('disk full'); }, read: async () => { throw new Error('missing'); }, remove: async () => new Promise((_, reject) => setTimeout(() => reject(new Error('remove failed')), 10)) } });
+  t.after(() => server.close());
+  assert.equal((await fetch(`${server.url}api/audit`, { method: 'POST', headers: { 'Content-Type': 'application/json-evil' }, body: '{}' })).status, 415);
+  assert.equal((await fetch(`${server.url}api/audit`, { method: 'POST', headers: { 'Content-Type': 'Application/JSON; charset=utf-8' }, body: 'null' })).status, 400);
+  assert.equal((await fetch(`${server.url}api/audit`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '[]' })).status, 400);
+  assert.equal((await fetch(`${server.url}api/audit`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ pad: 'a'.repeat(5000) }) })).status, 413);
+  const png = await fetch(`${server.url}repo-auditor.png`);
+  assert.equal(png.headers.get('content-type'), 'image/png');
+  const pendingRemove = fetch(`${server.url}api/history/remove`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: '00000000-0000-4000-8000-000000000000' }) }).catch(() => {});
+  await server.close();
+  await pendingRemove;
+});
