@@ -9,10 +9,12 @@
   },
   "scripts": {
     "test": "node --test tests/*.test.mjs",
+    "test:ui": "node --test tests/ui/*.e2e.mjs",
     "preview": "node scripts/preview.mjs",
     "preview:demo": "node scripts/preview.mjs --demo",
     "audit": "node scripts/audit.mjs",
     "screenshots": "node scripts/screenshots.mjs",
+    "evaluate:scoring": "node scripts/evaluate-scoring.mjs --check",
     "check": "node scripts/check.mjs"
   },
   "devDependencies": {

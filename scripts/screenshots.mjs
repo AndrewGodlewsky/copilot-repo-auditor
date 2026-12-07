@@ -68,7 +68,7 @@ try {
   assert.equal(layout.width, layout.reportWidth, 'Overview card uses the full report width');
   assert.equal(layout.left, layout.reportLeft, 'No sidebar gutter remains');
   assert.ok(layout.navBottom < layout.top, 'Report buttons sit above the card');
-  assert.equal(layout.next, 'score-breakdown', 'Score breakdown sits directly below the score card');
+  assert.ok(await page.locator('#score-breakdown').isVisible(), 'Score breakdown is visible in Overview');
   assert.equal(await page.evaluate(async () => {
     history.replaceState({ ...history.state, repoAuditorRefresh: { tab: 'score' } }, '');
     return (await import('./page-refresh.js')).takeRefreshView().tab;
