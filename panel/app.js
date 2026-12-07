@@ -13,7 +13,8 @@ const escape = value => String(value ?? '').replace(/[&<>"']/g, c => ({ '&': '&a
 const refreshView = takeRefreshView();
 restoreReadingView(refreshView);
 if (refreshView) refreshStatus('Reconnecting…', true);
-let state, tab = refreshView?.tab || 'overview', lastReportRevision = -1, lastPrefillRev = 0, pollSeq = 0, polling, models = [], initialized = false, viewRestored = false;
+let state, viewingSaved = null, tab = refreshView?.tab || 'overview', lastReportRevision = -1, lastPrefillRev = 0, pollSeq = 0, polling, models = [], initialized = false, viewRestored = false;
+const activeReport = () => viewingSaved?.report || state?.report || null;
 async function copyPromptText(text, button) {
   if (!text) return;
   const original = button.dataset.originalLabel || button.textContent;
@@ -49,16 +50,17 @@ function allowedHostsForReport(report) {
   return hosts;
 }
 function evidence(finding) {
-  const allowed = allowedHostsForReport(state.report);
+  const report = activeReport();
+  const allowed = allowedHostsForReport(report);
   return `<div class="evidence">${finding.evidence.map(e => {
     const label = escape(e.path + (e.line ? `:${e.line}` : ''));
     let valid = false; try { const u = new URL(e.url); valid = u.protocol === 'https:' && allowed.has(u.hostname.toLowerCase()) && !u.username && !u.password && !u.port; } catch {}
-    return state.report.demo || !valid ? `<span>${label}</span>` : `<a href="${escape(e.url)}" target="_blank" rel="noopener noreferrer">${label}</a>`;
+    return report?.demo || !valid ? `<span>${label}</span>` : `<a href="${escape(e.url)}" target="_blank" rel="noopener noreferrer">${label}</a>`;
   }).join('')}</div>`;
 }
 function nav(label, value, count = '') { return `<button type="button" class="nav-button ${tab === value ? 'active' : ''}" data-tab="${value}" aria-pressed="${tab === value}">${label}${count ? `<small>${count}</small>` : ''}</button>`; }
 function renderReport(keepDetails = false) {
-  const r = state.report; $('#report').hidden = !r; $('#empty').hidden = !!r; if (!r) { $('#report').replaceChildren(); return; }
+  const r = activeReport(); $('#report').hidden = !r; $('#empty').hidden = !!r; if (!r) { $('#report').replaceChildren(); return; }
   const details = keepDetails ? captureDetails($('#report')) : {};
   const rank = f => f.status === 'Blocked' ? 0 : f.source === 'Copilot assessment' ? 1 : 2;
   const priorities = r.findings.filter(f => ['Blocked', 'Needs attention'].includes(f.status)).sort((a, b) => rank(a) - rank(b));
@@ -79,7 +81,9 @@ function renderReport(keepDetails = false) {
   const breakdown = `<section id="score-breakdown" aria-labelledby="breakdown-title" tabindex="-1"><div class="section-title"><h2 id="breakdown-title">Score breakdown</h2><span>${scoreCalculation(score).base} / 100 base points</span></div><p class="breakdown-intro">Each check has a fixed weight. Met earns full points; partially met earns half. Not met and not assessed earn no points, but remain distinct. The final score is rounded to the nearest whole number.</p>${scoreAdjustmentsHtml(r, escape, items => evidence({ evidence: items }))}${scoreGroups.map(id => { const checks = score.checks.filter(c => c.category === id); return `<section class="score-group"><div class="section-title"><h3>${escape(r.categories.find(c => c.id === id)?.name || id)}</h3><span>${checks.reduce((n, c) => n + c.earned, 0)} / ${checks.reduce((n, c) => n + c.weight, 0)} points</span></div>${checks.map(c => `<details class="score-check" data-view-key="score:${escape(c.id)}"><summary><span>${escape(c.label)}</span><span class="check-status ${c.status}">${escape(c.review && c.status === 'unknown' ? assessmentLabel(r.review, c) : statusLabels[c.status])}</span><strong>${c.earned} / ${c.weight}</strong></summary><div class="score-check-body"><div class="source">${escape(c.source)}</div><p>${escape(c.review && c.status === 'unknown' ? assessmentReason(r.review, c) : c.reason)}</p>${evidence(c)}</div></details>`).join('')}</section>`; }).join('')}</section>`;
   const findings = renderFindings(r, state.settings, escape, evidence);
   const limits = renderCoverage(r, escape);
-  $('#report').innerHTML = `${r.demo ? '<div class="demo-banner"><strong>Demo report.</strong> Synthetic repository and illustrative Copilot findings. Evidence labels are examples, not live repository links.</div>' : ''}<div class="report-header"><div><h2 class="repo-name">${escape(r.repository.fullName)}</h2><div class="repo-meta"><span>${r.repository.private ? 'Private repository' : 'Public repository'}</span><span>${escape(r.repository.branch)}</span><code>${escape(r.repository.sha.slice(0, 7))}</code><span>${escape(new Date(r.capturedAt).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' }))}</span></div></div><div class="exports"><a href="api/export.html" download="repo-audit.html">Download HTML</a><a href="api/export.md" download="repo-audit.md">Export Markdown</a><a href="api/export.json" download="repo-audit.json">JSON</a></div></div>${progress}${rejectedNotice}<div class="report-layout"><nav class="report-nav" aria-label="Report sections">${nav('Overview', 'overview')}${nav('Findings', 'findings', findingGroups(r).improvements.length)}${nav('Audit coverage', 'limits')}</nav><div class="report-content">${tab === 'overview' ? overview + breakdown + recommendations : tab === 'limits' ? limits : findings}${!['complete', 'not-run'].includes(r.review.state) ? '' : r.review.state === 'not-run' ? `<div class="review-note"><strong>Copilot review: ${escape(r.review.state.replaceAll('-', ' '))}.</strong> ${escape(r.review.error || 'Include a Copilot review to assess instruction quality and the relevance of sampled tests.')}</div>` : `<p class="report-footnote">Copilot assessment: ${escape(r.review.model)}. ${r.review.filesSent} file excerpts reviewed. ${escape(reviewCoverage)} Confirm suggestions against your project’s requirements.</p>`}</div></div>`;
+  const exportBase = viewingSaved ? `api/history/${encodeURIComponent(viewingSaved.entry.id)}` : 'api/export';
+  const savedBanner = viewingSaved ? `<div class="saved-scan-banner" role="status"><span>Viewing saved scan from ${escape(new Date(viewingSaved.entry.scannedAt).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' }))} (<code>${escape(viewingSaved.entry.repository.sha.slice(0, 7))}</code>).</span><div class="saved-scan-banner-actions"><button type="button" class="text-button" data-saved-back>Back to History</button><button type="button" class="text-button" data-saved-close>${state?.report ? 'Return to current audit' : 'Close saved scan'}</button></div></div>` : '';
+  $('#report').innerHTML = `${savedBanner}${r.demo ? '<div class="demo-banner"><strong>Demo report.</strong> Synthetic repository and illustrative Copilot findings. Evidence labels are examples, not live repository links.</div>' : ''}<div class="report-header"><div><h2 class="repo-name">${escape(r.repository.fullName)}</h2><div class="repo-meta"><span>${r.repository.private ? 'Private repository' : 'Public repository'}</span><span>${escape(r.repository.branch)}</span><code>${escape(r.repository.sha.slice(0, 7))}</code><span>${escape(new Date(r.capturedAt).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' }))}</span></div></div><div class="exports"><a href="${exportBase}.html" download>Download HTML</a><a href="${exportBase}.md" download>Export Markdown</a><a href="${exportBase}.json" download>JSON</a></div></div>${progress}${rejectedNotice}<div class="report-layout"><nav class="report-nav" aria-label="Report sections">${nav('Overview', 'overview')}${nav('Findings', 'findings', findingGroups(r).improvements.length)}${nav('Audit coverage', 'limits')}</nav><div class="report-content">${tab === 'overview' ? overview + breakdown + recommendations : tab === 'limits' ? limits : findings}${!['complete', 'not-run'].includes(r.review.state) ? '' : r.review.state === 'not-run' ? `<div class="review-note"><strong>Copilot review: ${escape(r.review.state.replaceAll('-', ' '))}.</strong> ${escape(r.review.error || 'Include a Copilot review to assess instruction quality and the relevance of sampled tests.')}</div>` : `<p class="report-footnote">Copilot assessment: ${escape(r.review.model)}. ${r.review.filesSent} file excerpts reviewed. ${escape(reviewCoverage)} Confirm suggestions against your project’s requirements.</p>`}</div></div>`;
   restoreDetails(details, $('#report'));
 }
 async function refresh() {
@@ -106,24 +110,27 @@ async function refresh() {
       lastReportRevision = state.reportRevision ?? -1;
       renderReport(previousRun === state.runStartedAt);
     }
-    $('#empty').hidden = busy || !!state.report;
+    $('#empty').hidden = busy || !!activeReport();
     clearTimeout(polling); if (busy) polling = setTimeout(refresh, 700);
   } catch (e) { if (seq !== pollSeq) return; disconnectActivity(); refreshStatus('Connection lost. Try Refresh again or reopen Repository Auditor.'); error(`The canvas connection was lost. Close and reopen Repository Auditor. ${e.message}`); }
 }
 $('#audit-form').addEventListener('submit', async event => {
-  event.preventDefault(); error('');
+  event.preventDefault(); error(''); viewingSaved = null;
   try { await api('audit', { url: $('#repo-url').value.trim(), ai: $('#ai').checked, model: $('#model').value, depth: $('#inspection-depth').value }); tab = state.settings.defaultView; await refresh(); } catch (e) { error(e.message); }
 });
 $('#cancel').addEventListener('click', async () => { try { await api('cancel', {}); await refresh(); } catch (e) { error(e.message); } });
 $('#report').addEventListener('click', event => {
+  if (event.target.closest('button[data-saved-back]')) { historyUI.open('history-open'); return; }
+  if (event.target.closest('button[data-saved-close]')) { viewingSaved = null; renderReport(); $('#empty').hidden = !!activeReport(); return; }
+  const currentReport = activeReport();
   const copyFinding = event.target.closest('button[data-copy-finding]');
-  if (copyFinding && state?.report) {
-    const found = state.report.findings.find(f => f.id === copyFinding.dataset.copyFinding);
-    if (found) copyPromptText(copilotFindingPrompt(state.report, found), copyFinding);
+  if (copyFinding && currentReport) {
+    const found = currentReport.findings.find(f => f.id === copyFinding.dataset.copyFinding);
+    if (found) copyPromptText(copilotFindingPrompt(currentReport, found), copyFinding);
     return;
   }
   const copyTop = event.target.closest('button[data-copy-top-fixes]');
-  if (copyTop && state?.report) { copyPromptText(copilotTopFixesPrompt(state.report), copyTop); return; }
+  if (copyTop && currentReport) { copyPromptText(copilotTopFixesPrompt(currentReport), copyTop); return; }
   const target = event.target.closest('button[data-tab]'); if (!target) return;
   const jumpToSection = !target.closest('.report-nav');
   tab = target.dataset.tab; renderReport();
@@ -156,7 +163,13 @@ function applyPreferences(preferences, reading = true) {
   $('#ai-help').textContent = !state.aiAvailable ? 'Standalone preview supports file inspection. Open this plugin in Copilot desktop to include AI review.' : state.modelError || (selected.audit && !models.some(m => m.id === selected.audit) ? 'Your saved default model is unavailable. Choose an available model for this run or update Settings.' : 'Copilot review sends sampled file contents to your selected Copilot model and may use AI credits.');
 }
 const settingsUI = setupSettings({ api, onSaved: applyPreferences });
-const historyUI = setupHistory({ api, onChange: refresh, initialView: refreshView?.history });
+const historyUI = setupHistory({
+  api,
+  onChange: refresh,
+  onViewReport: (entry, savedReport) => { viewingSaved = { entry, report: savedReport }; tab = state?.settings?.defaultView || 'overview'; renderReport(); $('#report').scrollIntoView({ block: 'start', behavior: 'instant' }); },
+  onAuditAgain: url => { viewingSaved = null; $('#repo-url').value = url; $('#run').focus({ preventScroll: true }); },
+  initialView: refreshView?.history,
+});
 const themeUI = setupTheme({ api, onSaved: preferences => { state.settings = preferences; }, onError: error });
 function showRefreshStatus() {
   const update = state?.pluginUpdate;

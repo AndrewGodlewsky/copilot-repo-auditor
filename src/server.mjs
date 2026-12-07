@@ -183,13 +183,23 @@ export async function startServer({ parent, demo = false, collect = collectRepos
         try { return send(200, await historyStore.list()); }
         catch (error) { logs.record('history.list-failed', { error: diagnosticError(error) }); return send(500, { error: 'Saved history could not be read. Check access to the plugin history folder and try again.' }); }
       }
-      const historyDownload = /^api\/history\/([a-f0-9-]{36})\.html$/.exec(route);
+      const historyDownload = /^api\/history\/([a-f0-9-]{36})\.(html|json|md)$/.exec(route);
       if (req.method === 'GET' && historyDownload) {
         try {
-          const saved = await historyStore.read(historyDownload[1]);
-          res.setHeader('Content-Disposition', `attachment; filename="repo-audit-${saved.metadata.id}.html"`);
-          res.setHeader('Content-Security-Policy', "default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'");
-          return send(200, saved.html, 'text/html');
+          const [, id, format] = historyDownload;
+          if (format === 'html') {
+            const saved = await historyStore.read(id);
+            res.setHeader('Content-Disposition', `attachment; filename="repo-audit-${saved.metadata.id}.html"`);
+            res.setHeader('Content-Security-Policy', "default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'");
+            return send(200, saved.html, 'text/html');
+          }
+          const saved = await historyStore.readReport(id);
+          if (format === 'json') {
+            if (!query?.has('view')) res.setHeader('Content-Disposition', `attachment; filename="${exportFilename(saved.report, 'json')}"`);
+            return send(200, saved.report, 'application/json');
+          }
+          res.setHeader('Content-Disposition', `attachment; filename="${exportFilename(saved.report, 'md')}"`);
+          return send(200, markdownReport(saved.report), 'text/markdown');
         } catch (error) { logs.record('history.read-failed', { error: diagnosticError(error) }); return send(error.code === 'ENOENT' ? 404 : 400, { error: 'Saved report could not be loaded. Refresh history or run another audit.' }); }
       }
       if (req.method === 'GET' && ['api/logs', 'api/logs.json'].includes(route)) {

@@ -89,3 +89,20 @@ test('savePrivateHistory=false skips auto-saving private repos and api/history/c
   assert.equal((await post(publicServer, 'history/clear', {})).status, 200);
   assert.equal((await historyStore.list()).entries.length, 0);
 });
+
+test('history server serves saved report JSON and Markdown exports for interactive viewing and download', async t => {
+  const historyStore = await storeFor(t), server = await startServer({ historyStore, settingsStore, collect: async () => snapshot() }); t.after(() => server.close());
+  await post(server, 'audit', { url: 'https://github.com/example/history', ai: false });
+  const state = await settled(server);
+  const id = state.history.id;
+  const viewRes = await fetch(`${server.url}api/history/${id}.json?view=1`);
+  assert.equal(viewRes.status, 200);
+  assert.equal(viewRes.headers.get('content-disposition'), null);
+  const loadedReport = await viewRes.json();
+  assert.equal(loadedReport.repository.fullName, 'example/history');
+  const dlJson = await fetch(`${server.url}api/history/${id}.json`);
+  assert.match(dlJson.headers.get('content-disposition'), /attachment; filename="repo-audit-example-history-/);
+  const dlMd = await fetch(`${server.url}api/history/${id}.md`);
+  assert.equal(dlMd.status, 200);
+  assert.match(await dlMd.text(), /# Repository readiness report/);
+});

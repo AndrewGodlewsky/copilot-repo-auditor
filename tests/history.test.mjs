@@ -75,3 +75,19 @@ test('history migrates legacy entries, clears cleanly, and strictly validates me
   assert.equal(await migratedStore.clear(), 2);
   assert.deepEqual((await migratedStore.list()).entries, []);
 });
+
+test('history persists report.json.gz alongside HTML and remains compatible with legacy HTML-only entries', async t => {
+  const path = await directory(t), store = createHistoryStore(path);
+  const original = report();
+  const saved = await store.save(original);
+  assert.equal(saved.hasReport, true);
+  const loaded = await store.readReport(saved.id);
+  assert.equal(loaded.report.score.value, original.score.value);
+  assert.equal(loaded.report.repository.fullName, original.repository.fullName);
+  // Remove report.json.gz to simulate a legacy entry
+  await rm(join(path, saved.id, 'report.json.gz'));
+  const legacyList = await store.list();
+  assert.equal(legacyList.entries.length, 1);
+  assert.ok((await store.read(saved.id)).html.startsWith('<!doctype html>'));
+  await assert.rejects(() => store.readReport(saved.id), { code: 'ENOENT' });
+});

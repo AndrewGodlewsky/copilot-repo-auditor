@@ -3,10 +3,16 @@ import { constants } from 'node:fs';
 import { join, dirname, resolve } from 'node:path';
 import { homedir } from 'node:os';
 import { randomUUID } from 'node:crypto';
+import { gzip as gzipCb, gunzip as gunzipCb } from 'node:zlib';
+import { promisify } from 'node:util';
 import { settingsPath } from './settings.mjs';
 import { htmlReport } from './html-report.mjs';
 import { safeLink } from './export.mjs';
 import { VERSION } from './releases.mjs';
+const gzip = promisify(gzipCb);
+const gunzip = promisify(gunzipCb);
+const MAX_REPORT_GZ_BYTES = 4 * 1024 * 1024;
+const MAX_REPORT_JSON_BYTES = 16 * 1024 * 1024;
 
 const ID = /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/;
 const states = new Set(['complete', 'incomplete', 'failed', 'cancelled', 'not-run']);
@@ -42,13 +48,14 @@ function validateMetadata(value, id) {
   if (value?.version !== 1 || value.id !== id || !ID.test(id) || typeof value.repository?.fullName !== 'string' || !value.repository.fullName || value.repository.fullName.length > 256 || !validRepoUrl(value.repository) || typeof value.repository.sha !== 'string' || value.repository.sha.length > 64 || typeof value.repository.branch !== 'string' || value.repository.branch.length > 256 || typeof value.repository.private !== 'boolean' || !Number.isFinite(Date.parse(value.scannedAt)) || !Number.isFinite(Date.parse(value.savedAt)) || !Number.isInteger(value.score) || value.score < 0 || value.score > 100 || typeof value.band !== 'string' || value.band.length > 64 || typeof value.provisional !== 'boolean' || !states.has(value.reviewState)) throw new Error('Invalid saved report metadata.');
   if (value.rubricVersion !== undefined && (typeof value.rubricVersion !== 'string' || !/^[a-zA-Z0-9.+-]{1,64}$/.test(value.rubricVersion))) throw new Error('Invalid saved rubric version.');
   if (value.pluginVersion !== undefined && (typeof value.pluginVersion !== 'string' || value.pluginVersion.length > 64)) throw new Error('Invalid saved plugin version.');
+  if (value.hasReport !== undefined && typeof value.hasReport !== 'boolean') throw new Error('Invalid saved report flag.');
   return value;
 }
 async function fileInfo(path, maximum) {
   const info = await lstat(path);
   if (!info.isFile() || info.isSymbolicLink() || info.size > maximum) throw new Error('Invalid saved report file.');
 }
-async function boundedRead(path, maximum) {
+async function boundedReadBuffer(path, maximum) {
   const flags = constants.O_RDONLY | (constants.O_NOFOLLOW || 0);
   const handle = await open(path, flags);
   try {
@@ -61,10 +68,13 @@ async function boundedRead(path, maximum) {
       if (bytesRead === 0) break;
       offset += bytesRead;
     }
-    return buf.subarray(0, offset).toString('utf8');
+    return buf.subarray(0, offset);
   } finally {
     await handle.close();
   }
+}
+async function boundedRead(path, maximum) {
+  return (await boundedReadBuffer(path, maximum)).toString('utf8');
 }
 
 export function createHistoryStore(directory = historyPath(), options = {}) {
@@ -129,12 +139,14 @@ export function createHistoryStore(directory = historyPath(), options = {}) {
     async save(report) {
       if (report.demo || !states.has(report.review.state)) throw new Error('Only finished real audit reports can be saved.');
       const id = randomUUID(), destination = pathFor(id), staging = join(root, `.tmp-${id}`);
-      const metadata = validateMetadata({ version: 1, id, repository: { fullName: report.repository.fullName, url: report.repository.url || '', ...(report.repository.source ? { source: report.repository.source } : {}), sha: report.repository.sha, branch: report.repository.branch, private: !!report.repository.private }, scannedAt: report.capturedAt, savedAt: new Date().toISOString(), score: report.score.value, band: report.score.band.label, provisional: report.score.provisional, reviewState: report.review.state, rubricVersion: report.rubricVersion || report.score.version, pluginVersion: VERSION }, id);
+      const metadata = validateMetadata({ version: 1, id, repository: { fullName: report.repository.fullName, url: report.repository.url || '', ...(report.repository.source ? { source: report.repository.source } : {}), sha: report.repository.sha, branch: report.repository.branch, private: !!report.repository.private }, scannedAt: report.capturedAt, savedAt: new Date().toISOString(), score: report.score.value, band: report.score.band.label, provisional: report.score.provisional, reviewState: report.review.state, rubricVersion: report.rubricVersion || report.score.version, pluginVersion: VERSION, hasReport: true }, id);
       const html = htmlReport(report), json = JSON.stringify(metadata);
-      if (Buffer.byteLength(html) > MAX_HTML_BYTES || Buffer.byteLength(json) > 8192) throw new Error('The report exceeds the local history size limit. Download the current report instead.');
+      const reportGz = await gzip(Buffer.from(JSON.stringify(report), 'utf8'));
+      if (Buffer.byteLength(html) > MAX_HTML_BYTES || Buffer.byteLength(json) > 8192 || reportGz.length > MAX_REPORT_GZ_BYTES) throw new Error('The report exceeds the local history size limit. Download the current report instead.');
       try {
         await mkdir(root, { recursive: true, mode: 0o700 }); await mkdir(staging, { mode: 0o700 });
         await writeFile(join(staging, 'report.html'), html, { mode: 0o600, flag: 'wx' });
+        await writeFile(join(staging, 'report.json.gz'), reportGz, { mode: 0o600, flag: 'wx' });
         await writeFile(join(staging, 'metadata.json'), json, { mode: 0o600, flag: 'wx' });
         await retryRename(staging, destination);
         return metadata;
@@ -175,6 +187,14 @@ export function createHistoryStore(directory = historyPath(), options = {}) {
     async read(id) {
       const metadata = await metadataFor(id);
       return { metadata, html: await boundedRead(join(pathFor(id), 'report.html'), MAX_HTML_BYTES) };
+    },
+    async readReport(id) {
+      const metadata = await metadataFor(id);
+      const compressed = await boundedReadBuffer(join(pathFor(id), 'report.json.gz'), MAX_REPORT_GZ_BYTES);
+      const raw = (await gunzip(compressed, { maxOutputLength: MAX_REPORT_JSON_BYTES })).toString('utf8');
+      const report = JSON.parse(raw);
+      if (!report || typeof report !== 'object' || !report.repository || !report.score) throw new Error('Invalid saved report JSON.');
+      return { metadata, report };
     },
     async remove(id) {
       const path = pathFor(id); await metadataFor(id);
