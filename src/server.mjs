@@ -26,7 +26,7 @@ async function body(req) {
 }
 export async function startServer({ parent, demo = false, collect = collectRepository, review = reviewWithCopilot, settingsStore = createSettingsStore(), historyStore = createHistoryStore() } = {}) {
   const token = randomBytes(32).toString('hex'), prefix = `/${token}/`;
-  let active, closed = false, settingsRevision = 0; const settingsWrites = new Set(), historyWrites = new Set(), clientErrorTimes = [], snapshotCache = new Map();
+  let active, closed = false, settingsRevision = 0, reportRevision = 0; const settingsWrites = new Set(), historyWrites = new Set(), clientErrorTimes = [], snapshotCache = new Map();
   const saved = await settingsStore.load();
   const logs = createDiagnostics(); let run = 0;
   const pluginUpdater = createPluginUpdater(parent, { record: (event, details) => logs.record(event, details) });
@@ -38,7 +38,9 @@ export async function startServer({ parent, demo = false, collect = collectRepos
   assets.set('assessment.mjs', await readFile(new URL('./assessment.mjs', import.meta.url)));
   assets.set('report-view.mjs', await readFile(new URL('./report-view.mjs', import.meta.url)));
   assets.set('repo-auditor.png', await readFile(new URL('../assets/repo-auditor.png', import.meta.url)));
-  const publicState = () => ({ ...state, pluginUpdate: pluginUpdater.snapshot() });
+  const setReport = next => { state.report = next; reportRevision++; };
+  const setReview = next => { if (state.report) { state.report.review = next; reportRevision++; } };
+  const publicState = (omitReport = false) => omitReport ? { ...state, report: undefined, reportRevision, reportUnchanged: true, pluginUpdate: pluginUpdater.snapshot() } : { ...state, reportRevision, reportUnchanged: false, pluginUpdate: pluginUpdater.snapshot() };
   async function audit(input, signal) {
     let stage = 'inspection';
     try {
@@ -47,13 +49,13 @@ export async function startServer({ parent, demo = false, collect = collectRepos
         const next = message === 'Resolving repository and default branch' ? 'resolve' : message === 'Reading the file tree at the selected commit' ? 'tree' : /^Reading evidence files \(\d+\/\d+\)$/.test(message) ? 'files' : ['Checking GitHub Actions at the same commit', 'Reading available CI job and step evidence'].includes(message) ? 'ci' : 'inspection';
         if (next !== stage) { stage = next; logs.record('audit.progress', { run, stage }); }
       } }); signal.throwIfAborted();
-      state.report = auditSnapshot(snapshot);
+      setReport(auditSnapshot(snapshot));
       if (snapshot.identityCheck) logs.record('audit.identity', { run, stage: 'inspection', identity: snapshot.identityCheck });
       logs.record('audit.coverage', { run, inspectionDepth: input.depth, filesRead: snapshot.files.length, filesSelected: snapshot.coverage.selected, filesEligible: snapshot.coverage.eligibleFiles, filesOmitted: snapshot.coverage.notSelected, filesUnreadable: snapshot.coverage.skipped.length, treeComplete: snapshot.coverage.treeComplete });
       if (input.ai) {
         stage = 'review-preparation'; logs.record('review.started', { run, stage, model: input.model });
         state.phase = 'reviewing'; state.message = 'Copilot is reviewing the sampled evidence';
-        state.report.review = { state: 'running', model: input.model };
+        setReview({ state: 'running', model: input.model });
         let attempt = 0, failure, prepared;
         const reviewStarted = performance.now();
         const [repoOwner, repoName] = snapshot.repository.fullName.split('/');
@@ -69,7 +71,7 @@ export async function startServer({ parent, demo = false, collect = collectRepos
             for (attempt = 1; attempt <= 2; attempt++) {
               signal.throwIfAborted();
               failure = undefined;
-              state.report.review = { ...state.report.review, state: 'running', model: input.model, attempts: attempt };
+              setReview({ ...state.report.review, state: 'running', model: input.model, attempts: attempt });
               logs.record('review.prepared', { run, stage: 'review-preparation', model: input.model, attempt, promptChars: prepared.prompt.length, schemaChars: JSON.stringify(prepared.responseSchema).length, responseFormat: 'json-schema', filesSent: prepared.files.length, scoreRequested: prepared.scoreIds.length, checklistRequested: prepared.checklistIds.length, riskRequested: prepared.riskIds.length });
               stage = 'review-request';
               const requestStarted = performance.now();
@@ -78,12 +80,12 @@ export async function startServer({ parent, demo = false, collect = collectRepos
               stage = 'review-validation';
               const validationStarted = performance.now();
               const previousRejections = state.report.review.rejectedItems?.length || 0;
-              try { state.report = applyReview(state.report, prepared, raw, input.model); }
+              try { setReport(applyReview(state.report, prepared, raw, input.model)); }
               catch (error) {
                 if (!['REVIEW_JSON', 'REVIEW_RESPONSE', 'REVIEW_STRUCTURE'].includes(error.code)) throw error;
                 const rejected = { ...diagnosticError(error, [...sensitive, prepared.prompt]), attempt };
                 logs.record('review.response-rejected', { run, stage, model: input.model, attempt, code: error.code, error: rejected });
-                state.report.review = { ...state.report.review, state: 'incomplete', ...reviewCoverage(state.report, state.report.review.checklistIds || prepared.checklistIds), rejectedItems: [...(state.report.review.rejectedItems || []), rejected] };
+                setReview({ ...state.report.review, state: 'incomplete', ...reviewCoverage(state.report, state.report.review.checklistIds || prepared.checklistIds), rejectedItems: [...(state.report.review.rejectedItems || []), rejected] });
                 if (attempt === 2) throw error;
               }
               for (const rejection of state.report.review.rejectedItems.slice(previousRejections)) if (!['response', 'json', 'structure'].includes(rejection.validation?.section)) logs.record('review.item-rejected', { run, stage, model: input.model, attempt, code: rejection.code, error: rejection });
@@ -112,7 +114,7 @@ export async function startServer({ parent, demo = false, collect = collectRepos
           const details = failure?.error || diagnosticError(error, [...sensitive, prepared?.prompt]);
           logs.record(signal.aborted ? 'run.cancelled' : 'review.failed', { run, stage: failure?.stage || stage, model: input.model, attempt, code: error?.code, elapsedMs: Math.round(performance.now() - reviewStarted), error: details });
           const knownError = ['REVIEW_CLEANUP', 'REVIEW_IDENTITY'].includes(error?.code);
-          state.report.review = { ...state.report.review, state: signal.aborted ? 'cancelled' : 'failed', error: knownError ? error.message : signal.aborted ? 'AI review cancelled; file inspection and validated assessments are preserved.' : `AI review failed during ${failure?.stage || stage}${typeof error?.code === 'string' && error.code.startsWith('REVIEW_') ? ` (${error.code})` : ''}. Open Show Logs for the diagnostic details. File inspection and validated assessments are preserved.` };
+          setReview({ ...state.report.review, state: signal.aborted ? 'cancelled' : 'failed', error: knownError ? error.message : signal.aborted ? 'AI review cancelled; file inspection and validated assessments are preserved.' : `AI review failed during ${failure?.stage || stage}${typeof error?.code === 'string' && error.code.startsWith('REVIEW_') ? ` (${error.code})` : ''}. Open Show Logs for the diagnostic details. File inspection and validated assessments are preserved.` });
           if (signal.aborted) throw error;
         }
       }
@@ -156,13 +158,19 @@ export async function startServer({ parent, demo = false, collect = collectRepos
       res.end(type === 'application/json' ? JSON.stringify(data) : data);
     }
     if (req.headers.host !== new URL(origin).host || !req.url?.startsWith(prefix)) return send(404, { error: 'Not found' });
-    const route = req.url.slice(prefix.length);
+    const rawRoute = req.url.slice(prefix.length);
+    const queryIdx = rawRoute.indexOf('?');
+    const route = queryIdx >= 0 ? rawRoute.slice(0, queryIdx) : rawRoute;
+    const query = queryIdx >= 0 ? new URLSearchParams(rawRoute.slice(queryIdx + 1)) : null;
     const documentNavigation = req.method === 'GET' && ['', 'index.html'].includes(route) && (!req.headers['sec-fetch-mode'] || req.headers['sec-fetch-mode'] === 'navigate');
     if (!documentNavigation && (req.headers.origin && req.headers.origin !== origin || req.headers['sec-fetch-site'] === 'cross-site')) return send(403, { error: 'Cross-origin requests are not allowed.' });
     try {
       if (req.method === 'GET' && ['', 'index.html'].includes(route)) logs.record('page.loaded');
       if (req.method === 'GET' && (route === '' || assets.has(route))) { const file = route || 'index.html'; return send(200, assets.get(file), file.endsWith('.png') ? 'image/png' : file.endsWith('.css') ? 'text/css' : /\.m?js$/.test(file) ? 'text/javascript' : 'text/html'); }
-      if (req.method === 'GET' && route === 'api/state') return send(200, publicState());
+      if (req.method === 'GET' && route === 'api/state') {
+        const since = query?.has('reportRevision') ? Number(query.get('reportRevision')) : NaN;
+        return send(200, publicState(Number.isInteger(since) && since === reportRevision));
+      }
       if (req.method === 'GET' && route === 'api/history') {
         try { return send(200, await historyStore.list()); }
         catch (error) { logs.record('history.list-failed', { error: diagnosticError(error) }); return send(500, { error: 'Saved history could not be read. Check access to the plugin history folder and try again.' }); }
@@ -229,7 +237,7 @@ export async function startServer({ parent, demo = false, collect = collectRepos
       }
       if (pluginUpdater.busy) return send(409, { error: 'A plugin update is in progress. Wait for it to finish before starting an audit.' });
       if (active) return send(409, { error: 'An audit is already running. Cancel it or wait for completion.' });
-      if (route === 'api/demo') { Object.assign(state, { report: demoReport(), phase: 'complete', demo: true, error: '', message: 'Synthetic demo loaded', history: { state: 'idle' } }); logs.record('demo.loaded'); return send(200, publicState()); }
+      if (route === 'api/demo') { Object.assign(state, { report: demoReport(), phase: 'complete', demo: true, error: '', message: 'Synthetic demo loaded', history: { state: 'idle' } }); reportRevision++; logs.record('demo.loaded'); return send(200, publicState()); }
       if (route === 'api/audit') {
         input.ai ??= state.settings.includeCopilot && !!parent;
         input.depth ??= state.settings.inspectionDepth;
@@ -238,7 +246,7 @@ export async function startServer({ parent, demo = false, collect = collectRepos
         parseRepository(input.url);
         if (input.ai && (!parent || !state.models.some(m => m.id === input.model))) return send(400, { error: 'Select an available Copilot model, or turn off AI review.' });
         if (closed) return send(503, { error: 'Canvas is closing.' });
-        Object.assign(state, { report: null, phase: 'inspecting', runStartedAt: Date.now(), runIncludesAI: !!input.ai, error: '', message: 'Starting inspection', demo: false, history: { state: 'idle' } });
+        Object.assign(state, { report: null, phase: 'inspecting', runStartedAt: Date.now(), runIncludesAI: !!input.ai, error: '', message: 'Starting inspection', demo: false, history: { state: 'idle' } }); reportRevision++;
         logs.record('audit.started', { run: ++run, stage: 'inspection' });
         const controller = new AbortController(); active = { controller };
         active.promise = audit(input, controller.signal);

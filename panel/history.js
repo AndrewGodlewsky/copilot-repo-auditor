@@ -11,13 +11,15 @@ export function historyComparison(entries) {
 }
 
 export function historyView(entries, { query = '', review = 'all', sort = 'newest' } = {}) {
-  const newest = (a, b) => Date.parse(b.scannedAt) - Date.parse(a.scannedAt) || Date.parse(b.savedAt) - Date.parse(a.savedAt) || a.id.localeCompare(b.id);
-  const ordered = [...entries].sort(newest), search = query.trim().toLowerCase();
-  const matches = ordered.filter(entry => entry.repository.fullName.toLowerCase().includes(search) && (review === 'all' || entry.reviewState === review));
-  if (sort === 'oldest') matches.sort((a, b) => -newest(a, b));
-  if (sort === 'highest') matches.sort((a, b) => b.score - a.score || newest(a, b));
-  if (sort === 'lowest') matches.sort((a, b) => a.score - b.score || newest(a, b));
-  return { matches, scans: entries.length, repositories: new Set(entries.map(entry => entry.repository.fullName.toLowerCase())).size, latest: ordered[0]?.scannedAt };
+  const indexed = entries.map(entry => ({ entry, scanned: Date.parse(entry.scannedAt), saved: Date.parse(entry.savedAt) }));
+  const newest = (a, b) => b.scanned - a.scanned || b.saved - a.saved || a.entry.id.localeCompare(b.entry.id);
+  indexed.sort(newest);
+  const search = query.trim().toLowerCase();
+  const filtered = indexed.filter(({ entry }) => entry.repository.fullName.toLowerCase().includes(search) && (review === 'all' || entry.reviewState === review));
+  if (sort === 'oldest') filtered.sort((a, b) => -newest(a, b));
+  if (sort === 'highest') filtered.sort((a, b) => b.entry.score - a.entry.score || newest(a, b));
+  if (sort === 'lowest') filtered.sort((a, b) => a.entry.score - b.entry.score || newest(a, b));
+  return { matches: filtered.map(item => item.entry), scans: entries.length, repositories: new Set(entries.map(entry => entry.repository.fullName.toLowerCase())).size, latest: indexed[0]?.entry.scannedAt };
 }
 
 export function setupHistory({ api, onChange, initialView }) {
@@ -70,7 +72,9 @@ export function setupHistory({ api, onChange, initialView }) {
     scrollTo({ left: auditScroll.x, top: auditScroll.y, behavior: 'instant' });
   });
   $('#history-reload').addEventListener('click', load);
-  for (const id of ['history-search', 'history-review', 'history-sort']) $(`#${id}`).addEventListener(id === 'history-search' ? 'input' : 'change', () => { pending = ''; render(); });
+  let searchTimer;
+  $('#history-search').addEventListener('input', () => { clearTimeout(searchTimer); searchTimer = setTimeout(() => { pending = ''; render(); }, 150); });
+  for (const id of ['history-review', 'history-sort']) $(`#${id}`).addEventListener('change', () => { pending = ''; render(); });
   $('#history-clear').addEventListener('click', () => { $('#history-search').value = ''; $('#history-review').value = 'all'; pending = ''; render(); $('#history-search').focus({ preventScroll: true }); });
   $('#history-list').addEventListener('click', async event => {
     if (deleting) return;
@@ -97,7 +101,7 @@ export function setupHistory({ api, onChange, initialView }) {
       const busy = ['inspecting', 'reviewing'].includes(state.phase) || item.state === 'saving';
       $('#history-active').hidden = !busy && item.state !== 'failed';
       $('#history-active').textContent = item.state === 'failed' ? item.error : item.state === 'saving' ? 'Saving the current audit. It will appear here shortly.' : state.phase === 'reviewing' ? 'Your current audit is being reviewed by AI. It will save here when finished.' : 'Your current audit is inspecting the repository. You can browse saved reports while it runs.';
-      if (key !== revision) { revision = key; if (visible && !deleting) load(); }
+      if (key !== revision) { revision = key; if (visible && !deleting && ['saved', 'failed', 'removed'].includes(item.state)) load(); }
     },
   };
 }

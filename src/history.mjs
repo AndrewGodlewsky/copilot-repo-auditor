@@ -34,6 +34,7 @@ async function boundedRead(path, maximum) { await fileInfo(path, maximum); retur
 
 export function createHistoryStore(directory = historyPath()) {
   const root = resolve(directory);
+  const metaCache = new Map();
   const pathFor = id => {
     if (typeof id !== 'string' || !ID.test(id)) throw new Error('Invalid saved report ID.');
     return join(root, id);
@@ -41,7 +42,14 @@ export function createHistoryStore(directory = historyPath()) {
   const metadataFor = async id => {
     const path = pathFor(id), info = await lstat(path);
     if (!info.isDirectory() || info.isSymbolicLink()) throw new Error('Invalid saved report directory.');
-    return validateMetadata(JSON.parse(await boundedRead(join(path, 'metadata.json'), 8192)), id);
+    const metaPath = join(path, 'metadata.json');
+    const metaInfo = await lstat(metaPath);
+    if (!metaInfo.isFile() || metaInfo.isSymbolicLink() || metaInfo.size > 8192) throw new Error('Invalid saved report file.');
+    const cached = metaCache.get(id);
+    if (cached && cached.mtimeMs === metaInfo.mtimeMs && cached.size === metaInfo.size) return structuredClone(cached.metadata);
+    const metadata = validateMetadata(JSON.parse(await readFile(metaPath, 'utf8')), id);
+    metaCache.set(id, { mtimeMs: metaInfo.mtimeMs, size: metaInfo.size, metadata });
+    return structuredClone(metadata);
   };
   return {
     async save(report) {
@@ -65,19 +73,27 @@ export function createHistoryStore(directory = historyPath()) {
       let directories;
       try { directories = await readdir(root, { withFileTypes: true }); }
       catch (error) { if (error.code === 'ENOENT') return { entries: [], skipped: 0 }; throw error; }
-      const entries = []; let skipped = 0;
+      const validNames = [], seen = new Set();
       for (const directory of directories) {
         if (directory.name.startsWith('.tmp-')) {
           try { const info = await lstat(join(root, directory.name)); if (Date.now() - info.mtimeMs > 3600000) await rm(join(root, directory.name), { recursive: true, force: true, maxRetries: 2, retryDelay: 50 }).catch(() => {}); } catch {}
           continue;
         }
-        if (!ID.test(directory.name)) continue;
-        try {
-          const metadata = await metadataFor(directory.name);
-          await fileInfo(join(pathFor(directory.name), 'report.html'), MAX_HTML_BYTES);
-          entries.push(metadata);
-        } catch { skipped++; }
+        if (ID.test(directory.name)) { validNames.push(directory.name); seen.add(directory.name); }
       }
+      for (const id of metaCache.keys()) if (!seen.has(id)) metaCache.delete(id);
+      const entries = []; let skipped = 0, cursor = 0;
+      const workerCount = Math.min(16, validNames.length);
+      await Promise.all(Array.from({ length: workerCount }, async () => {
+        while (cursor < validNames.length) {
+          const name = validNames[cursor++];
+          try {
+            const metadata = await metadataFor(name);
+            await fileInfo(join(pathFor(name), 'report.html'), MAX_HTML_BYTES);
+            entries.push(metadata);
+          } catch { metaCache.delete(name); skipped++; }
+        }
+      }));
       entries.sort((a, b) => Date.parse(b.scannedAt) - Date.parse(a.scannedAt) || Date.parse(b.savedAt) - Date.parse(a.savedAt) || a.id.localeCompare(b.id));
       return { entries, skipped };
     },
@@ -89,6 +105,7 @@ export function createHistoryStore(directory = historyPath()) {
       const path = pathFor(id); await metadataFor(id);
       if (dirname(path) !== root) throw new Error('Invalid history removal path.');
       await rm(path, { recursive: true, maxRetries: 3, retryDelay: 100 });
+      metaCache.delete(id);
     },
   };
 }

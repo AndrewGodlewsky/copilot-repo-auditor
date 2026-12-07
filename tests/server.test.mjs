@@ -108,3 +108,15 @@ test('server validates JSON objects, enforces 413/415 statuses, serves PNG witho
   await server.close();
   await pendingRemove;
 });
+
+test('api/state supports reportRevision to omit unchanged reports while polling', async t => {
+  const server = await startServer({ demo: true }); t.after(() => server.close());
+  const first = await (await fetch(`${server.url}api/state`)).json();
+  assert.equal(Number.isInteger(first.reportRevision), true);
+  assert.equal(first.reportUnchanged, false);
+  assert.ok(first.report);
+  const unchanged = await (await fetch(`${server.url}api/state?reportRevision=${first.reportRevision}`)).json();
+  assert.equal(unchanged.reportUnchanged, true);
+  assert.equal(unchanged.report, undefined);
+  assert.equal(unchanged.reportRevision, first.reportRevision);
+});

@@ -13,7 +13,7 @@ const escape = value => String(value ?? '').replace(/[&<>"']/g, c => ({ '&': '&a
 const refreshView = takeRefreshView();
 restoreReadingView(refreshView);
 if (refreshView) refreshStatus('Reconnecting…', true);
-let state, tab = refreshView?.tab || 'overview', reportKey = '', polling, models = [], initialized = false, viewRestored = false;
+let state, tab = refreshView?.tab || 'overview', lastReportRevision = -1, pollSeq = 0, polling, models = [], initialized = false, viewRestored = false;
 async function api(path, data) {
   const response = await fetch(`api/${path}`, data === undefined ? {} : { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(data) });
   const result = await response.json(); if (!response.ok) throw new Error(result.error || 'Request failed.'); return result;
@@ -53,18 +53,25 @@ function renderReport(keepDetails = false) {
   restoreDetails(details, $('#report'));
 }
 async function refresh() {
+  const seq = ++pollSeq;
   try {
-    const previousRun = state?.runStartedAt;
-    state = await api('state'); const busy = ['inspecting', 'reviewing'].includes(state.phase) || state.history?.state === 'saving' || ['checking', 'installing'].includes(state.pluginUpdate?.state);
+    const previousRun = state?.runStartedAt, previousReport = state?.report;
+    const next = await api(lastReportRevision >= 0 ? `state?reportRevision=${lastReportRevision}` : 'state');
+    if (seq !== pollSeq) return;
+    state = next.reportUnchanged ? { ...next, report: previousReport } : next;
+    const busy = ['inspecting', 'reviewing'].includes(state.phase) || state.history?.state === 'saving' || ['checking', 'installing'].includes(state.pluginUpdate?.state);
     renderActivity(state);
     if (initialized) showRefreshStatus();
     $('#run').disabled = busy || !initialized; $('#cancel').hidden = !['inspecting', 'reviewing'].includes(state.phase);
     error(state.error);
     historyUI.update(state);
-    const key = JSON.stringify(state.report); if (key !== reportKey) { reportKey = key; renderReport(previousRun === state.runStartedAt); }
+    if (!next.reportUnchanged && state.reportRevision !== lastReportRevision) {
+      lastReportRevision = state.reportRevision ?? -1;
+      renderReport(previousRun === state.runStartedAt);
+    }
     $('#empty').hidden = busy || !!state.report;
     clearTimeout(polling); if (busy) polling = setTimeout(refresh, 700);
-  } catch (e) { disconnectActivity(); refreshStatus('Connection lost. Try Refresh again or reopen Repository Auditor.'); error(`The canvas connection was lost. Close and reopen Repository Auditor. ${e.message}`); }
+  } catch (e) { if (seq !== pollSeq) return; disconnectActivity(); refreshStatus('Connection lost. Try Refresh again or reopen Repository Auditor.'); error(`The canvas connection was lost. Close and reopen Repository Auditor. ${e.message}`); }
 }
 $('#audit-form').addEventListener('submit', async event => {
   event.preventDefault(); error('');
