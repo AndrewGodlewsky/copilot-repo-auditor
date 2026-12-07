@@ -28,7 +28,7 @@ export function reviewIssueSummary(report) {
   const detail = !issues.length ? '' : [
     recoveredCount ? `${recoveredCount} earlier response issue(s) were replaced by valid answers during the automatic follow-up.` : '',
     unresolvedCount ? `${unresolvedCount} response issue(s) remain excluded; validated results were retained.` : '',
-    report.review.state === 'complete' ? `All requested scoring${report.score?.riskChecks ? ', checklist, and risk' : ' and checklist'} answers were received. Answers may still identify insufficient evidence.` : report.review.state === 'running' ? 'Missing answers are being requested; the review is still running.' : 'Some requested answers are still missing.',
+    report.review.state === 'complete' ? `All requested scoring${report.review.checklistTotal ? ', checklist,' : ''}${report.score?.riskChecks ? `${report.review.checklistTotal ? ' and' : ' and'} risk` : report.review.checklistTotal ? '' : ''} answers were received. Answers may still identify insufficient evidence.` : report.review.state === 'running' ? 'Missing answers are being requested; the review is still running.' : 'Some requested answers are still missing.',
     'The diagnostic history remains in Show Logs and exported reports.',
   ].filter(Boolean).join(' ');
   return { rejectedCount: issues.length, recoveredCount, unresolvedCount, title, detail };

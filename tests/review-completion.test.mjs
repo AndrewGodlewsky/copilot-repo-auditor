@@ -14,11 +14,26 @@ const response = { ...baseResponse, riskChecks: riskAnswers() };
 const scoreAnswer = { id: 'instruction-quality', status: 'partial', reason: 'A command is supplied but its manifest is not included.', citations: [{ path: 'AGENTS.md', line: 1 }] };
 const unknownScoresFor = (source = snapshot) => prepareReview(source).scoreIds.map(id => ({ id, status: 'unknown', reason: 'The single instruction excerpt does not include the source or configuration needed for this criterion.', citations: [] }));
 const unknownScores = unknownScoresFor();
+const allChecklistIds = READINESS_CHECKLIST.map(c => c.id);
 const unknownChecklist = READINESS_CHECKLIST.map(c => ({ id: c.id, status: 'unknown', reason: 'The required source, configuration, or execution evidence is not in the supplied excerpt.', action: 'Collect the relevant evidence before deciding.', citations: [] }));
+const assessableChecklist = READINESS_CHECKLIST.filter(c => !c.requiresExternalEvidence).map(c => ({ id: c.id, status: 'unknown', reason: 'The required source, configuration, or execution evidence is not in the supplied excerpt.', action: 'Collect the relevant evidence before deciding.', citations: [] }));
 const finding = { category: 'instructions', status: 'Needs attention', title: 'Explain the test prerequisites', detail: 'The command lacks its required environment.', action: 'Document the prerequisites.', citations: [{ path: 'AGENTS.md', line: 1 }] };
 
+test('default AI review completes with only scoreChecks and riskChecks without requesting 62 checklist items', () => {
+  const prepared = prepareReview(snapshot);
+  assert.deepEqual(prepared.checklistIds, []);
+  const report = applyReview(auditSnapshot(snapshot), prepared, JSON.stringify({ ...response, scoreChecks: unknownScores }), 'fixture');
+  assert.equal(report.review.state, 'complete');
+  assert.equal(report.review.scoreReturned, unknownScores.length);
+  assert.equal(report.review.checklistTotal, 0);
+  assert.equal(report.review.checklistReturned, 0);
+  assert.equal(report.review.riskReturned, 9);
+  assert.doesNotMatch(markdownReport(report), /analysis criteria/);
+  assert.doesNotMatch(htmlReport(report), /analysis criteria/);
+});
+
 test('repaired checklist answers are reported as recovered while exclusion history is retained', () => {
-  const initial = applyReview(auditSnapshot(snapshot), prepareReview(snapshot), JSON.stringify({ ...response, scoreChecks: unknownScores, readinessChecks: unknownChecklist.map((c, i) => i < 4 ? { ...c, status: 'strong', citations: [] } : c) }), 'fixture');
+  const initial = applyReview(auditSnapshot(snapshot), prepareReview(snapshot, { checklistIds: allChecklistIds }), JSON.stringify({ ...response, scoreChecks: unknownScores, readinessChecks: unknownChecklist.map((c, i) => i < 4 ? { ...c, status: 'strong', citations: [] } : c) }), 'fixture');
   const prepared = prepareReview(snapshot, { scoreIds: [], checklistIds: initial.review.missingChecklistChecks, riskIds: initial.review.missingRiskChecks, followup: true });
   const repaired = applyReview(initial, prepared, JSON.stringify({ ...response, riskChecks: [], scoreChecks: [], readinessChecks: unknownChecklist.slice(0, 4) }), 'fixture');
   assert.equal(repaired.review.state, 'complete');
@@ -29,9 +44,9 @@ test('repaired checklist answers are reported as recovered while exclusion histo
   assert.equal(assessment.reviewIssueSummary(repaired).recoveredCount, 4);
   assert.equal(assessment.reviewIssueSummary(repaired).unresolvedCount, 0);
   assert.match(assessment.reviewIssueSummary(repaired).title, /recovered/i);
-  const excludedFinding = applyReview(auditSnapshot(snapshot), prepareReview(snapshot), JSON.stringify({ ...response, findings: [{ ...finding, citations: [] }], scoreChecks: unknownScores, readinessChecks: unknownChecklist }), 'fixture');
+  const excludedFinding = applyReview(auditSnapshot(snapshot), prepareReview(snapshot, { checklistIds: allChecklistIds }), JSON.stringify({ ...response, findings: [{ ...finding, citations: [] }], scoreChecks: unknownScores, readinessChecks: unknownChecklist }), 'fixture');
   assert.equal(assessment.reviewIssueSummary(excludedFinding).unresolvedCount, 1, 'A completed checklist does not recover an excluded finding');
-  const partial = applyReview(auditSnapshot(snapshot), prepareReview(snapshot), JSON.stringify({ ...response, scoreChecks: unknownScores, readinessChecks: unknownChecklist.slice(1) }), 'fixture');
+  const partial = applyReview(auditSnapshot(snapshot), prepareReview(snapshot, { checklistIds: allChecklistIds }), JSON.stringify({ ...response, scoreChecks: unknownScores, readinessChecks: unknownChecklist.slice(1) }), 'fixture');
   const repairedWithExtra = applyReview(partial, prepareReview(snapshot, { scoreIds: [], checklistIds: [unknownChecklist[0].id], riskIds: partial.review.missingRiskChecks, followup: true }), JSON.stringify({ ...response, riskChecks: [], readinessChecks: [unknownChecklist[0], { ...unknownChecklist[1], status: 'strong', citations: [] }] }), 'fixture');
   assert.equal(repairedWithExtra.review.state, 'complete');
   assert.equal(assessment.reviewIssueSummary(repairedWithExtra).recoveredCount, 0, 'An older accepted answer cannot recover a new invalid follow-up item');
@@ -66,7 +81,7 @@ test('an unresolved custom lint command receives a grounded AI fallback with its
 test('a malformed findings section cannot discard all valid scoring, risk, and checklist answers', () => {
   for (const findings of [undefined, null, {}, 'No findings', Array.from({ length: 13 }, (_, i) => ({ ...finding, title: `Finding ${i + 1}` }))]) {
     const initial = auditSnapshot(snapshot);
-    const report = applyReview(initial, prepareReview(snapshot), JSON.stringify({ ...response, findings, scoreChecks: [scoreAnswer, ...unknownScores.filter(c => c.id !== scoreAnswer.id)], readinessChecks: unknownChecklist }), 'fixture');
+    const report = applyReview(initial, prepareReview(snapshot, { checklistIds: allChecklistIds }), JSON.stringify({ ...response, findings, scoreChecks: [scoreAnswer, ...unknownScores.filter(c => c.id !== scoreAnswer.id)], readinessChecks: unknownChecklist }), 'fixture');
     assert.equal(report.review.state, 'complete');
     assert.equal(report.review.scoreReturned, unknownScores.length); assert.equal(report.review.checklistReturned, 62);
     assert.equal(report.score.checks.find(c => c.id === scoreAnswer.id).earned, 4);
@@ -76,7 +91,7 @@ test('a malformed findings section cannot discard all valid scoring, risk, and c
 
 test('optional summary problems and overlong findings disclose precise section diagnostics in reports', () => {
   for (const summary of [null, {}, '', 'x'.repeat(1601)]) {
-    const report = applyReview(auditSnapshot(snapshot), prepareReview(snapshot), JSON.stringify({ riskChecks: riskAnswers(), summary, findings: Array(13).fill(finding), scoreChecks: unknownScores, readinessChecks: unknownChecklist }), 'fixture');
+    const report = applyReview(auditSnapshot(snapshot), prepareReview(snapshot, { checklistIds: allChecklistIds }), JSON.stringify({ riskChecks: riskAnswers(), summary, findings: Array(13).fill(finding), scoreChecks: unknownScores, readinessChecks: unknownChecklist }), 'fixture');
     assert.equal(report.review.state, 'complete');
     assert.equal(typeof report.review.summary, 'string');
     assert.deepEqual(report.review.rejectedItems[1].validation, { section: 'findings', actualType: 'array', reason: 'too-many', actualCount: 13, limit: 12 });
@@ -88,7 +103,7 @@ test('optional summary problems and overlong findings disclose precise section d
 
 test('malformed required sections preserve other sections and stay missing for a follow-up', () => {
   for (const value of [null, {}, 'private model content', 42]) {
-    const initial = auditSnapshot(snapshot), prepared = prepareReview(snapshot);
+    const initial = auditSnapshot(snapshot), prepared = prepareReview(snapshot, { checklistIds: allChecklistIds });
     const scoreBad = applyReview(initial, prepared, JSON.stringify({ ...response, findings: [finding], scoreChecks: value, readinessChecks: unknownChecklist }), 'fixture');
     assert.equal(scoreBad.review.state, 'incomplete'); assert.equal(scoreBad.review.scoreReturned, 0); assert.equal(scoreBad.review.checklistReturned, 62);
     assert.equal(scoreBad.findings.length, initial.findings.length + 1);
@@ -99,7 +114,7 @@ test('malformed required sections preserve other sections and stay missing for a
 });
 
 test('extra and duplicate array entries do not poison valid neighbors or earn extra points', () => {
-  const report = applyReview(auditSnapshot(snapshot), prepareReview(snapshot), JSON.stringify({ ...response, scoreChecks: [scoreAnswer, ...unknownScores.filter(c => c.id !== scoreAnswer.id), { ...scoreAnswer, id: 'invented' }], readinessChecks: [...unknownChecklist, unknownChecklist[0]] }), 'fixture');
+  const report = applyReview(auditSnapshot(snapshot), prepareReview(snapshot, { checklistIds: allChecklistIds }), JSON.stringify({ ...response, scoreChecks: [scoreAnswer, ...unknownScores.filter(c => c.id !== scoreAnswer.id), { ...scoreAnswer, id: 'invented' }], readinessChecks: [...unknownChecklist, unknownChecklist[0]] }), 'fixture');
   assert.equal(report.review.scoreReturned, unknownScores.length); assert.equal(report.review.checklistReturned, 61);
   assert.deepEqual(report.review.missingChecklistChecks, [unknownChecklist[0].id]);
   assert.equal(report.score.checks.find(c => c.id === scoreAnswer.id).earned, 4);
@@ -107,7 +122,7 @@ test('extra and duplicate array entries do not poison valid neighbors or earn ex
 });
 
 test('pathological arrays are bounded and duplicates beyond the validation limit still invalidate an ID', () => {
-  const report = applyReview(auditSnapshot(snapshot), prepareReview(snapshot), JSON.stringify({ ...response, scoreChecks: [scoreAnswer, ...Array(150).fill(null), scoreAnswer], readinessChecks: unknownChecklist }), 'fixture');
+  const report = applyReview(auditSnapshot(snapshot), prepareReview(snapshot, { checklistIds: allChecklistIds }), JSON.stringify({ ...response, scoreChecks: [scoreAnswer, ...Array(150).fill(null), scoreAnswer], readinessChecks: unknownChecklist }), 'fixture');
   assert.equal(report.review.scoreReturned, 0); assert.equal(report.review.checklistReturned, 62);
   assert.equal(report.review.rejectedItems.length, 129);
   assert.deepEqual(report.review.rejectedItems[0].validation, { section: 'scoreChecks', actualType: 'array', reason: 'too-many', actualCount: 152, limit: 128 });
@@ -118,7 +133,7 @@ test('a bad citation list on the twelfth finding cannot discard valid scoring, c
   for (const citations of [undefined, [], 'AGENTS.md', Array(6).fill({ path: 'AGENTS.md', line: 1 })]) {
     const findings = Array.from({ length: 12 }, (_, index) => ({ ...finding, title: `Finding ${index + 1}`, ...(index === 11 ? { citations } : {}) }));
     const initial = auditSnapshot(snapshot);
-    const report = applyReview(initial, prepareReview(snapshot), JSON.stringify({ ...response, findings, scoreChecks: unknownScores, readinessChecks: unknownChecklist }), 'fixture');
+    const report = applyReview(initial, prepareReview(snapshot, { checklistIds: allChecklistIds }), JSON.stringify({ ...response, findings, scoreChecks: unknownScores, readinessChecks: unknownChecklist }), 'fixture');
     assert.equal(report.review.state, 'complete');
     assert.equal(report.review.scoreReturned, unknownScores.length); assert.equal(report.review.checklistReturned, 62);
     assert.equal(report.findings.length, initial.findings.length + 11);
@@ -133,7 +148,7 @@ test('a bad citation list on the twelfth finding cannot discard valid scoring, c
 test('malformed finding fields remain item rejections without losing neighboring valid answers', () => {
   const initial = auditSnapshot(snapshot);
   for (const bad of [null, { ...finding, category: { toString: null } }, { ...finding, citations: [null] }, { ...finding, citations: [{ path: { toString: null }, line: 1 }] }]) {
-    const report = applyReview(initial, prepareReview(snapshot), JSON.stringify({ ...response, findings: [finding, bad], scoreChecks: [scoreAnswer] }), 'fixture');
+    const report = applyReview(initial, prepareReview(snapshot, { checklistIds: allChecklistIds }), JSON.stringify({ ...response, findings: [finding, bad], scoreChecks: [scoreAnswer] }), 'fixture');
     assert.equal(report.review.rejectedItems.length, 1); assert.equal(report.review.rejectedItems[0].validation.index, 1);
     assert.equal(report.findings.length, initial.findings.length + 1);
     assert.equal(report.score.checks.find(c => c.id === scoreAnswer.id).earned, 4);
@@ -141,7 +156,7 @@ test('malformed finding fields remain item rejections without losing neighboring
 });
 
 test('an omitted scoring array cannot produce a completed AI review', () => {
-  const report = applyReview(auditSnapshot(snapshot), prepareReview(snapshot), JSON.stringify(baseResponse), 'fixture');
+  const report = applyReview(auditSnapshot(snapshot), prepareReview(snapshot, { checklistIds: allChecklistIds }), JSON.stringify(baseResponse), 'fixture');
   assert.equal(report.review.state, 'incomplete');
   assert.equal(report.review.scoreReturned, 0); assert.equal(report.review.scoreTotal, unknownScores.length);
   assert.equal(report.review.missingScoreChecks.length, unknownScores.length); assert.equal(report.review.missingChecklistChecks.length, 62);
@@ -152,7 +167,7 @@ test('an omitted scoring array cannot produce a completed AI review', () => {
 });
 
 test('explicit insufficient evidence counts as an answer without awarding points', () => {
-  const report = applyReview(auditSnapshot(snapshot), prepareReview(snapshot), JSON.stringify({ ...response, scoreChecks: unknownScores, readinessChecks: unknownChecklist }), 'fixture');
+  const report = applyReview(auditSnapshot(snapshot), prepareReview(snapshot, { checklistIds: allChecklistIds }), JSON.stringify({ ...response, scoreChecks: unknownScores, readinessChecks: unknownChecklist }), 'fixture');
   assert.equal(report.review.state, 'complete'); assert.equal(report.review.scoreReturned, unknownScores.length); assert.equal(report.review.checklistReturned, 62);
   assert.equal(report.score.provisional, true); assert.equal(report.score.checks.find(c => c.id === 'instruction-quality').reviewed, true);
   assert.equal(report.score.checks.find(c => c.id === 'instruction-quality').earned, 0);
@@ -162,7 +177,7 @@ test('explicit insufficient evidence counts as an answer without awarding points
 });
 
 test('follow-up requests only missing IDs and preserves validated findings and assessments', () => {
-  const initial = applyReview(auditSnapshot(snapshot), prepareReview(snapshot), JSON.stringify({ ...response, riskChecks: [response.riskChecks[0]], scoreChecks: [scoreAnswer], readinessChecks: [unknownChecklist[0]] }), 'fixture');
+  const initial = applyReview(auditSnapshot(snapshot), prepareReview(snapshot, { checklistIds: allChecklistIds }), JSON.stringify({ ...response, riskChecks: [response.riskChecks[0]], scoreChecks: [scoreAnswer], readinessChecks: [unknownChecklist[0]] }), 'fixture');
   const prepared = prepareReview(snapshot, { scoreIds: initial.review.missingScoreChecks, checklistIds: initial.review.missingChecklistChecks, riskIds: initial.review.missingRiskChecks, followup: true });
   assert.equal(prepared.scoreIds.includes(scoreAnswer.id), false); assert.equal(prepared.checklistIds.includes(unknownChecklist[0].id), false);
   assert.equal(prepared.riskIds.includes(response.riskChecks[0].id), false); assert.equal(prepared.riskIds.length, 8);
@@ -179,9 +194,9 @@ test('follow-up requests only missing IDs and preserves validated findings and a
 });
 
 const parent = { rpc: { model: { list: async () => ({ list: [{ id: 'fixture', provider: { kind: 'copilot' } }] }) } } };
-async function run(server) {
+async function run(server, extra = {}) {
   await fetch(`${server.url}api/models`);
-  assert.equal((await fetch(`${server.url}api/audit`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ url: 'https://github.com/a/b', ai: true, model: 'fixture' }) })).status, 202);
+  assert.equal((await fetch(`${server.url}api/audit`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ url: 'https://github.com/a/b', ai: true, model: 'fixture', ...extra }) })).status, 202);
 }
 async function poll(server, predicate) {
   for (let i = 0; i < 200; i++) { const state = await (await fetch(`${server.url}api/state`)).json(); if (predicate(state)) return state; await new Promise(r => setTimeout(r, 10)); }
@@ -195,12 +210,12 @@ test('server repairs unreadable first responses once and passes a schema on both
       assert.equal(options.responseSchema.type, 'object');
       if (++calls === 1) return raw;
       assert.match(prompt, /Previous answers/); assert.match(prompt, /targeted follow-up/); assert.doesNotMatch(prompt, /private fragment/);
-      return JSON.stringify({ ...response, scoreChecks: unknownScores, readinessChecks: unknownChecklist });
+      return JSON.stringify({ ...response, scoreChecks: unknownScores, readinessChecks: [] });
     } }); t.after(() => server.close());
     await run(server);
     const state = await poll(server, state => state.phase === 'complete');
     assert.equal(calls, 2); assert.equal(state.report.review.state, 'complete');
-    assert.equal(state.report.review.scoreReturned, unknownScores.length); assert.equal(state.report.review.checklistReturned, 62);
+    assert.equal(state.report.review.scoreReturned, unknownScores.length); assert.equal(state.report.review.checklistTotal, 0);
     assert.equal(state.report.review.rejectedItems.length, 1);
   }
 });
@@ -211,9 +226,9 @@ test('server repairs only the malformed section and preserves its valid neighbor
     if (++calls === 1) return JSON.stringify({ ...response, scoreChecks: [scoreAnswer, ...unknownScores.filter(c => c.id !== scoreAnswer.id)], readinessChecks: {} });
     assert.equal(responseSchema.properties.scoreChecks.items.properties.id.enum, undefined);
     assert.equal(responseSchema.properties.riskChecks.items.properties.id.enum, undefined);
-    return JSON.stringify({ ...response, riskChecks: [], scoreChecks: [], readinessChecks: unknownChecklist });
+    return JSON.stringify({ ...response, riskChecks: [], scoreChecks: [], readinessChecks: assessableChecklist });
   } }); t.after(() => server.close());
-  await run(server);
+  await run(server, { extendedChecklist: true });
   const state = await poll(server, state => state.phase === 'complete');
   assert.equal(calls, 2); assert.equal(state.report.review.state, 'complete');
   assert.equal(state.report.score.checks.find(c => c.id === scoreAnswer.id).earned, 4);
@@ -232,13 +247,13 @@ test('server repairs missing assessments once with the same identity and preserv
   let calls = 0;
   const server = await startServer({ parent, collect: async () => ({ ...snapshot, authIdentity: { login: 'owner' } }), review: async (host, model, prompt, options) => {
     calls++; assert.equal(model, 'fixture'); assert.equal(options.sourceIdentity.login, 'owner');
-    if (calls === 1) return JSON.stringify({ ...response, scoreChecks: [scoreAnswer], readinessChecks: unknownChecklist });
+    if (calls === 1) return JSON.stringify({ ...response, scoreChecks: [scoreAnswer] });
     assert.match(prompt, /targeted follow-up/); assert.ok(!/Assess each fixed scoring criterion exactly once: \[[^\]]*"id":"instruction-quality"/.test(prompt));
     return JSON.stringify({ scoreChecks: unknownScores.filter(c => c.id !== scoreAnswer.id) });
   } }); t.after(() => server.close());
   await run(server); const state = await poll(server, s => s.phase === 'complete');
   assert.equal(calls, 2); assert.equal(state.report.review.state, 'complete'); assert.equal(state.report.review.attempts, 2);
-  assert.equal(state.report.review.scoreReturned, unknownScores.length); assert.equal(state.report.review.checklistReturned, 62);
+  assert.equal(state.report.review.scoreReturned, unknownScores.length); assert.equal(state.report.review.checklistTotal, 0);
   assert.equal(state.report.score.checks.find(c => c.id === scoreAnswer.id).earned, 4);
   const logs = await (await fetch(`${server.url}api/logs`)).json(); assert.ok(logs.entries.some(e => e.event === 'review.followup'));
 });
@@ -246,11 +261,11 @@ test('server repairs missing assessments once with the same identity and preserv
 test('server completes a fully assessed response with an invalid finding without another model call', async t => {
   let calls = 0;
   const server = await startServer({ parent, collect: async () => snapshot, review: async () => {
-    calls++; return JSON.stringify({ ...response, findings: [finding, { ...finding, citations: [] }], scoreChecks: unknownScores, readinessChecks: unknownChecklist });
+    calls++; return JSON.stringify({ ...response, findings: [finding, { ...finding, citations: [] }], scoreChecks: unknownScores });
   } }); t.after(() => server.close());
   await run(server); const state = await poll(server, s => s.phase === 'complete');
   assert.equal(calls, 1); assert.equal(state.report.review.state, 'complete');
-  assert.equal(state.report.review.scoreReturned, unknownScores.length); assert.equal(state.report.review.checklistReturned, 62);
+  assert.equal(state.report.review.scoreReturned, unknownScores.length); assert.equal(state.report.review.checklistTotal, 0);
   assert.equal(state.report.findings.filter(f => f.source === 'Copilot assessment').length, 1);
   assert.match(state.message, /invalid AI items were excluded/);
   const logs = await (await fetch(`${server.url}api/logs`)).json();
@@ -261,13 +276,13 @@ test('server completes a fully assessed response with an invalid finding without
 test('server requests only rejected scoring and checklist criteria and retains valid answers across repair', async t => {
   let calls = 0;
   const server = await startServer({ parent, collect: async () => snapshot, review: async (_host, _model, prompt) => {
-    if (++calls === 1) return JSON.stringify({ ...response, findings: [finding], scoreChecks: [scoreAnswer, ...unknownScores.filter(c => c.id !== scoreAnswer.id).map(c => c.id === 'context-quality' ? { ...c, status: 'pass', citations: [] } : c)], readinessChecks: unknownChecklist.map((c, i) => i ? c : { ...c, status: 'strong', citations: [] }) });
+    if (++calls === 1) return JSON.stringify({ ...response, findings: [finding], scoreChecks: [scoreAnswer, ...unknownScores.filter(c => c.id !== scoreAnswer.id).map(c => c.id === 'context-quality' ? { ...c, status: 'pass', citations: [] } : c)], readinessChecks: assessableChecklist.map((c, i) => i ? c : { ...c, status: 'strong', citations: [] }) });
     assert.match(prompt, /Previous answers for the requested criteria failed validation/);
-    assert.match(prompt, /context-quality/); assert.ok(prompt.includes(unknownChecklist[0].id));
+    assert.match(prompt, /context-quality/); assert.ok(prompt.includes(assessableChecklist[0].id));
     assert.ok(!/Assess each fixed scoring criterion exactly once: \[[^\]]*"id":"instruction-quality"/.test(prompt));
-    return JSON.stringify({ scoreChecks: [unknownScores.find(c => c.id === 'context-quality')], readinessChecks: [unknownChecklist[0]] });
+    return JSON.stringify({ scoreChecks: [unknownScores.find(c => c.id === 'context-quality')], readinessChecks: [assessableChecklist[0]] });
   } }); t.after(() => server.close());
-  await run(server); const state = await poll(server, s => s.phase === 'complete');
+  await run(server, { extendedChecklist: true }); const state = await poll(server, s => s.phase === 'complete');
   assert.equal(calls, 2); assert.equal(state.report.review.state, 'complete');
   assert.equal(state.report.review.rejectedItems.length, 2);
   assert.equal(state.report.score.checks.find(c => c.id === scoreAnswer.id).earned, 4);
@@ -275,7 +290,7 @@ test('server requests only rejected scoring and checklist criteria and retains v
   const logs = await (await fetch(`${server.url}api/logs`)).json();
   assert.equal(logs.entries.filter(e => e.event === 'review.item-rejected').length, 2, 'Do not repeat earlier warnings when applying the follow-up');
   const first = logs.entries.find(e => e.event === 'review.validated');
-  assert.equal(first.scoreReturned, unknownScores.length - 1); assert.equal(first.checklistReturned, 61);
+  assert.equal(first.scoreReturned, unknownScores.length - 1); assert.equal(first.checklistReturned, 58);
   const final = logs.entries.filter(e => e.event === 'review.validated').at(-1);
   assert.equal(final.rejectedCount, 2); assert.equal(final.newRejectedCount, 0);
   assert.equal(final.recoveredCount, 2); assert.equal(final.unresolvedCount, 0);
@@ -290,7 +305,7 @@ test('a missing fallback answer is retried and counted in server completion', as
   const server = await startServer({ parent, collect: async () => custom, review: async (_host, _model, _prompt, { responseSchema }) => {
     if (++calls === 1) {
       assert.ok(responseSchema.properties.scoreChecks.items.properties.id.enum.includes('static-checks'));
-      return JSON.stringify({ ...response, scoreChecks: unknownScoresFor(custom).filter(c => c.id !== 'static-checks'), readinessChecks: unknownChecklist });
+      return JSON.stringify({ ...response, scoreChecks: unknownScoresFor(custom).filter(c => c.id !== 'static-checks'), readinessChecks: [] });
     }
     assert.deepEqual(responseSchema.properties.scoreChecks.items.properties.id.enum, ['static-checks']);
     return JSON.stringify({ ...response, riskChecks: [], scoreChecks: [{ id: 'static-checks', status: 'pass', reason: 'The documented wrapper includes lint checks, without execution evidence.', citations: [{ path: 'AGENTS.md', line: 1 }] }], readinessChecks: [] });

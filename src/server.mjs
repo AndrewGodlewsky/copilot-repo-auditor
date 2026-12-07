@@ -62,7 +62,8 @@ export async function startServer({ parent, demo = false, collect = collectRepos
           logs.record('review.progress', { run, model: input.model, attempt, ...metadata });
         };
         try {
-          prepared = prepareReview(snapshot);
+          prepared = prepareReview(snapshot, { includeChecklist: !!input.extendedChecklist });
+          state.report.review.checklistIds = prepared.checklistIds;
           for (attempt = 1; attempt <= 2; attempt++) {
             signal.throwIfAborted();
             failure = undefined;
@@ -80,7 +81,7 @@ export async function startServer({ parent, demo = false, collect = collectRepos
               if (!['REVIEW_JSON', 'REVIEW_RESPONSE', 'REVIEW_STRUCTURE'].includes(error.code)) throw error;
               const rejected = { ...diagnosticError(error, [...sensitive, prepared.prompt]), attempt };
               logs.record('review.response-rejected', { run, stage, model: input.model, attempt, code: error.code, error: rejected });
-              state.report.review = { ...state.report.review, state: 'incomplete', ...reviewCoverage(state.report), rejectedItems: [...(state.report.review.rejectedItems || []), rejected] };
+              state.report.review = { ...state.report.review, state: 'incomplete', ...reviewCoverage(state.report, state.report.review.checklistIds || prepared.checklistIds), rejectedItems: [...(state.report.review.rejectedItems || []), rejected] };
               if (attempt === 2) throw error;
             }
             for (const rejection of state.report.review.rejectedItems.slice(previousRejections)) if (!['response', 'json', 'structure'].includes(rejection.validation?.section)) logs.record('review.item-rejected', { run, stage, model: input.model, attempt, code: rejection.code, error: rejection });

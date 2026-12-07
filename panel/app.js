@@ -33,7 +33,7 @@ function renderReport(keepDetails = false) {
   const rank = f => f.status === 'Blocked' ? 0 : f.source === 'Copilot assessment' ? 1 : 2;
   const priorities = r.findings.filter(f => ['Blocked', 'Needs attention'].includes(f.status)).sort((a, b) => rank(a) - rank(b));
   const score = r.score;
-  const reviewCoverage = `${score.checks.filter(c => c.review && c.reviewed).length} / ${score.checks.filter(c => c.review).length} scoring responses; ${r.readiness.checks.filter(c => c.assessment.reviewed).length} / ${r.readiness.checks.length} analysis responses${score.riskChecks ? `; ${score.riskChecks.filter(c => c.reviewed).length} / ${score.riskChecks.length} risk responses` : ''}. Responses may identify insufficient evidence.`;
+  const reviewCoverage = `${score.checks.filter(c => c.review && c.reviewed).length} / ${score.checks.filter(c => c.review).length} scoring responses${r.review.checklistTotal ? `; ${r.review.checklistReturned ?? r.readiness.checks.filter(c => c.assessment.reviewed).length} / ${r.review.checklistTotal} analysis responses` : ''}${score.riskChecks ? `; ${score.riskChecks.filter(c => c.reviewed).length} / ${score.riskChecks.length} risk responses` : ''}. Responses may identify insufficient evidence.`;
   const reviewMessage = {
     incomplete: ['AI review incomplete', 'Some assessments are still missing after the follow-up. Validated results are preserved. Rerun the audit with an available model to try again.'],
     failed: ['AI review failed', r.review.error],

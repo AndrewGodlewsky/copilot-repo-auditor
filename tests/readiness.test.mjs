@@ -42,9 +42,15 @@ test('test inventory excludes data/docs/vendor paths and never converts lexical 
   assert.equal(r.tests.executed, null); assert.equal(r.tests.runnerCollected, null);
   assert.equal(r.checks.find(c => c.id === 'test-duplicates').assessment.status, 'unknown');
 });
-test('SDK receives all objectives and accepts grounded detail without changing score arithmetic', () => {
-  const s = snapshot({ 'AGENTS.md': 'Run npm test.' }), initial = auditSnapshot(s), prepared = prepareReview(s);
-  for (const c of READINESS_CHECKLIST) assert.ok(prepared.prompt.includes(c.id));
+test('default review omits hidden 62-item checklist while opt-in extended review includes the 59 assessable items without changing score arithmetic', () => {
+  const s = snapshot({ 'AGENTS.md': 'Run npm test.' }), initial = auditSnapshot(s);
+  const fast = prepareReview(s);
+  assert.deepEqual(fast.checklistIds, []);
+  const prepared = prepareReview(s, { includeChecklist: true });
+  assert.equal(prepared.checklistIds.length, 59);
+  for (const c of READINESS_CHECKLIST.filter(item => item.requiresExternalEvidence)) assert.equal(prepared.checklistIds.includes(c.id), false);
+  for (const c of READINESS_CHECKLIST.filter(item => !item.requiresExternalEvidence)) assert.ok(prepared.prompt.includes(c.id));
+  assert.ok(fast.prompt.length < prepared.prompt.length - 15000);
   assert.match(prepared.prompt, /4,000-character cap in June 2026/);
   const response = { summary: 'Review summary', findings: [], readinessChecks: [{ id: 'instruction-commands', status: 'needs-attention', reason: 'A command is given but the manifest was not supplied to verify it.', action: 'Verify the command in the package manifest.', citations: [{ path: 'AGENTS.md', line: 1 }] }] };
   const result = applyReview(initial, prepared, JSON.stringify(response), 'test-model');
@@ -54,7 +60,7 @@ test('SDK receives all objectives and accepts grounded detail without changing s
   const exported = markdownReport(result); assert.doesNotMatch(exported, /Detailed readiness checklist|Quality questions:/); assert.match(exported, /Audit coverage/); assert.equal(result.readiness.checks.length, 62);
 });
 test('SDK rejects invented/duplicate checklist IDs, false execution claims, and citations outside supplied evidence', () => {
-  const s = snapshot({ 'AGENTS.md': 'Run npm test.' }), prepared = prepareReview(s), report = auditSnapshot(s);
+  const s = snapshot({ 'AGENTS.md': 'Run npm test.' }), prepared = prepareReview(s, { checklistIds: READINESS_CHECKLIST.map(c => c.id) }), report = auditSnapshot(s);
   const item = { id: 'instruction-size', status: 'strong', reason: 'Useful guidance.', action: '', citations: [{ path: 'AGENTS.md', line: 1 }] };
   for (const readinessChecks of [[{ ...item, id: 'fake' }], [item, item], [{ ...item, id: 'executed-test-count' }], [{ ...item, citations: [] }], [{ ...item, citations: [{ path: 'AGENTS.md', line: 999 }] }], [{ ...item, citations: [{ runId: 1 }] }]]) {
     const result = applyReview(report, prepared, JSON.stringify({ summary: 'Review', findings: [], readinessChecks }), 'model');
@@ -65,7 +71,7 @@ test('SDK rejects invented/duplicate checklist IDs, false execution claims, and 
 test('CI citations must address a supplied run, job, and step, not omitted metadata', () => {
   const s = snapshot({ '.github/workflows/check.yml': 'run: npm test' });
   s.ci = { available: true, runs: [{ id: 7, name: 'Checks', status: 'completed', conclusion: 'success', url: 'https://github.com/a/b/actions/runs/7', jobs: [{ name: 'test', url: 'https://github.com/a/b/actions/runs/7/job/9', steps: [{ name: 'npm test', status: 'completed', conclusion: 'success', durationSeconds: 10 }] }] }] };
-  const report = auditSnapshot(s), prepared = prepareReview(s);
+  const report = auditSnapshot(s), prepared = prepareReview(s, { includeChecklist: true });
   const response = citation => JSON.stringify({ summary: 'Review', findings: [], readinessChecks: [{ id: 'ci-step-evidence', status: 'strong', reason: 'The supplied named step completed successfully; this does not count executed tests.', action: '', citations: [citation] }] });
   const result = applyReview(report, prepared, response({ runId: 7, jobIndex: 0, stepIndex: 0 }), 'model');
   assert.match(result.readiness.checks.find(c => c.id === 'ci-step-evidence').assessment.evidence[0].url, /job\/9$/);
