@@ -180,3 +180,31 @@ test('sampling ignores README images, preserves src/build, excludes target/.venv
     assert.ok(selected.includes(p), p);
   }
 });
+
+test('collectRepository supports owner/repo shorthand, /tree/<branch>/<subpath>, and GHES allowedHosts', async () => {
+  const sha = 'a'.repeat(40);
+  const calls = [];
+  const request = async path => {
+    calls.push(path);
+    if (path === '/repos/org/mono') return { full_name: 'org/mono', default_branch: 'main', private: false };
+    if (path === '/repos/org/mono/commits/feat%2Fpackages%2Fweb') throw Object.assign(new Error('not found'), { status: 404 });
+    if (path === '/repos/org/mono/commits/feat') return { sha };
+    if (path.includes('/git/trees/')) return {
+      truncated: false,
+      tree: [
+        { path: 'AGENTS.md', type: 'blob', size: 20 },
+        { path: 'packages/web/package.json', type: 'blob', size: 30 },
+        { path: 'packages/api/package.json', type: 'blob', size: 30 },
+      ],
+    };
+    if (path.includes('/contents/')) return { encoding: 'base64', content: Buffer.from('{"name":"web"}').toString('base64') };
+    if (path.includes('/actions/runs')) return { workflow_runs: [] };
+    throw new Error(`Unexpected: ${path}`);
+  };
+  const snap = await collectRepository('https://github.corp.example.com/org/mono/tree/feat/packages/web', { request, allowedHosts: ['github.corp.example.com'] });
+  assert.equal(snap.repository.host, 'github.corp.example.com');
+  assert.equal(snap.repository.url, 'https://github.corp.example.com/org/mono');
+  assert.equal(snap.repository.branch, 'feat');
+  assert.equal(snap.repository.subpath, 'packages/web');
+  assert.deepEqual(snap.files.map(f => f.path).sort(), ['AGENTS.md', 'packages/web/package.json']);
+});

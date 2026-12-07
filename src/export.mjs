@@ -8,13 +8,31 @@ export function exportFilename(report, ext) {
   const safeExt = String(ext || 'txt').replace(/[^a-zA-Z0-9]+/g, '') || 'txt';
   return `repo-audit-${slug}${sha ? `-${sha}` : ''}.${safeExt}`;
 }
-export function safeLink(value) { try { const u = new URL(value); return u.protocol === 'https:' && u.hostname === 'github.com' && !u.username && !u.password ? u.href : ''; } catch { return ''; } }
-function scoreAdjustmentsMarkdown(report) {
+export function safeLink(value, allowedHosts = []) {
+  try {
+    const u = new URL(value);
+    const host = u.hostname.toLowerCase();
+    const allowed = new Set(['github.com', ...allowedHosts.map(h => String(h || '').trim().toLowerCase()).filter(Boolean)]);
+    return u.protocol === 'https:' && allowed.has(host) && !u.username && !u.password && !u.port ? u.href : '';
+  } catch { return ''; }
+}
+export function reportAllowedHosts(report) {
+  const hosts = [];
+  if (typeof report?.repository?.host === 'string' && report.repository.host && report.repository.host !== 'local') hosts.push(report.repository.host);
+  try {
+    if (report?.repository?.url) {
+      const u = new URL(report.repository.url);
+      if (u.protocol === 'https:' && !u.username && !u.password && !u.port) hosts.push(u.hostname);
+    }
+  } catch {}
+  return hosts;
+}
+function scoreAdjustmentsMarkdown(report, allowedHosts = []) {
   const score = report.score;
   if (score.baseEarned === undefined && !score.riskChecks) return [];
   const c = scoreCalculation(score);
   const evidence = items => (items || []).map(e => {
-    const href = safeLink(e.url), label = md(e.path + (e.line ? `:${e.line}` : ''));
+    const href = safeLink(e.url, allowedHosts), label = md(e.path + (e.line ? `:${e.line}` : ''));
     return href && !report.demo ? `- [${label}](${href.replaceAll('(', '%28').replaceAll(')', '%29')})` : `- ${label}`;
   });
   const lines = ['### Final score calculation', '', `Base points: ${c.base}/100 − extra deductions: ${c.deductions} = ${c.beforeLimit} before readiness limits${c.deductions > c.base ? ' (floored at zero)' : ''}.`, '', c.ceiling < 100 ? `Readiness limit: maximum ${c.ceiling}; ${c.reduction} point reduction after deductions.` : 'No readiness limit applied.', '', `**Final score: ${score.value}/100** (rounded).`, '', 'Category totals show base points. Extra deductions total at most 20 points. Only the strictest supported readiness limit applies. Unknown risks do not reduce the score.', ''];
@@ -31,9 +49,9 @@ function scoreAdjustmentsMarkdown(report) {
   return lines;
 }
 export function markdownReport(report) {
-  const score = report.score;
+  const score = report.score, allowedHosts = reportAllowedHosts(report);
   const issues = reviewIssueSummary(report);
-  const scoreLines = score ? ['## AI development readiness', '', ...(issues.rejectedCount ? [md(issues.title), '', md(issues.detail), ''] : []), `**${score.value}/100 — ${md(score.band.label)}**`, '', score.provisional ? `Provisional: ${md(scoreConfidence(score))}. Unassessed points and unknown risks are not confirmed failures. ${md(scoreUncertainty(report))}` : `${md(scoreConfidence(score))}.`, '', ...(score.hasFailingCI ? ['**CI is failing at this commit. Resolve the linked failures.**', ''] : []), 'A preparation rating, not a certification of production safety.', '', '## Score breakdown', '', ...scoreAdjustmentsMarkdown(report), ...score.checks.flatMap(c => [`- **${md(c.label)}:** ${c.earned}/${c.weight} points; ${md(c.review && c.status === 'unknown' ? assessmentLabel(report.review, c) : c.status)}. ${md(c.review && c.status === 'unknown' ? assessmentReason(report.review, c) : c.reason)}`, ...c.evidence.map(e => { const url = safeLink(e.url); return url && !report.demo ? `  - [${md(e.path)}${e.line ? `:${e.line}` : ''}](${url.replaceAll('(', '%28').replaceAll(')', '%29')})` : `  - ${md(e.path)}${e.line ? `:${e.line}` : ''}`; })]), ''] : [];
+  const scoreLines = score ? ['## AI development readiness', '', ...(issues.rejectedCount ? [md(issues.title), '', md(issues.detail), ''] : []), `**${score.value}/100 — ${md(score.band.label)}**`, '', score.provisional ? `Provisional: ${md(scoreConfidence(score))}. Unassessed points and unknown risks are not confirmed failures. ${md(scoreUncertainty(report))}` : `${md(scoreConfidence(score))}.`, '', ...(score.hasFailingCI ? ['**CI is failing at this commit. Resolve the linked failures.**', ''] : []), 'A preparation rating, not a certification of production safety.', '', '## Score breakdown', '', ...scoreAdjustmentsMarkdown(report, allowedHosts), ...score.checks.flatMap(c => [`- **${md(c.label)}:** ${c.earned}/${c.weight} points; ${md(c.review && c.status === 'unknown' ? assessmentLabel(report.review, c) : c.status)}. ${md(c.review && c.status === 'unknown' ? assessmentReason(report.review, c) : c.reason)}`, ...c.evidence.map(e => { const url = safeLink(e.url, allowedHosts); return url && !report.demo ? `  - [${md(e.path)}${e.line ? `:${e.line}` : ''}](${url.replaceAll('(', '%28').replaceAll(')', '%29')})` : `  - ${md(e.path)}${e.line ? `:${e.line}` : ''}`; })]), ''] : [];
   const lines = ['# Repository readiness report', '', `Repository: ${md(report.repository.fullName)}`, `Commit: ${md(report.repository.sha)}`, `Captured: ${md(report.capturedAt)}`, `Rubric: ${md(report.rubricVersion)}`, '', ...(report.demo ? ['**Synthetic demo — not an audit of a real repository.**', ''] : []), ...scoreLines, '## Findings', ''];
   const groups = findingGroups(report);
   for (const [heading, items] of [['Recommended changes', groups.improvements], ['What is working', groups.strengths], ['Needs more evidence (not confirmed defects)', groups.gaps]]) {
@@ -41,7 +59,7 @@ export function markdownReport(report) {
     lines.push(`## ${heading}`, '');
   for (const finding of items) {
     lines.push(`### ${md(finding.title)}`, '', `${md(finding.status)} · ${md(finding.source)}`, '', md(finding.detail), '', `Next step: ${md(finding.action)}`, '');
-    for (const e of finding.evidence) { const href = safeLink(e.url); lines.push(href && !report.demo ? `- [${md(e.path)}${e.line ? `:${e.line}` : ''}](${href.replaceAll('(', '%28').replaceAll(')', '%29')})` : `- ${md(e.path)}${e.line ? `:${e.line}` : ''}`); }
+    for (const e of finding.evidence) { const href = safeLink(e.url, allowedHosts); lines.push(href && !report.demo ? `- [${md(e.path)}${e.line ? `:${e.line}` : ''}](${href.replaceAll('(', '%28').replaceAll(')', '%29')})` : `- ${md(e.path)}${e.line ? `:${e.line}` : ''}`); }
     lines.push('');
   }
   }

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { markdownReport, sarifReport, exportFilename } from '../src/export.mjs';
+import { markdownReport, sarifReport, exportFilename, safeLink } from '../src/export.mjs';
 import { demoReport } from '../src/demo.mjs';
 test('export escapes untrusted markup and parentheses in evidence URLs', () => {
   const report = { repository: { fullName: '<img src=x>', sha: 'a' }, categories: [], findings: [{ status: 'Needs attention', source: 'File inspection', title: '<script>bad</script>', detail: '[]()', action: 'hello', evidence: [{ path: 'a).md', url: 'https://github.com/a/b/blob/main/a).md' }] }], review: { state: 'not-run' }, limitations: [] };
@@ -43,4 +43,6 @@ test('export strips newlines in markdown tables, preserves fallback line numbers
   assert.equal(sarif.runs[0].results[0].locations[0].physicalLocation.region.startLine, 14);
   assert.equal(sarif.runs[0].results[1].level, 'warning');
   assert.equal(sarif.runs[0].results[2].level, 'note');
+  assert.equal(safeLink('https://github.corp.example.com/a/b', ['github.corp.example.com']), 'https://github.corp.example.com/a/b');
+  assert.equal(safeLink('https://evil.test/a/b', ['github.corp.example.com']), '');
 });

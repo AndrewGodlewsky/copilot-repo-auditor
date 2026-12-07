@@ -19,10 +19,22 @@ async function api(path, data) {
   const result = await response.json(); if (!response.ok) throw new Error(result.error || 'Request failed.'); return result;
 }
 function error(message) { $('#error').textContent = message; $('#error').hidden = !message; }
+function allowedHostsForReport(report) {
+  const hosts = new Set(['github.com', ...(state?.settings?.allowedGitHubHosts || [])]);
+  if (report?.repository?.host && report.repository.host !== 'local') hosts.add(report.repository.host.toLowerCase());
+  try {
+    if (report?.repository?.url) {
+      const u = new URL(report.repository.url);
+      if (u.protocol === 'https:' && !u.username && !u.password && !u.port) hosts.add(u.hostname.toLowerCase());
+    }
+  } catch {}
+  return hosts;
+}
 function evidence(finding) {
+  const allowed = allowedHostsForReport(state.report);
   return `<div class="evidence">${finding.evidence.map(e => {
     const label = escape(e.path + (e.line ? `:${e.line}` : ''));
-    let valid = false; try { const u = new URL(e.url); valid = u.protocol === 'https:' && u.hostname === 'github.com' && !u.username && !u.password; } catch {}
+    let valid = false; try { const u = new URL(e.url); valid = u.protocol === 'https:' && allowed.has(u.hostname.toLowerCase()) && !u.username && !u.password && !u.port; } catch {}
     return state.report.demo || !valid ? `<span>${label}</span>` : `<a href="${escape(e.url)}" target="_blank" rel="noopener noreferrer">${label}</a>`;
   }).join('')}</div>`;
 }

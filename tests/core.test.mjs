@@ -10,9 +10,12 @@ export const snapshot = (files = {}, extra = {}) => ({
   coverage: { treeComplete: true, skipped: [], limit: 40 },
   ci: { available: true, runs: [] }, capturedAt: '2026-12-05T12:00:00Z', ...extra,
 });
-test('accepts only root GitHub repository URLs without credentials or extra path', () => {
-  assert.deepEqual(parseRepository('https://github.com/owner/repo.git/'), { owner: 'owner', repo: 'repo' });
-  for (const url of ['https://evil.test/a/b', 'https://github.com/a/b/tree/main', 'https://user:pass@github.com/a/b', 'file:///a/b', 'https://github.com/a/b?q=x', 'https://github.com/a/..', 'https://github.com/a/b#x']) assert.throws(() => parseRepository(url));
+test('accepts GitHub root/tree URLs, owner/repo shorthand, and configured GHES hosts while rejecting unsafe URLs', () => {
+  assert.deepEqual(parseRepository('https://github.com/owner/repo.git/'), { host: 'github.com', owner: 'owner', repo: 'repo', branch: null, subpath: '', treePath: '' });
+  assert.deepEqual(parseRepository('owner/repo'), { host: 'github.com', owner: 'owner', repo: 'repo', branch: null, subpath: '', treePath: '' });
+  assert.deepEqual(parseRepository('github.com/owner/repo/tree/feature/packages/web'), { host: 'github.com', owner: 'owner', repo: 'repo', branch: 'feature', subpath: 'packages/web', treePath: 'feature/packages/web' });
+  assert.deepEqual(parseRepository('https://github.corp.example.com/org/app', { allowedHosts: ['github.corp.example.com'] }), { host: 'github.corp.example.com', owner: 'org', repo: 'app', branch: null, subpath: '', treePath: '' });
+  for (const url of ['https://evil.test/a/b', 'https://github.com/a/b/blob/main/README.md', 'https://github.com/a/b/tree/main/../etc', 'https://user:pass@github.com/a/b', 'file:///a/b', 'https://github.com/a/b?q=x', 'https://github.com/a/..', 'https://github.com/a/b#x']) assert.throws(() => parseRepository(url), url);
 });
 test('empty complete repo needs instructions but does not invent test failures', () => {
   const report = auditSnapshot(snapshot());

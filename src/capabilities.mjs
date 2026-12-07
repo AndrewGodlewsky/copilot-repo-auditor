@@ -151,7 +151,7 @@ export function inspectCapabilities(snapshot) {
   const paths = snapshot.entries.filter(inspectableEntry).map(e => e.path), treeComplete = snapshot.coverage?.treeComplete === true;
   const files = snapshot.files.filter(file => paths.includes(file.path)), byPath = new Map(files.map(file => [file.path, file]));
   const matching = pattern => paths.filter(path => pattern.test(path));
-  const ref = (file, line = 1) => ({ path: typeof file === 'string' ? file : file.path, line, url: `${snapshot.repository.url}/blob/${snapshot.repository.sha}/${(typeof file === 'string' ? file : file.path).split('/').map(encodeURIComponent).join('/')}#L${line}` });
+  const ref = (file, line = 1) => ({ path: typeof file === 'string' ? file : file.path, line, url: snapshot.repository.url ? `${snapshot.repository.url}/blob/${snapshot.repository.sha}/${(typeof file === 'string' ? file : file.path).split('/').map(encodeURIComponent).join('/')}#L${line}` : '' });
   const matchRef = (file, expression) => { const match = expression.exec(file.content); return ref(file, match ? lineAt(file, match.index) : 1); };
   const complete = path => byPath.has(path) && !byPath.get(path).truncated;
   const json = file => { try { const data = JSON.parse(file.content); return data && typeof data === 'object' && !Array.isArray(data) ? data : null; } catch { return null; } };

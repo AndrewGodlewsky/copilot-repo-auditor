@@ -5,7 +5,7 @@ import { inspectReadiness } from './readiness.mjs';
 import { redactSecrets } from './secrets.mjs';
 export const CATEGORY_NAMES = { instructions: 'Agent instructions', context: 'Project context', setup: 'Development setup', validation: 'Tests & feedback', boundaries: 'Change guidance' };
 export function fileEvidence(snapshot, path, line = 1) {
-  return { path, line, url: `${snapshot.repository.url}/blob/${snapshot.repository.sha}/${path.split('/').map(encodeURIComponent).join('/')}#L${line}` };
+  return { path, line, url: snapshot.repository.url ? `${snapshot.repository.url}/blob/${snapshot.repository.sha}/${path.split('/').map(encodeURIComponent).join('/')}#L${line}` : '' };
 }
 export function auditSnapshot(snapshot) {
   const paths = snapshot.entries.filter(inspectableEntry).map(e => e.path);

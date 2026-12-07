@@ -3,6 +3,7 @@ import { writeFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { collectRepository } from '../src/github.mjs';
+import { isLocalRepositoryTarget, collectLocalRepository } from '../src/local-collector.mjs';
 import { auditSnapshot } from '../src/audit.mjs';
 import { markdownReport, sarifReport } from '../src/export.mjs';
 import { htmlReport } from '../src/html-report.mjs';
@@ -81,7 +82,8 @@ export async function runAuditCli(argv, { collect = collectRepository, audit = a
   }
   if (options.help) { stdout(USAGE); return 0; }
   try {
-    const snapshot = await collect(options.url, { depth: options.depth, progress: options.quiet ? () => {} : message => stderr(message) });
+    const collector = collect === collectRepository && isLocalRepositoryTarget(options.url) ? collectLocalRepository : collect;
+    const snapshot = await collector(options.url, { depth: options.depth, progress: options.quiet ? () => {} : message => stderr(message) });
     const report = audit(snapshot);
     const rendered = formatReport(report, options.format);
     if (options.output) await write(options.output, rendered);

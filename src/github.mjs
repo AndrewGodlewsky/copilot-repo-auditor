@@ -7,13 +7,47 @@ import { patterns } from './patterns.mjs';
 export { patterns };
 const exec = promisify(execFile);
 export const LIMITS = Object.freeze({ files: 60, fileBytes: 128 * 1024, lockFileBytes: 5 * 1024 * 1024, excerptChars: 8000, treeEntries: 100000 });
-export function parseRepository(value) {
-  if (typeof value !== 'string' || value.length > 300) throw new Error('Enter a GitHub repository URL: https://github.com/owner/repository');
-  const match = /^https:\/\/github\.com\/([a-z0-9](?:[a-z0-9-]{0,38}))\/([a-z0-9_.-]+?)\/?$/i.exec(value.trim());
-  if (!match) throw new Error('Use a repository root URL on https://github.com, without a branch, query, or fragment.');
-  const repo = match[2].replace(/\.git$/, '');
+export function parseRepository(value, { allowedHosts = [] } = {}) {
+  if (typeof value !== 'string' || value.length > 300) throw new Error('Enter a GitHub repository URL (https://github.com/owner/repository) or owner/repository.');
+  const trimmed = value.trim();
+  if (!trimmed || /[\s?#\\]/.test(trimmed)) throw new Error('Use a GitHub repository URL or owner/repository without query strings, fragments, or spaces.');
+  const rawPathCheck = trimmed.replace(/^[a-z][a-z0-9+.-]*:\/\/[^/]*/i, '');
+  if (/(?:^|\/)\.\.?(?:\/|$)/.test(rawPathCheck)) throw new Error('Invalid path segment in repository URL.');
+  const allowed = new Set(['github.com', ...allowedHosts.map(h => String(h || '').trim().toLowerCase()).filter(Boolean)]);
+  let host = 'github.com', pathPart = '';
+  const shorthand = /^([a-z0-9](?:[a-z0-9-]{0,38}))\/([a-z0-9_.-]+?)\/?$/i.exec(trimmed);
+  if (shorthand) {
+    pathPart = `${shorthand[1]}/${shorthand[2]}`;
+  } else {
+    let rawUrl = trimmed;
+    if (!/^[a-z][a-z0-9+.-]*:\/\//i.test(rawUrl)) rawUrl = `https://${rawUrl}`;
+    let parsed;
+    try { parsed = new URL(rawUrl); } catch { throw new Error('Use a repository URL on https://github.com (or an allowed GitHub Enterprise host) without credentials.'); }
+    if (parsed.protocol !== 'https:' || parsed.username || parsed.password || parsed.port || parsed.search || parsed.hash) {
+      throw new Error('Use an https:// GitHub repository URL without credentials, ports, query strings, or fragments.');
+    }
+    host = parsed.hostname.toLowerCase();
+    if (!allowed.has(host)) throw new Error(`Host "${host}" is not allowed. Use github.com or add your GitHub Enterprise host in Settings.`);
+    pathPart = parsed.pathname.replace(/^\/+|\/+$/g, '');
+  }
+  const segments = pathPart.split('/');
+  if (segments.length < 2) throw new Error('Enter a GitHub repository URL: https://github.com/owner/repository');
+  const [owner, rawRepo, ...rest] = segments;
+  if (!/^[a-z0-9](?:[a-z0-9-]{0,38})$/i.test(owner) || !/^[a-z0-9_.-]+$/i.test(rawRepo)) throw new Error('Invalid repository owner or name.');
+  const repo = rawRepo.replace(/\.git$/, '');
   if (!repo || repo === '.' || repo === '..') throw new Error('Invalid repository name.');
-  return { owner: match[1], repo };
+  let branch = null, subpath = '', treePath = '';
+  if (rest.length > 0) {
+    if (rest[0] !== 'tree' || rest.length < 2) throw new Error('Only repository root URLs or /tree/<branch>[/<subpath>] URLs are supported.');
+    const treeSegments = rest.slice(1);
+    if (treeSegments.some(seg => !seg || seg === '.' || seg === '..' || /[\x00-\x1f\x7f\\]/.test(seg))) {
+      throw new Error('Invalid branch or subpath in repository URL.');
+    }
+    branch = treeSegments[0];
+    subpath = treeSegments.slice(1).join('/');
+    treePath = treeSegments.join('/');
+  }
+  return { host, owner, repo, branch, subpath, treePath };
 }
 export function inspectableEntry(entry) {
   return entry.type === 'blob' && entry.mode !== '120000' &&
@@ -25,8 +59,8 @@ export function inspectableEntry(entry) {
     !/(^|\/)(\.npmrc|\.pypirc|\.netrc|\.envrc|id_(?:rsa|ed25519|dsa|ecdsa)(?:\.pub)?|kubeconfig)$/i.test(entry.path) &&
     !/(^|\/)\.env(?!\.(example|sample|template)$)/i.test(entry.path);
 }
-const FILE_GROUPS = ['Agent instructions', 'READMEs', 'Build and dependencies', 'CI workflows', 'Project documentation', 'Tests', 'Environment examples', 'Source code', 'Quality configuration'];
-const fileRank = path => patterns.binaryAsset.test(path) ? 99 : patterns.instructions.test(path) ? 0 : patterns.readme.test(path) ? 1 : patterns.manifest.test(path) || patterns.lock.test(path) || /(^|\/)(\.tool-versions|mise\.toml)$/.test(path) ? 2 : patterns.workflow.test(path) || patterns.externalCI.test(path) ? 3 : patterns.context.test(path) ? 4 : patterns.tests.test(path) ? 5 : /(^|\/)\.env\.(example|sample|template)$/.test(path) ? 6 : patterns.qualityConfig.test(path) ? 8 : /\.(?:[cm]?[jt]sx?|py|go|rs|java|kt|cs|rb|php|swift|cpp|cc|cxx|c|h)$/i.test(path) && !/(^|\/)(docs|examples|fixtures|testdata)(\/|$)/i.test(path) ? 7 : 99;
+export const FILE_GROUPS = ['Agent instructions', 'READMEs', 'Build and dependencies', 'CI workflows', 'Project documentation', 'Tests', 'Environment examples', 'Source code', 'Quality configuration'];
+export const fileRank = path => patterns.binaryAsset.test(path) ? 99 : patterns.instructions.test(path) ? 0 : patterns.readme.test(path) ? 1 : patterns.manifest.test(path) || patterns.lock.test(path) || /(^|\/)(\.tool-versions|mise\.toml)$/.test(path) ? 2 : patterns.workflow.test(path) || patterns.externalCI.test(path) ? 3 : patterns.context.test(path) ? 4 : patterns.tests.test(path) ? 5 : /(^|\/)\.env\.(example|sample|template)$/.test(path) ? 6 : patterns.qualityConfig.test(path) ? 8 : /\.(?:[cm]?[jt]sx?|py|go|rs|java|kt|cs|rb|php|swift|cpp|cc|cxx|c|h)$/i.test(path) && !/(^|\/)(docs|examples|fixtures|testdata)(\/|$)/i.test(path) ? 7 : 99;
 function interleave(groups, limit) {
   const result = [];
   for (let round = 0; result.length < limit; round++) {
@@ -83,16 +117,18 @@ function execWithStdin(command, args, stdinText, { timeout = 25000, maxBuffer = 
     child.stdin.end(stdinText);
   });
 }
-export async function createGitHubRequest(signal) {
+export async function createGitHubRequest(signal, host = 'github.com') {
   let authenticated = false;
-  try { await exec('gh', ['auth', 'status', '--hostname', 'github.com'], { timeout: 10000, windowsHide: true, signal }); authenticated = true; } catch { signal?.throwIfAborted(); }
+  try { await exec('gh', ['auth', 'status', '--hostname', host], { timeout: 10000, windowsHide: true, signal }); authenticated = true; } catch { signal?.throwIfAborted(); }
+  const apiOrigin = host === 'github.com' ? 'https://api.github.com' : `https://${host}`;
+  const apiBase = host === 'github.com' ? 'https://api.github.com' : `https://${host}/api/v3`;
   const request = async path => {
     signal?.throwIfAborted();
     if (!path.startsWith('/repos/')) throw new Error('Unsupported GitHub API path.');
     if (authenticated) {
       for (let attempt = 0; ; attempt++) {
         try {
-          const { stdout } = await exec('gh', ['api', '--hostname', 'github.com', '-H', 'Accept: application/vnd.github+json', path], { timeout: 25000, maxBuffer: 20 * 1024 * 1024, windowsHide: true, signal });
+          const { stdout } = await exec('gh', ['api', '--hostname', host, '-H', 'Accept: application/vnd.github+json', path], { timeout: 25000, maxBuffer: 20 * 1024 * 1024, windowsHide: true, signal });
           return JSON.parse(stdout);
         } catch (error) {
           signal?.throwIfAborted();
@@ -103,13 +139,13 @@ export async function createGitHubRequest(signal) {
       }
     }
     for (let attempt = 0; ; attempt++) {
-      let targetUrl = `https://api.github.com${path}`, response;
+      let targetUrl = `${apiBase}${path}`, response;
       for (let hops = 0; hops < 4; hops++) {
         response = await fetch(targetUrl, { headers: { Accept: 'application/vnd.github+json', 'User-Agent': 'copilot-repo-auditor' }, redirect: 'manual', signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(25000)]) : AbortSignal.timeout(25000) });
         if (response.status >= 300 && response.status < 400) {
           const location = response.headers.get('location');
           const next = location ? new URL(location, targetUrl) : null;
-          if (!next || next.origin !== 'https://api.github.com' || !/^\/(?:repos|repositories)\//.test(next.pathname)) throw apiError(response.status);
+          if (!next || next.origin !== apiOrigin || !/^\/(?:api\/v3\/)?(?:repos|repositories)\//.test(next.pathname)) throw apiError(response.status);
           targetUrl = next.href; continue;
         }
         break;
@@ -130,7 +166,7 @@ export async function createGitHubRequest(signal) {
     request.graphql = async (query, variables) => {
       signal?.throwIfAborted();
       try {
-        const { stdout } = await execWithStdin('gh', ['api', '--hostname', 'github.com', 'graphql', '--input', '-'], JSON.stringify({ query, variables }), { timeout: 25000, maxBuffer: 20 * 1024 * 1024, signal });
+        const { stdout } = await execWithStdin('gh', ['api', '--hostname', host, 'graphql', '--input', '-'], JSON.stringify({ query, variables }), { timeout: 25000, maxBuffer: 20 * 1024 * 1024, signal });
         const parsed = JSON.parse(stdout);
         if (Array.isArray(parsed?.errors) && parsed.errors.length && !parsed?.data) throw Object.assign(new Error(parsed.errors[0]?.message || 'GraphQL error'), { status: parsed.errors.some(e => e.type === 'RATE_LIMITED' || e.type === 'FORBIDDEN') ? 403 : 500 });
         return parsed;
@@ -145,26 +181,38 @@ export async function createGitHubRequest(signal) {
   request.getIdentity = async () => {
     if (!authenticated) return null;
     try {
-      const { stdout } = await exec('gh', ['api', '--hostname', 'github.com', 'user'], { timeout: 10000, maxBuffer: 1024 * 1024, windowsHide: true, signal });
-      const user = JSON.parse(stdout); return typeof user.login === 'string' ? { isAuthenticated: true, login: user.login, host: 'github.com' } : null;
+      const { stdout } = await exec('gh', ['api', '--hostname', host, 'user'], { timeout: 10000, maxBuffer: 1024 * 1024, windowsHide: true, signal });
+      const user = JSON.parse(stdout); return typeof user.login === 'string' ? { isAuthenticated: true, login: user.login, host } : null;
     } catch { signal?.throwIfAborted(); return null; }
   };
   request.identity = await request.getIdentity();
   return request;
 }
-export async function collectRepository(url, { request, signal, progress = () => {}, depth = 'standard', cache } = {}) {
+export async function collectRepository(url, { request, signal, progress = () => {}, depth = 'standard', cache, allowedHosts = [] } = {}) {
   if (!Object.hasOwn(INSPECTION_DEPTHS, depth)) throw new Error('Choose Standard or Deep file inspection.');
-  const { owner, repo } = parseRepository(url);
-  request ??= await createGitHubRequest(signal);
+  const { host, owner, repo, branch, subpath, treePath } = parseRepository(url, { allowedHosts });
+  request ??= await createGitHubRequest(signal, host);
   const base = `/repos/${owner}/${repo}`;
-  progress('Resolving repository and default branch');
+  progress(branch ? `Resolving repository and ref ${branch}` : 'Resolving repository and default branch');
   const metadata = await request(base);
-  if (typeof metadata?.default_branch !== 'string' || !metadata.default_branch) throw new Error('GitHub did not return a usable commit. Empty repositories cannot be audited yet.');
-  const commit = await request(`${base}/commits/${encodeURIComponent(metadata.default_branch)}`);
+  if (!branch && (typeof metadata?.default_branch !== 'string' || !metadata.default_branch)) throw new Error('GitHub did not return a usable commit. Empty repositories cannot be audited yet.');
+  let targetBranch = branch || metadata.default_branch;
+  let effectiveSubpath = subpath;
+  let commit;
+  if (treePath && subpath) {
+    try {
+      commit = await request(`${base}/commits/${encodeURIComponent(treePath)}`);
+      targetBranch = treePath;
+      effectiveSubpath = '';
+    } catch {
+      signal?.throwIfAborted();
+    }
+  }
+  if (!commit) commit = await request(`${base}/commits/${encodeURIComponent(targetBranch)}`);
   if (!/^[a-f0-9]{40}$/.test(commit.sha)) throw new Error('GitHub did not return a usable commit. Empty repositories cannot be audited yet.');
-  const repository = { fullName: metadata.full_name, url: `https://github.com/${metadata.full_name}`, private: !!metadata.private, branch: metadata.default_branch, sha: commit.sha, access: request.access || 'Provided API client' };
+  const repository = { fullName: metadata.full_name, url: `https://${host}/${metadata.full_name}`, host, source: 'github', private: !!metadata.private, branch: targetBranch, ...(effectiveSubpath ? { subpath: effectiveSubpath } : {}), sha: commit.sha, access: request.access || 'Provided API client' };
   const cacheIdentity = repository.private ? request.identity?.login?.toLowerCase() : 'public';
-  const cacheKey = cache && cacheIdentity ? `${cacheIdentity}|${owner.toLowerCase()}/${repo.toLowerCase()}@${commit.sha}|${depth}` : '';
+  const cacheKey = cache && cacheIdentity ? `${cacheIdentity}|${host}|${owner.toLowerCase()}/${repo.toLowerCase()}@${commit.sha}|${effectiveSubpath}|${depth}` : '';
   if (cacheKey && cache.has(cacheKey)) {
     const finalIdentity = repository.private ? await request.getIdentity?.() : request.identity;
     const identityCheck = compareAccounts(request.identity, finalIdentity, 'collector-recheck');
@@ -177,7 +225,8 @@ export async function collectRepository(url, { request, signal, progress = () =>
   progress('Reading the file tree at the selected commit');
   const tree = await request(`${base}/git/trees/${commit.sha}?recursive=1`);
   if (!Array.isArray(tree.tree)) throw new Error('GitHub returned an unreadable repository tree.');
-  const entries = tree.tree.slice(0, LIMITS.treeEntries);
+  const allEntries = tree.tree.slice(0, LIMITS.treeEntries);
+  const entries = effectiveSubpath ? allEntries.filter(entry => entry.path.startsWith(`${effectiveSubpath}/`) || (!entry.path.includes('/') && (patterns.instructions.test(entry.path) || patterns.manifest.test(entry.path) || patterns.lock.test(entry.path) || /(^|\/)(\.tool-versions|mise\.toml)$/.test(entry.path))) || patterns.workflow.test(entry.path) || patterns.externalCI.test(entry.path) || /^\.github\//.test(entry.path)) : allEntries;
   const plan = planInspection(entries, { depth }), selected = plan.selected, files = [], skipped = [];
   let done = 0, stoppedReason = '';
   const pushTextFile = (entry, original) => {

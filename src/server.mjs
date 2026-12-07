@@ -2,6 +2,7 @@ import { createServer } from 'node:http';
 import { randomBytes } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { collectRepository, parseRepository } from './github.mjs';
+import { isLocalRepositoryTarget, collectLocalRepository } from './local-collector.mjs';
 import { auditSnapshot } from './audit.mjs';
 import { listModels, prepareReview, applyReview, reviewCoverage, reviewWithCopilot, withVerifiedReviewSession } from './review.mjs';
 import { demoReport } from './demo.mjs';
@@ -44,9 +45,11 @@ export async function startServer({ parent, demo = false, collect = collectRepos
   async function audit(input, signal) {
     let stage = 'inspection';
     try {
-      const snapshot = await collect(input.url, { signal, depth: input.depth, cache: snapshotCache, progress: message => {
+      const useLocal = collect === collectRepository && isLocalRepositoryTarget(input.url);
+      const collectFn = useLocal ? collectLocalRepository : collect;
+      const snapshot = await collectFn(input.url, { signal, depth: input.depth, cache: snapshotCache, allowedHosts: state.settings.allowedGitHubHosts, progress: message => {
         state.message = message;
-        const next = message === 'Resolving repository and default branch' ? 'resolve' : message === 'Reading the file tree at the selected commit' ? 'tree' : /^Reading evidence files \(\d+\/\d+\)$/.test(message) ? 'files' : ['Checking GitHub Actions at the same commit', 'Reading available CI job and step evidence'].includes(message) ? 'ci' : 'inspection';
+        const next = message.startsWith('Resolving ') ? 'resolve' : message === 'Reading the file tree at the selected commit' || message === 'Listing local repository files' ? 'tree' : /^Reading (?:evidence|local) files \(\d+\/\d+\)$/.test(message) ? 'files' : ['Checking GitHub Actions at the same commit', 'Reading available CI job and step evidence'].includes(message) ? 'ci' : 'inspection';
         if (next !== stage) { stage = next; logs.record('audit.progress', { run, stage }); }
       } }); signal.throwIfAborted();
       setReport(auditSnapshot(snapshot));
@@ -259,7 +262,7 @@ export async function startServer({ parent, demo = false, collect = collectRepos
         input.depth ??= state.settings.inspectionDepth;
         if (!Object.hasOwn(INSPECTION_DEPTHS, input.depth)) return send(400, { error: 'Choose Standard or Deep file inspection.' });
         input.model ??= preferredModels(state.settings, state.models).audit;
-        parseRepository(input.url);
+        if (!isLocalRepositoryTarget(input.url)) parseRepository(input.url, { allowedHosts: state.settings.allowedGitHubHosts });
         if (input.ai && (!parent || !state.models.some(m => m.id === input.model))) return send(400, { error: 'Select an available Copilot model, or turn off AI review.' });
         if (closed) return send(503, { error: 'Canvas is closing.' });
         Object.assign(state, { report: null, phase: 'inspecting', runStartedAt: Date.now(), runIncludesAI: !!input.ai, error: '', message: 'Starting inspection', demo: false, history: { state: 'idle' } }); reportRevision++;

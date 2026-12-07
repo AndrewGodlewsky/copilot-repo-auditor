@@ -30,8 +30,16 @@ export function historyPath() {
   return join(base, 'copilot-repo-auditor', 'history');
 }
 
+function validRepoUrl(repo) {
+  if (repo?.source === 'local' && repo?.url === '') return true;
+  if (safeLink(repo?.url)) return true;
+  try {
+    const u = new URL(repo?.url);
+    return u.protocol === 'https:' && !u.username && !u.password && !u.port && u.hostname.includes('.') && !/^\d+(?:\.\d+){3}$/.test(u.hostname);
+  } catch { return false; }
+}
 function validateMetadata(value, id) {
-  if (value?.version !== 1 || value.id !== id || !ID.test(id) || typeof value.repository?.fullName !== 'string' || !value.repository.fullName || value.repository.fullName.length > 256 || !safeLink(value.repository.url) || typeof value.repository.sha !== 'string' || value.repository.sha.length > 64 || typeof value.repository.branch !== 'string' || value.repository.branch.length > 256 || typeof value.repository.private !== 'boolean' || !Number.isFinite(Date.parse(value.scannedAt)) || !Number.isFinite(Date.parse(value.savedAt)) || !Number.isInteger(value.score) || value.score < 0 || value.score > 100 || typeof value.band !== 'string' || value.band.length > 64 || typeof value.provisional !== 'boolean' || !states.has(value.reviewState)) throw new Error('Invalid saved report metadata.');
+  if (value?.version !== 1 || value.id !== id || !ID.test(id) || typeof value.repository?.fullName !== 'string' || !value.repository.fullName || value.repository.fullName.length > 256 || !validRepoUrl(value.repository) || typeof value.repository.sha !== 'string' || value.repository.sha.length > 64 || typeof value.repository.branch !== 'string' || value.repository.branch.length > 256 || typeof value.repository.private !== 'boolean' || !Number.isFinite(Date.parse(value.scannedAt)) || !Number.isFinite(Date.parse(value.savedAt)) || !Number.isInteger(value.score) || value.score < 0 || value.score > 100 || typeof value.band !== 'string' || value.band.length > 64 || typeof value.provisional !== 'boolean' || !states.has(value.reviewState)) throw new Error('Invalid saved report metadata.');
   if (value.rubricVersion !== undefined && (typeof value.rubricVersion !== 'string' || !/^[a-zA-Z0-9.+-]{1,64}$/.test(value.rubricVersion))) throw new Error('Invalid saved rubric version.');
   if (value.pluginVersion !== undefined && (typeof value.pluginVersion !== 'string' || value.pluginVersion.length > 64)) throw new Error('Invalid saved plugin version.');
   return value;
@@ -121,7 +129,7 @@ export function createHistoryStore(directory = historyPath(), options = {}) {
     async save(report) {
       if (report.demo || !states.has(report.review.state)) throw new Error('Only finished real audit reports can be saved.');
       const id = randomUUID(), destination = pathFor(id), staging = join(root, `.tmp-${id}`);
-      const metadata = validateMetadata({ version: 1, id, repository: { fullName: report.repository.fullName, url: report.repository.url, sha: report.repository.sha, branch: report.repository.branch, private: !!report.repository.private }, scannedAt: report.capturedAt, savedAt: new Date().toISOString(), score: report.score.value, band: report.score.band.label, provisional: report.score.provisional, reviewState: report.review.state, rubricVersion: report.rubricVersion || report.score.version, pluginVersion: VERSION }, id);
+      const metadata = validateMetadata({ version: 1, id, repository: { fullName: report.repository.fullName, url: report.repository.url || '', ...(report.repository.source ? { source: report.repository.source } : {}), sha: report.repository.sha, branch: report.repository.branch, private: !!report.repository.private }, scannedAt: report.capturedAt, savedAt: new Date().toISOString(), score: report.score.value, band: report.score.band.label, provisional: report.score.provisional, reviewState: report.review.state, rubricVersion: report.rubricVersion || report.score.version, pluginVersion: VERSION }, id);
       const html = htmlReport(report), json = JSON.stringify(metadata);
       if (Buffer.byteLength(html) > MAX_HTML_BYTES || Buffer.byteLength(json) > 8192) throw new Error('The report exceeds the local history size limit. Download the current report instead.');
       try {

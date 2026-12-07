@@ -1,5 +1,5 @@
 import { findingGroups, coverageHtml, scoreCalculation, scoreAdjustmentsHtml } from './report-view.mjs';
-import { safeLink } from './export.mjs';
+import { safeLink, reportAllowedHosts } from './export.mjs';
 import { assessmentLabel, assessmentReason, reviewIssueSummary, scoreUncertainty, scoreConfidence } from './assessment.mjs';
 import { VERSION } from './releases.mjs';
 
@@ -14,8 +14,9 @@ const styles = `
 `;
 
 export function htmlReport(report) {
+  const allowedHosts = reportAllowedHosts(report);
   const evidence = items => `<div class="evidence">${(items || []).map(e => {
-    const label = escape(e.path + (e.line ? `:${e.line}` : '')), url = safeLink(e.url);
+    const label = escape(e.path + (e.line ? `:${e.line}` : '')), url = safeLink(e.url, allowedHosts);
     return url && !report.demo ? `<a href="${escape(url)}" target="_blank" rel="noopener noreferrer">${label}</a>` : `<span>${label}</span>`;
   }).join('')}</div>`;
   const section = (id, title, content) => `<section id="${id}"><h2>${title}</h2>${content}</section>`;
