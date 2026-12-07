@@ -4,6 +4,12 @@ const labels = { complete: 'AI review complete', incomplete: 'AI review incomple
 const scanTime = value => new Date(value).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' });
 function repoLink(value) { try { const u = new URL(value); return u.protocol === 'https:' && u.hostname === 'github.com' && !u.username && !u.password ? u.href : ''; } catch { return ''; } }
 
+export const historyRubricLabel = entry => entry.rubricVersion ? `Rubric ${entry.rubricVersion}` : 'Rubric not recorded';
+export function historyComparison(entries) {
+  const versions = new Set(entries.map(entry => entry.rubricVersion).filter(Boolean));
+  return [versions.size > 1 && 'Scores from different rubric versions are not directly comparable; score sorting uses the saved numbers without normalizing them.', entries.some(entry => !entry.rubricVersion) && 'Some saved scans have no recorded rubric version. Their scores cannot be compared reliably with other scans.'].filter(Boolean).join(' ');
+}
+
 export function historyView(entries, { query = '', review = 'all', sort = 'newest' } = {}) {
   const newest = (a, b) => Date.parse(b.scannedAt) - Date.parse(a.scannedAt) || Date.parse(b.savedAt) - Date.parse(a.savedAt) || a.id.localeCompare(b.id);
   const ordered = [...entries].sort(newest), search = query.trim().toLowerCase();
@@ -15,7 +21,7 @@ export function historyView(entries, { query = '', review = 'all', sort = 'newes
 }
 
 export function setupHistory({ api, onChange, initialView }) {
-  const screen = $('#history-view'); let visible = false, loaded = false, entries = [], pending = '', deleting = false, generation = 0, revision = '';
+  const screen = $('#history-view'); let visible = false, loaded = false, entries = [], pending = '', deleting = false, generation = 0, revision = '', skipped = 0;
   let auditScroll = initialView?.auditScroll || { x: 0, y: 0 }, returnFocus = initialView?.returnFocus || 'history-open';
   const filters = () => ({ query: $('#history-search').value, review: $('#history-review').value, sort: $('#history-sort').value });
   $('#history-search').value = typeof initialView?.query === 'string' ? initialView.query.slice(0, 256) : '';
@@ -25,6 +31,8 @@ export function setupHistory({ api, onChange, initialView }) {
   const controls = loading => { $('#history-reload').disabled = loading || deleting; for (const id of ['history-search', 'history-review', 'history-sort', 'history-clear']) $(`#${id}`).disabled = deleting; $('#history-list').setAttribute('aria-busy', String(loading || deleting)); };
   function render() {
     const view = historyView(entries, filters());
+    const warning = [skipped ? `${skipped} saved report(s) could not be read. Other history remains available. Check the local history folder for damaged or incomplete files.` : '', historyComparison(view.matches)].filter(Boolean).join(' ');
+    $('#history-warning').textContent = warning; $('#history-warning').hidden = !warning;
     $('#history-overview').hidden = !loaded;
     $('#history-total').textContent = view.scans; $('#history-repos').textContent = view.repositories;
     $('#history-latest').textContent = view.latest ? scanTime(view.latest) : 'No scans yet';
@@ -33,7 +41,7 @@ export function setupHistory({ api, onChange, initialView }) {
     if (loaded) $('#history-load-status').textContent = `Showing ${view.matches.length} of ${entries.length} saved scans`;
     $('#history-list').innerHTML = view.matches.map(entry => {
       const href = repoLink(entry.repository.url), band = entry.score >= 75 ? 'strong' : entry.score >= 50 ? 'reasonable' : entry.score >= 25 ? 'limited' : 'unprepared';
-      return `<article class="history-card" data-history-id="${escape(entry.id)}"><div class="history-card-heading"><div class="history-repo"><span class="history-visibility">${entry.repository.private ? 'Private' : 'Public'} repository</span><h3>${href ? `<a href="${escape(href)}" target="_blank" rel="noopener noreferrer">${escape(entry.repository.fullName)}</a>` : escape(entry.repository.fullName)}</h3><p>${escape(entry.repository.branch)} · <code>${escape(entry.repository.sha.slice(0, 7))}</code></p></div><div class="history-score ${band}"><strong aria-label="${entry.score} out of 100">${entry.score}<span>/100</span></strong><span>${escape(entry.band)}</span>${entry.provisional ? '<small>Provisional</small>' : ''}</div></div><div class="history-card-meta"><time datetime="${escape(entry.scannedAt)}">${escape(scanTime(entry.scannedAt))}</time><span class="history-review ${escape(entry.reviewState)}">${escape(labels[entry.reviewState] || entry.reviewState)}</span></div><div class="history-actions"><a href="api/history/${encodeURIComponent(entry.id)}.html" download>Download HTML</a>${pending === entry.id ? `<div class="history-confirm"><span>Remove this saved report?</span><button type="button" data-history-confirm="${escape(entry.id)}" ${deleting ? 'disabled' : ''}>${deleting ? 'Removing…' : 'Remove report'}</button><button type="button" data-history-cancel ${deleting ? 'disabled' : ''}>Keep report</button></div>` : `<button type="button" class="text-button" data-history-remove="${escape(entry.id)}" ${deleting ? 'disabled' : ''}>Remove</button>`}</div></article>`;
+      return `<article class="history-card" data-history-id="${escape(entry.id)}"><div class="history-card-heading"><div class="history-repo"><span class="history-visibility">${entry.repository.private ? 'Private' : 'Public'} repository</span><h3>${href ? `<a href="${escape(href)}" target="_blank" rel="noopener noreferrer">${escape(entry.repository.fullName)}</a>` : escape(entry.repository.fullName)}</h3><p>${escape(entry.repository.branch)} · <code>${escape(entry.repository.sha.slice(0, 7))}</code></p></div><div class="history-score ${band}"><strong aria-label="${entry.score} out of 100">${entry.score}<span>/100</span></strong><span>${escape(entry.band)}</span>${entry.provisional ? '<small>Provisional</small>' : ''}</div></div><div class="history-card-meta"><span>${escape(historyRubricLabel(entry))}</span><time datetime="${escape(entry.scannedAt)}">${escape(scanTime(entry.scannedAt))}</time><span class="history-review ${escape(entry.reviewState)}">${escape(labels[entry.reviewState] || entry.reviewState)}</span></div><div class="history-actions"><a href="api/history/${encodeURIComponent(entry.id)}.html" download>Download HTML</a>${pending === entry.id ? `<div class="history-confirm"><span>Remove this saved report?</span><button type="button" data-history-confirm="${escape(entry.id)}" ${deleting ? 'disabled' : ''}>${deleting ? 'Removing…' : 'Remove report'}</button><button type="button" data-history-cancel ${deleting ? 'disabled' : ''}>Keep report</button></div>` : `<button type="button" class="text-button" data-history-remove="${escape(entry.id)}" ${deleting ? 'disabled' : ''}>Remove</button>`}</div></article>`;
     }).join('');
   }
   async function load() {
@@ -41,9 +49,7 @@ export function setupHistory({ api, onChange, initialView }) {
     try {
       const result = await api('history');
       if (current !== generation || !visible) return;
-      entries = result.entries; loaded = true;
-      $('#history-warning').textContent = result.skipped ? `${result.skipped} saved report(s) could not be read. Other history remains available. Check the local history folder for damaged or incomplete files.` : '';
-      $('#history-warning').hidden = !result.skipped;
+      entries = result.entries; skipped = result.skipped; loaded = true;
       if (!entries.some(entry => entry.id === pending)) pending = '';
       render();
     } catch (e) {

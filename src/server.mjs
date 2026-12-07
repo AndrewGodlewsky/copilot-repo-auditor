@@ -63,7 +63,7 @@ export async function startServer({ parent, demo = false, collect = collectRepos
             signal.throwIfAborted();
             failure = undefined;
             state.report.review = { ...state.report.review, state: 'running', model: input.model, attempts: attempt };
-            logs.record('review.prepared', { run, stage: 'review-preparation', model: input.model, attempt, promptChars: prepared.prompt.length, schemaChars: JSON.stringify(prepared.responseSchema).length, responseFormat: 'json-schema', filesSent: prepared.files.length, scoreRequested: prepared.scoreIds.length, checklistRequested: prepared.checklistIds.length });
+            logs.record('review.prepared', { run, stage: 'review-preparation', model: input.model, attempt, promptChars: prepared.prompt.length, schemaChars: JSON.stringify(prepared.responseSchema).length, responseFormat: 'json-schema', filesSent: prepared.files.length, scoreRequested: prepared.scoreIds.length, checklistRequested: prepared.checklistIds.length, riskRequested: prepared.riskIds.length });
             stage = 'review-request';
             const requestStarted = performance.now();
             const raw = await review(parent, input.model, prepared.prompt, { signal, privateRepository: snapshot.repository.private, sourceIdentity: snapshot.authIdentity, responseSchema: prepared.responseSchema, onDiagnostic: recordReview }); signal.throwIfAborted();
@@ -81,17 +81,17 @@ export async function startServer({ parent, demo = false, collect = collectRepos
             }
             for (const rejection of state.report.review.rejectedItems.slice(previousRejections)) if (!['response', 'json', 'structure'].includes(rejection.validation.section)) logs.record('review.item-rejected', { run, stage, model: input.model, attempt, code: rejection.code, error: rejection });
             const issues = reviewIssueSummary(state.report);
-            logs.record('review.validated', { run, stage, model: input.model, attempt, elapsedMs: Math.round(performance.now() - validationStarted), scoreReturned: state.report.review.scoreReturned, checklistReturned: state.report.review.checklistReturned, reviewState: state.report.review.state, rejectedCount: issues.rejectedCount, newRejectedCount: issues.rejectedCount - previousRejections, recoveredCount: issues.recoveredCount, unresolvedCount: issues.unresolvedCount });
+            logs.record('review.validated', { run, stage, model: input.model, attempt, elapsedMs: Math.round(performance.now() - validationStarted), scoreReturned: state.report.review.scoreReturned, checklistReturned: state.report.review.checklistReturned, riskReturned: state.report.review.riskReturned, reviewState: state.report.review.state, rejectedCount: issues.rejectedCount, newRejectedCount: issues.rejectedCount - previousRejections, recoveredCount: issues.recoveredCount, unresolvedCount: issues.unresolvedCount });
             state.report.review.attempts = attempt;
             if (state.report.review.state === 'complete') break;
             if (attempt === 1) {
-              logs.record('review.followup', { run, stage, model: input.model, attempt, scoreRequested: state.report.review.missingScoreChecks.length, checklistRequested: state.report.review.missingChecklistChecks.length });
+              logs.record('review.followup', { run, stage, model: input.model, attempt, scoreRequested: state.report.review.missingScoreChecks.length, checklistRequested: state.report.review.missingChecklistChecks.length, riskRequested: state.report.review.missingRiskChecks.length });
               state.message = 'Copilot is completing missing assessments; validated findings are available';
               stage = 'review-preparation';
-              const missing = [...state.report.review.missingScoreChecks, ...state.report.review.missingChecklistChecks];
+              const missing = [...state.report.review.missingScoreChecks, ...state.report.review.missingChecklistChecks, ...state.report.review.missingRiskChecks];
               const corrections = state.report.review.rejectedItems.filter(item => missing.includes(item.validation?.criterion) || item.validation?.index === undefined).map(item => ({ id: item.validation.criterion, section: item.validation.section, problem: item.message, invalidFields: item.validation.invalidFields }));
-              prepared = prepareReview(snapshot, { scoreIds: state.report.review.missingScoreChecks, checklistIds: state.report.review.missingChecklistChecks, followup: true, corrections });
-            } else logs.record('review.incomplete', { run, stage, model: input.model, attempt, scoreReturned: state.report.review.scoreReturned, checklistReturned: state.report.review.checklistReturned });
+              prepared = prepareReview(snapshot, { scoreIds: state.report.review.missingScoreChecks, checklistIds: state.report.review.missingChecklistChecks, riskIds: state.report.review.missingRiskChecks, followup: true, corrections, previousReport: state.report });
+            } else logs.record('review.incomplete', { run, stage, model: input.model, attempt, scoreReturned: state.report.review.scoreReturned, checklistReturned: state.report.review.checklistReturned, riskReturned: state.report.review.riskReturned });
           }
         } catch (error) {
           const details = failure?.error || diagnosticError(error, [...sensitive, prepared?.prompt]);
@@ -103,7 +103,11 @@ export async function startServer({ parent, demo = false, collect = collectRepos
       }
       const issues = reviewIssueSummary(state.report);
       state.phase = 'complete'; state.message = state.report.review.state === 'incomplete' ? 'Audit finished with missing AI assessments' : state.report.review.state === 'failed' ? 'Audit finished; AI review could not complete' : issues.unresolvedCount ? 'Audit complete; invalid AI items were excluded' : issues.recoveredCount ? 'Audit complete; AI answers recovered' : 'Audit complete';
+      logs.record('audit.score', { run, basePoints: state.report.score.baseEarned, deductionTotal: state.report.score.deductionTotal, ceiling: state.report.score.ceiling, ceilingReduction: state.report.score.ceilingReduction, finalScore: state.report.score.value, riskUnknownCount: state.report.score.riskUnknownCount });
+      for (const deduction of state.report.score.deductions) logs.record('audit.deduction', { run, criterion: deduction.causes[0], points: deduction.amount, offset: deduction.offset, attribution: deduction.attribution });
+      for (const limit of state.report.score.limits) logs.record('audit.score-limit', { run, criterion: limit.id, ceiling: limit.maximum });
       logs.record('audit.complete', { run, elapsedMs: Date.now() - state.runStartedAt, reviewState: state.report.review.state, unknownPoints: state.report.score.unknownPoints });
+      for (const risk of state.report.score.riskChecks.filter(r => r.status === 'unknown' || r.status === 'observed' && r.attribution === 'unclear')) logs.record('audit.risk-unassessed', { run, criterion: risk.id, assessmentSource: risk.reviewed ? 'ai-insufficient-evidence' : 'ai-answer-missing' });
       for (const check of state.report.score.checks.filter(c => c.status === 'unknown')) logs.record('audit.unassessed', { run, criterion: check.id, points: check.weight, assessmentSource: check.review ? check.reviewed ? 'ai-insufficient-evidence' : 'ai-answer-missing' : 'file-inspection' });
     } catch (error) {
       state.phase = signal.aborted ? 'cancelled' : 'error';

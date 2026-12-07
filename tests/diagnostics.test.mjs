@@ -21,6 +21,18 @@ test('diagnostics are bounded and only accept fixed messages and allowlisted met
   logs.clear(); assert.deepEqual(logs.snapshot().entries.map(e => e.event), ['logs.cleared']); assert.equal(logs.snapshot().dropped, 0);
 });
 const store = () => ({ load: async () => ({ settings: { ...DEFAULT_PREFERENCES }, warning: '' }), save: async value => value });
+test('score diagnostics preserve fractional arithmetic and bounded risk validation details', () => {
+  const logs = createDiagnostics();
+  logs.record('audit.score', { basePoints: 84.5, deductionTotal: 1, ceiling: 74, ceilingReduction: 9.5, finalScore: 74, riskUnknownCount: 2, rawPrompt: 'private' });
+  logs.record('audit.deduction', { criterion: 'stale-guidance', points: 1, offset: 4, attribution: 'supported' });
+  const entries = logs.snapshot().entries;
+  assert.equal(entries[0].basePoints, 84.5); assert.equal(entries[0].ceilingReduction, 9.5);
+  assert.equal(entries[0].riskUnknownCount, 2); assert.equal(entries[1].offset, 4);
+  assert.equal(JSON.stringify(entries).includes('private'), false);
+  const error = diagnosticError({ code:'REVIEW_RISK', message:'Invalid risk', validation:{section:'riskChecks',criterion:'stale-guidance',invalidFields:['corroboration','attribution'],raw:'private'} });
+  assert.equal(error.code,'REVIEW_RISK'); assert.equal(error.validation.section,'riskChecks');
+  assert.deepEqual(error.validation.invalidFields,['corroboration','attribution']);
+});
 const post = (server, route, body = {}, origin) => fetch(`${server.url}api/${route}`, { method: 'POST', headers: { 'Content-Type': 'application/json', ...(origin ? { Origin: origin } : {}) }, body: JSON.stringify(body) });
 const logsFor = async server => (await fetch(`${server.url}api/logs`)).json();
 async function settle(server) {

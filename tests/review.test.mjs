@@ -26,15 +26,15 @@ test('grounded rubric judgments update only fixed semantic checks, independently
   const scoreChecks = [{ id: 'instruction-quality', status: 'partial', reason: 'A concrete test command is given but no scope or conventions are shown.', citations: [{ path: 'AGENTS.md', line: 1 }] }];
   const initial = auditSnapshot(snapshot);
   const updated = applyReview(initial, prepareReview(snapshot), JSON.stringify({ ...valid, scoreChecks }), 'test');
-  assert.equal(updated.score.earned, initial.score.earned + 7.5);
-  assert.equal(updated.score.unknownPoints, initial.score.unknownPoints - 15);
+  assert.equal(updated.score.earned, initial.score.earned + 4);
+  assert.equal(updated.score.unknownPoints, initial.score.unknownPoints - 8);
   const repeatedFindings = applyReview(initial, prepareReview(snapshot), JSON.stringify({ ...valid, findings: [valid.findings[0], valid.findings[0]], scoreChecks }), 'test');
   assert.equal(updated.score.value, repeatedFindings.score.value);
 });
 test('rejects invented scoring checks, duplicate judgments, bad citations and arbitrary numbers', () => {
   const check = { id: 'instruction-quality', status: 'pass', reason: 'Accurate instructions.', citations: [{ path: 'AGENTS.md', line: 1 }] };
   const initial = auditSnapshot(snapshot);
-  for (const scoreChecks of [[{ ...check, id: 'ci-health' }], [check, { ...check, status: 'fail' }], [{ ...check, citations: [{ path: 'missing.md', line: 1 }] }], [{ ...check, status: 100 }], [null]]) {
+  for (const scoreChecks of [[{ ...check, id: 'invented-score' }], [check, { ...check, status: 'fail' }], [{ ...check, citations: [{ path: 'missing.md', line: 1 }] }], [{ ...check, status: 100 }], [null]]) {
     const report = applyReview(initial, prepareReview(snapshot), JSON.stringify({ ...valid, scoreChecks }), 'test');
     assert.equal(report.score.value, initial.score.value); assert.equal(report.review.scoreReturned, 0);
     assert.equal(report.review.rejectedItems.length, scoreChecks.length);
@@ -55,13 +55,14 @@ function runtimeFixture({ mismatch = false, stopFails = false, generateError, st
 }
 
 test('review sends the SDK response schema, including only requested follow-up IDs', async () => {
-  const prepared = prepareReview(snapshot, { scoreIds: ['instruction-quality'], checklistIds: [], followup: true });
+  const prepared = prepareReview(snapshot, { scoreIds: ['instruction-quality'], checklistIds: [], riskIds: [], followup: true });
   const f = runtimeFixture();
   await reviewWithCopilot(f.parent, 'test-model', prepared.prompt, { runtime: f.runtime, responseSchema: prepared.responseSchema });
   const schema = f.inspect().messages[0].responseSchema;
   assert.equal(schema.type, 'object'); assert.equal(schema.additionalProperties, false);
-  assert.deepEqual(schema.required, ['summary', 'scoreChecks', 'readinessChecks', 'findings']);
+  assert.deepEqual(schema.required, ['summary', 'scoreChecks', 'readinessChecks', 'findings', 'riskChecks']);
   assert.deepEqual(schema.properties.scoreChecks.items.properties.id.enum, ['instruction-quality']);
+  assert.equal(schema.properties.riskChecks.items.properties.id.enum, undefined);
   assert.ok(f.inspect().stopped);
 });
 

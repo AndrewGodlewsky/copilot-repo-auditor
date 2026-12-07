@@ -17,8 +17,8 @@ export function reviewIssueSummary(report) {
   const recoveredCount = issues.filter(item => {
     if (!(report.review.attempts > item.attempt) || item.validation?.reason === 'too-many' || item.validation?.invalidFields?.includes('id')) return false;
     const { section, criterion, index } = item.validation || {};
-    if (section === 'scoreChecks' || section === 'readinessChecks') {
-      const checks = section === 'scoreChecks' ? report.score.checks.filter(c => c.review) : report.readiness.checks.map(c => ({ id: c.id, ...c.assessment }));
+    if (section === 'scoreChecks' || section === 'readinessChecks' || section === 'riskChecks') {
+      const checks = section === 'scoreChecks' ? report.score.checks.filter(c => c.review) : section === 'riskChecks' ? report.score.riskChecks || [] : report.readiness.checks.map(c => ({ id: c.id, ...c.assessment }));
       return criterion ? checks.some(c => c.id === criterion && c.reviewed) : index === undefined && checks.length > 0 && checks.every(c => c.reviewed);
     }
     return ['response', 'json', 'structure'].includes(section) && report.review.state === 'complete';
@@ -28,7 +28,7 @@ export function reviewIssueSummary(report) {
   const detail = !issues.length ? '' : [
     recoveredCount ? `${recoveredCount} earlier response issue(s) were replaced by valid answers during the automatic follow-up.` : '',
     unresolvedCount ? `${unresolvedCount} response issue(s) remain excluded; validated results were retained.` : '',
-    report.review.state === 'complete' ? 'All requested scoring and checklist answers were received. Answers may still identify insufficient evidence.' : report.review.state === 'running' ? 'Missing answers are being requested; the review is still running.' : 'Some requested answers are still missing.',
+    report.review.state === 'complete' ? `All requested scoring${report.score?.riskChecks ? ', checklist, and risk' : ' and checklist'} answers were received. Answers may still identify insufficient evidence.` : report.review.state === 'running' ? 'Missing answers are being requested; the review is still running.' : 'Some requested answers are still missing.',
     'The diagnostic history remains in Show Logs and exported reports.',
   ].filter(Boolean).join(' ');
   return { rejectedCount: issues.length, recoveredCount, unresolvedCount, title, detail };
@@ -36,9 +36,17 @@ export function reviewIssueSummary(report) {
 
 export function scoreUncertainty(report) {
   const unknown = report.score.checks.filter(c => c.status === 'unknown');
-  if (!unknown.length) return '';
   const pending = unknown.filter(c => c.review && !c.reviewed).reduce((n, c) => n + c.weight, 0);
   const inspected = unknown.filter(c => !c.review).reduce((n, c) => n + c.weight, 0);
   const reviewed = unknown.filter(c => c.review && c.reviewed).reduce((n, c) => n + c.weight, 0);
-  return [pending && `${pending} points await AI answers.`, inspected && `${inspected} points need more file or CI evidence.`, reviewed && `${reviewed} points were reviewed by AI but the evidence was insufficient.`].filter(Boolean).join(' ');
+  const risks = report.score.riskChecks?.filter(c => c.status === 'unknown') || [];
+  const missingRisks = risks.filter(c => !c.reviewed).length, reviewedRisks = risks.length - missingRisks;
+  const unclear = report.score.deductions?.some(d => d.attribution === 'unclear');
+  return [pending && `${pending} points await AI answers.`, inspected && `${inspected} points need more file or CI evidence.`, reviewed && `${reviewed} points were reviewed by AI but the evidence was insufficient.`, missingRisks && `${missingRisks} risk question(s) await AI answers.`, reviewedRisks && `${reviewedRisks} risk question(s) were reviewed but need more evidence.`, unclear && 'Score attribution remains unresolved for observed concerns; they add no extra deduction.', (report.score.riskUnknownCount || risks.length) && 'Unknown risks cause no deduction or readiness limit; they keep the score provisional.'].filter(Boolean).join(' ');
+}
+
+export function scoreConfidence(score) {
+  if (!score.provisional) return score.riskChecks ? 'All scoring and risk checks assessed' : 'All scoring checks assessed';
+  const unknownRisks = score.riskUnknownCount ?? score.riskChecks?.filter(c => c.status === 'unknown').length ?? 0;
+  return [score.unknownPoints > 0 && `${score.unknownPoints} points not yet assessed`, unknownRisks > 0 && `${unknownRisks} risk question(s) unresolved`].filter(Boolean).join('; ') || 'Evidence remains incomplete';
 }

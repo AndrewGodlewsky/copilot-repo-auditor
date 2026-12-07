@@ -18,8 +18,11 @@ export function auditSnapshot(snapshot) {
     findings.push(finding); return finding;
   }
   function category(id, status, summary) { categories.push({ id, name: CATEGORY_NAMES[id], status, summary }); }
+  const score = scoreSnapshot(snapshot);
   const instructions = match(patterns.instructions), knownInstructions = instructions.filter(p => read(p) !== undefined);
-  if (!instructions.length) {
+  if (!instructions.length && score.checks.find(c => c.id === 'instruction-entry').status === 'pass') {
+    category('instructions', 'Unknown', 'Operational guidance is available in project documentation; content quality requires review.');
+  } else if (!instructions.length) {
     const status = complete ? 'Needs attention' : 'Unknown';
     category('instructions', status, complete ? 'No recognized agent instruction file was found.' : 'The partial tree cannot establish which instructions exist.');
     add('instructions', status, complete ? 'Give agents the project-specific essentials' : 'Instruction discovery is incomplete', 'Recognized formats include AGENTS.md, Copilot instructions, CLAUDE.md, GEMINI.md, and Cursor rules. A README can still contain useful guidance.', 'Document the verified setup and validation commands, plus conventions that are not obvious from the code.');
@@ -45,7 +48,7 @@ export function auditSnapshot(snapshot) {
   const boundaries = paths.filter(p => /(^|\/)(CONTRIBUTING[^/]*|CODEOWNERS|\.editorconfig)$|(^|\/)(eslint|biome|ruff|\.prettier)/i.test(p));
   category('boundaries', 'Unknown', `${boundaries.length} contribution or convention file(s) found; change constraints need content review.`);
   add('boundaries', 'Unknown', 'Make important change boundaries explicit', 'Generated files, migrations, compatibility requirements, and test conventions can require project-specific guidance.', 'Document applicable constraints and link existing formatting/lint checks instead of duplicating their rules.', boundaries);
-  const limitations = ['Read-only inspection: repository code, setup commands, and tests were not executed.', 'A bounded file sample cannot establish complete test coverage, instruction quality, or future agent success.', 'CI evidence includes GitHub Actions only, at the inspected commit. External CI and branch protections are not assessed.'];
+  const limitations = ['Read-only inspection: repository code, setup commands, and tests were not executed.', 'A bounded file sample cannot establish complete test coverage, instruction quality, or future agent success.', 'CI evidence includes GitHub Actions only, at the inspected commit. External CI execution and branch protections are not collected; supplied alternative CI configuration can receive content review.'];
   if (!complete) limitations.push('File discovery is partial: GitHub or the tree-size cap omitted entries. Missing files cannot be treated as absent.');
   if (snapshot.coverage.notSelected) limitations.push(`${snapshot.coverage.notSelected} eligible files were outside this inspection sample. A larger repository is not fully assessed by this scan.`);
   if (snapshot.coverage.oversizedFiles) limitations.push(`${snapshot.coverage.oversizedFiles} relevant files exceeded the 128 KiB per-file read limit.`);
@@ -55,5 +58,5 @@ export function auditSnapshot(snapshot) {
   if (!snapshot.ci.available) limitations.push(snapshot.ci.reason || 'CI evidence unavailable.');
   if (snapshot.ci.partial) limitations.push('Only the first 30 matching workflow runs were available; other workflows may be omitted.');
   limitations.push('File and configuration cues are not proof of quality. Test declaration markers are not executed counts; CI step timing is not necessarily test runtime. Historical flakiness, CI test artifacts, and required branch rules were not collected.');
-  return { schemaVersion: 7, rubricVersion: RUBRIC_VERSION, score: scoreSnapshot(snapshot), readiness: inspectReadiness(snapshot), contextInventory: inventoryAgentText(snapshot), repository: snapshot.repository, capturedAt: snapshot.capturedAt, categories, findings, coverage: { ...snapshot.coverage, filesRead: snapshot.files.length, treeEntries: snapshot.entries.length, inspectedFiles: snapshot.files.map(f => ({ path: f.path, chars: f.content.length, truncated: f.truncated })) }, limitations, review: { state: 'not-run' } };
+  return { schemaVersion: 8, rubricVersion: RUBRIC_VERSION, score, readiness: inspectReadiness(snapshot), contextInventory: inventoryAgentText(snapshot), repository: snapshot.repository, capturedAt: snapshot.capturedAt, categories, findings, coverage: { ...snapshot.coverage, filesRead: snapshot.files.length, treeEntries: snapshot.entries.length, inspectedFiles: snapshot.files.map(f => ({ path: f.path, chars: f.content.length, truncated: f.truncated })) }, limitations, review: { state: 'not-run' } };
 }

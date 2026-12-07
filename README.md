@@ -199,19 +199,38 @@ Read the score as evidence that the repository supports effective AI development
 
 | Area | Maximum points | What contributes |
 | --- | ---: | --- |
-| Agent instructions | 20 | Discoverable instructions; accurate, scoped, actionable guidance |
-| Project context | 15 | An overview; useful architecture and domain context |
-| Development setup | 20 | Manifests, runtime versions, lockfiles, setup commands, environment/service guidance |
-| Tests and feedback | 30 | Test files and commands, static checks, CI configuration/results, meaningful behavioral assertions |
-| Change guidance | 15 | Coding/test conventions, important change constraints, contribution workflow |
+| Agent instructions | 10 | Discoverable instructions; accurate, scoped, actionable guidance |
+| Project context | 10 | An overview; useful architecture and domain context |
+| Development setup | 30 | Manifests, runtime versions, lockfiles, setup commands, environment/service guidance |
+| Tests and feedback | 40 | Test files and commands, static checks, CI configuration/results, meaningful behavioral assertions |
+| Change guidance | 10 | Coding/test conventions, important change constraints, contribution workflow |
 
 Each check earns full points when met, half when partially met, and zero when not met. **Not assessed** also earns zero, but is explicitly distinguished from a failure. The total is rounded once to a whole number. Duplicate instruction files and additional AI findings cannot earn extra points.
 
-The 12 structural checks can earn at most **45 points**. Six content-quality checks account for the other **55 points**, using Copilot's cited judgments against fixed criteria. Copilot cannot invent weights or choose the final number. This prevents file presence alone from producing a high readiness score.
+Rubric **0.4.0** puts 70 points on setup and feedback. The 12 structural capabilities can earn at most **52 points**. Six content-quality checks account for the other **48 points**, using Copilot's cited judgments against fixed criteria. Copilot cannot invent weights or choose the final number. This prevents file presence alone from producing a high readiness score.
 
-File-only or incomplete reports show **Provisional score** and the number of points not yet assessed. A low provisional score means limited demonstrated readiness, not proof that the unseen parts of the repository are poor. Compare scores only with similar inspection coverage and the same rubric version. A failing CI check is flagged next to the score even if the total is high.
+File-only or incomplete reports show **Provisional score** and the number of points not yet assessed. A low provisional score means limited demonstrated readiness, not proof that the unseen parts of the repository are poor. Compare scores only with similar inspection coverage and the same rubric version. Only associated validation-step evidence establishes CI-health points; an unrelated failed deployment cannot lower that check or trigger a validation limit.
 
 This first scoring rubric targets software repositories and the supported discovery conventions. Documentation-only projects, unusual layouts, and external CI may require interpreting individual checks rather than relying on the headline number. See the [full scoring rubric and limits](docs/methodology.md).
+
+### Harmful practices and readiness limits
+
+The score starts with 100 available base points. Copilot also reviews **nine risk questions**: stale commands, conflicting authoritative guidance, obsolete examples presented as canonical, instructions to edit generated output, verification bypasses, validation that conceals failure, materially wrong authoritative directions, blocked primary setup, and untrustworthy primary validation.
+
+An observed risk needs an actionable directive or mechanism, separate corroborating configuration or contract evidence, a specific scope, and attribution to an allowed scoring check. Mere words such as `skip` or `continue-on-error`, old or long documents, archived examples, justified platform exceptions, and missing optional tools do not qualify.
+
+- Minor harmful guidance has a **5-point severity**; bypasses, concealed failures, and materially wrong directions have **10-point severity**. Severity is not automatically subtracted. Points already lost for that cause are credited first; overlapping causes merge and take the highest severity. Additional deductions total at most **20 points**.
+- Example: instruction quality is partially met, losing 4 of its 8 points because of a supported stale directive. Its 5-point severity adds only **1 extra deducted point**. If attribution is unclear, there is no additional deduction.
+- The final score has a **49 maximum** only for supported blocked primary setup or primary validation that conceals failure without a trustworthy alternative. Setup requires a deterministically established missing script or unconditional failure. Validation requires corroborated false validation and a failed test-command check.
+- A **74 maximum** applies to supported material authoritative misdirection, or confirmed absence of all three behavioral-feedback capabilities: test cases, a test command, and meaningful tests. Unknown checks cannot establish these limits. Only the strictest supported maximum applies.
+
+Formula: **round(min(readiness maximum, max(0, base points ? additional deductions)))**. The overview breakdown and HTML/Markdown exports show base points, offsets, deductions, limits, and final points separately. Expand **Risk review** to see what was observed or still needs evidence. JSON contains all assessments, and Show Logs records the calculation and unresolved questions. A complete AI response can still leave a provisional score when its evidence or attribution is insufficient.
+
+![Report calculation showing a corroborated stale instruction, credited existing loss, and one extra deducted point](docs/images/audit-deductions.png)
+
+This synthetic report shows the shared calculation used in the plugin and its offline HTML export.
+
+These weights and limits are product policy informed by research, not measured probabilities of successful AI development. Citation checks establish that evidence was supplied; the model's interpretation still needs human judgment.
 
 ### Why findings appear while Copilot is still reviewing
 
@@ -223,11 +242,11 @@ The audit has two stages. **File inspection** first checks the repository tree, 
 
 If enabled, **Copilot assessment** then reviews the sampled content for instruction accuracy, useful context, test relevance, and other quality criteria. An **AI review in progress** notice marks the initial report. When the review finishes, its cited findings are added alongside the file findings, the six qualitative score checks are updated where evidence supports an assessment, and the total is recalculated. Supported file observations stay in the report; AI strengths and specific evidence gaps are grouped separately. The number of findings does not determine the score.
 
-The initial score is provisional: file checks can earn up to 45 points, while qualitative checks account for 55. Even after AI review finishes, the score remains provisional if evidence is still insufficient for any scoring check. Cancelling or failing AI review preserves the file findings and any validated AI assessments already received.
+The initial score is provisional: file checks can earn up to 52 points, while qualitative checks account for 48. Even after AI review finishes, the score remains provisional if evidence is still insufficient for any scoring or risk check. Cancelling or failing AI review preserves the file findings and any validated AI assessments already received.
 
-The plugin checks that Copilot answered **all requested scoring criteria and all 62 analysis criteria**. There are six content-quality criteria, plus a seventh when file inspection leaves the lint/type-check command unresolved. That fallback can recognize documented custom wrappers, with citations, within the existing three-point check. It cannot change a resolved file check or award points for missing evidence. If Copilot omits items or returns invalid assessments, one automatic follow-up requests only the missing valid answers using the same repository snapshot and selected model. This can add time and use additional AI credits. Valid answers are preserved and cannot be overwritten. If answers are still missing, the report says **AI review incomplete** and shows response counts instead of claiming success.
+The plugin checks that Copilot answered **all requested scoring criteria, all 62 analysis criteria, and all nine risk questions**. Six scoring criteria always require content review; any of the 12 structural capabilities left unresolved also receives a cited fallback. These can cover custom wrappers, unfamiliar languages, or alternative CI configuration. The model cannot change a resolved file check or award points for missing evidence. If Copilot omits items or returns invalid assessments, one automatic follow-up requests only the missing valid answers using the same repository snapshot and selected model. This can add time and use additional AI credits. Valid answers are preserved and cannot be overwritten. If answers are still missing, the report says **AI review incomplete** and shows response counts instead of claiming success.
 
-The SDK requests a structured JSON response, with scoring and checklist answers before optional findings. The plugin validates each section independently. A missing, malformed, or excessive findings section cannot discard valid assessments. It considers at most 12 findings and 128 entries per assessment array; omitted required IDs receive the follow-up. Every supported judgment still needs valid evidence; finding and scoring citations must name supplied files and in-range lines, with at most five citations per item. Duplicate criterion IDs are all rejected rather than choosing one answer, including duplicates beyond the processing limit. An invalid optional finding alone does not require another model call when all requested assessments are valid.
+The SDK requests a structured JSON response, with scoring and checklist answers before optional findings. The plugin validates each section independently. A missing, malformed, or excessive findings section cannot discard valid assessments. It considers at most 12 findings and 128 entries per assessment array; omitted required IDs receive the follow-up. Every supported judgment still needs valid evidence; finding citations must name supplied files and in-range lines; scoring and corroboration may also cite the exact supplied CI records. Each citation list allows at most five entries. Duplicate criterion IDs are all rejected rather than choosing one answer, including duplicates beyond the processing limit. An invalid optional finding alone does not require another model call when all requested assessments are valid.
 
 The report displays **AI answers recovered** when a later follow-up replaces all earlier rejected answers. **Some AI output was excluded** means an exclusion still applies, such as an invalid optional finding. Both can finish with a complete review. **Show Logs** and exported reports preserve the original diagnostics; logs distinguish historical rejections, newly rejected output, recovered issues, and unresolved exclusions. An unassessed score is separate: the overview explains whether points await an AI answer or need more evidence, and logs identify each unresolved scoring check.
 
@@ -257,11 +276,11 @@ An explicit insufficient-evidence response counts as an answered item, but earns
 
 Earlier versions displayed generic Unknown file-inspection placeholders even after AI review finished. Those rows are removed. Genuine uncertainty remains visible in the score breakdown and evidence-gap findings. The number of findings does not determine the score. Raw category/status values remain in JSON for compatibility.
 
-The audit looks for `AGENTS.md`, `.github/copilot-instructions.md`, scoped `.instructions.md` files, `CLAUDE.md`, `GEMINI.md`, and Cursor rules. It recognizes common build manifests and test paths; npm check scripts receive deterministic parsing. Other ecosystems receive manifest discovery and optional content review. Instructions for every agent, custom agents, skills, and MCP servers are **not required** for a good report.
+The audit looks for `AGENTS.md`, `.github/copilot-instructions.md`, scoped `.instructions.md` files, `CLAUDE.md`, `GEMINI.md`, and Cursor rules. It recognizes common build manifests and test paths; Node/package-manager commands, a bounded subset of Make and shell wrappers, and common Python/Rust/Go tooling receive structural inspection. TODO-only documents, print-only checks, empty tests, and empty CI jobs do not establish those capabilities. Unsupported syntax, unread wrappers, and alternative CI configuration receive content review rather than being treated as missing. Dependency-free manifests can satisfy dependency reproducibility without an unnecessary lockfile. Instructions for every agent, custom agents, skills, and MCP servers are **not required** for a good report.
 
 The research-informed rubric favors accurate, concise project guidance and useful validation. It does not reward more documentation or pretend that a score predicts agent success. See [methodology, sampling limits, and research sources](docs/methodology.md).
 
-A [basics-first scoring proposal](docs/scoring-proposal.md) evaluates shifting 70 points to setup and validation, with evidence-qualified deductions for harmful guidance. Its [primary-source research](docs/scoring-evidence.md) and [16-scenario evaluation](docs/scoring-evaluation.md) are available for review. This proposal does not change the live rubric or saved scores. Reproduce it with `node scripts/evaluate-scoring.mjs --write`.
+The [approved scoring design](docs/scoring-proposal.md) is implemented in rubric 0.4.0. Read the [primary-source research](docs/scoring-evidence.md), [historical proposal evaluation](docs/scoring-evaluation.md), and [implementation evaluation](docs/scoring-implementation-evaluation.md). Reproduce the current policy and scanner checks with `node scripts/evaluate-scoring.mjs --write`. The examples are synthetic tests, not agent-success calibration.
 
 ### Analysis behind the report
 
@@ -453,7 +472,7 @@ Playwright is a development-only dependency. The screenshot script explicitly la
 | `plugin.json`, `.github/plugin/marketplace.json` | Plugin identity and marketplace installation |
 | `com.github.copilot/extensions/repo-auditor/extension.mjs` | Desktop SDK entry point |
 | `src/github.mjs` | GitHub authentication, immutable snapshots, bounded evidence collection |
-| `src/audit.mjs`, `src/score.mjs` | Deterministic observations, fixed weighted rubric, score and bands |
+| `src/audit.mjs`, `src/capabilities.mjs`, `src/score.mjs`, `src/risks.mjs` | Observations, capability evidence, fixed weights, risk offsets and readiness limits |
 | `src/inventory.mjs` | Agent-facing file inventory with byte sizes and read/excerpt/unavailable status |
 | `src/readiness.mjs`, `src/file-metrics.mjs` | Internal analysis criteria, whole-file measurements, and deterministic signals retained in JSON |
 | `src/report-view.mjs`, `panel/results.js` | Grouped findings and inspection/AI evidence coverage |

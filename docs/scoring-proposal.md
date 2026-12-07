@@ -1,6 +1,6 @@
 # Proposal: prioritize usable foundations and expose harmful guidance
 
-Evaluated December 6, 2026 against live rubric **0.3.2**, plugin **0.12.0**, commit `04188dd`. This is a researched proposal, not a change to production scores. Read the [primary-source evidence](scoring-evidence.md) and [reproducible evaluation](scoring-evaluation.md).
+Evaluated December 6, 2026 against live rubric **0.3.2**, plugin **0.12.0**, commit `04188dd`. Implementation status: approved and shipped in plugin **0.13.0**, rubric **0.4.0**, report schema **8**. The comparison below records the original proposal against 0.3.2; see [current methodology](methodology.md) and [implementation evaluation](scoring-implementation-evaluation.md) for shipped behavior. Read the [primary-source evidence](scoring-evidence.md) and [reproducible evaluation](scoring-evaluation.md).
 
 ## Decision recommended
 

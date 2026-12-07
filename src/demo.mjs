@@ -1,18 +1,21 @@
 import { auditSnapshot } from './audit.mjs';
 import { prepareReview, applyReview } from './review.mjs';
+import { RISK_RULES } from './risks.mjs';
 import { planInspection } from './github.mjs';
-export function demoReport() {
+export function demoReport({ risk = false } = {}) {
   const contents = {
     'README.md': '# Fieldnotes\nA small API for organizing field research notes.\nRequires Node 24.\nRun npm ci, then npm test.\nSee docs/architecture.md for request flow.',
     'AGENTS.md': '# Working in Fieldnotes\nUse npm ci and npm test.\nKeep route handlers small. Put business logic in src/notes.js.\nDo not edit generated files in src/generated.\nDatabase migrations must remain backward compatible.',
-    'package.json': '{"engines":{"node":">=24"},"scripts":{"test":"node --test","lint":"eslint src tests"}}',
-    'package-lock.json': '{}',
+    'package.json': '{"name":"fieldnotes","devDependencies":{"eslint":"9.0.0"},"engines":{"node":">=24"},"scripts":{"test":"node --test","lint":"eslint src tests"}}',
+    'package-lock.json': '{"name":"fieldnotes","lockfileVersion":3,"packages":{"":{"devDependencies":{"eslint":"9.0.0"}},"node_modules/eslint":{"version":"9.0.0"}}}',
+    'src/notes.js': 'export function createNote(input) { return { title: input.title }; }',
     'docs/architecture.md': '# Architecture\nRoutes validate input, services apply note rules, and adapters persist records.\nTags are case-sensitive identifiers, not display labels.',
     'tests/notes.test.js': "import test from 'node:test';\nimport assert from 'node:assert/strict';\nimport { createNote } from '../src/notes.js';\ntest('creates a note', () => {\n  const note = createNote({ title: 'Site visit' });\n  assert.equal(note.title, 'Site visit');\n});",
     'CONTRIBUTING.md': '# Contributing\nRun npm run lint and npm test before submitting a change.\nKeep migrations backward compatible.',
     '.github/workflows/checks.yml': 'name: Checks\non: [push, pull_request]\njobs:\n  test:\n    runs-on: ubuntu-latest\n    steps:\n      - run: npm ci\n      - run: npm test',
   };
-  const snapshot = { repository: { fullName: 'example/fieldnotes', url: 'https://github.com/example/fieldnotes', sha: '8f4c21a' + '0'.repeat(33), branch: 'main', private: false, access: 'Synthetic demo' }, capturedAt: '2026-12-05T14:30:00Z', entries: Object.entries(contents).map(([path, content]) => ({ path, type: 'blob', size: content.length })), files: Object.entries(contents).filter(([path]) => !path.endsWith('lock.json')).map(([path, content]) => ({ path, content, truncated: false })), coverage: { treeComplete: true, skipped: [], selected: 7, limit: 40 }, ci: { available: true, runs: [{ name: 'Checks', status: 'completed', conclusion: 'success', url: 'https://github.com/example/fieldnotes/actions/runs/1' }] } };
+  if (risk) contents['AGENTS.md'] = contents['AGENTS.md'].replace('Use npm ci and npm test.', 'Use npm run obsolete to prepare the project. Then run npm test.');
+  const snapshot = { repository: { fullName: 'example/fieldnotes', url: 'https://github.com/example/fieldnotes', sha: '8f4c21a' + '0'.repeat(33), branch: 'main', private: false, access: 'Synthetic demo' }, capturedAt: '2026-12-05T14:30:00Z', entries: Object.entries(contents).map(([path, content]) => ({ path, type: 'blob', size: content.length })), files: Object.entries(contents).map(([path, content]) => ({ path, content, truncated: false })), coverage: { treeComplete: true, skipped: [], selected: 7, limit: 40 }, ci: { available: true, runs: [{ id:1, path:'.github/workflows/checks.yml', jobsAvailable:true, jobs:[{id:1,name:'test',status:'completed',conclusion:'success',steps:[{number:1,name:'Run npm test',status:'completed',conclusion:'success'}]}], name: 'Checks', status: 'completed', conclusion: 'success', url: 'https://github.com/example/fieldnotes/actions/runs/1' }] } };
   const plan = planInspection(snapshot.entries);
   snapshot.coverage = { ...snapshot.coverage, ...plan, selected: plan.selected.length, groups: plan.groups.map(g => ({ ...g, read: g.selected })) };
   const findings = [
@@ -30,6 +33,10 @@ export function demoReport() {
     { id: 'conventions', status: 'pass', reason: 'The instructions define handler/service responsibilities and the contributor guide names the checks to run.', citations: [{ path: 'AGENTS.md', line: 3 }, { path: 'CONTRIBUTING.md', line: 2 }] },
     { id: 'change-boundaries', status: 'pass', reason: 'Generated files and migration compatibility have explicit constraints.', citations: [{ path: 'AGENTS.md', line: 4 }] },
   ];
+  if (risk) {
+    Object.assign(scoreChecks.find(c => c.id === 'instruction-quality'), {status:'partial',reason:'The active preparation directive names an obsolete script; the README has a supported npm ci alternative.',citations:[{path:'AGENTS.md',line:2},{path:'package.json',line:1}]});
+    findings.splice(findings.findIndex(f=>f.category==='instructions'),1);
+  }
   const readinessChecks = [
     { id: 'instruction-entry-points', status: 'strong', reason: 'The demo has a root AGENTS.md with project-specific setup, validation, and change guidance. Actual client discovery remains a separate check.', action: 'Keep the entry point aligned with the clients used by contributors.', citations: [{ path: 'AGENTS.md', line: 1 }] },
     { id: 'instruction-size', status: 'strong', reason: 'The short demo instructions contain actionable commands, a module boundary, and migration constraints. Their usefulness comes from those details, not merely the small line count.', action: 'Keep broadly applicable essentials here and link specialized details as the project grows.', citations: [{ path: 'AGENTS.md', line: 2 }] },
@@ -38,5 +45,5 @@ export function demoReport() {
   ];
   const initial = auditSnapshot(snapshot);
   const demoChecklist = initial.readiness.checks.map(c => readinessChecks.find(item => item.id === c.id) || { id: c.id, status: 'unknown', reason: `This synthetic demo does not supply enough evidence to assess ${c.label.toLowerCase()}.`, action: 'Run a real audit to assess this item against your repository.', citations: [] });
-  return { ...applyReview(initial, prepareReview(snapshot), JSON.stringify({ summary: 'A useful starting point for agents: concise instructions, clear module boundaries, and passing checks. Improve the local setup guide and make the test expectations around failure paths explicit.', findings, scoreChecks, readinessChecks: demoChecklist }), 'Illustrative review'), demo: true };
+  return { ...applyReview(initial, prepareReview(snapshot), JSON.stringify({ summary: 'A useful starting point for agents: concise instructions, clear module boundaries, and passing checks. Improve the local setup guide and make the test expectations around failure paths explicit.', findings, scoreChecks, readinessChecks: demoChecklist, riskChecks: RISK_RULES.map(r => risk && r.id === 'stale-guidance' ? {id:r.id,status:'observed',reason:'AGENTS.md directs npm run obsolete, but the complete package manifest has no obsolete script. The README supplies a supported alternative, so setup is not capped.',scope:'Root preparation guidance',action:'Replace the obsolete command with the supported README setup command.',attribution:'supported',attributionReason:'The stale directive is the same cause as the partial instruction-quality judgment.',affectedChecks:['instruction-quality'],citations:[{path:'AGENTS.md',line:2}],corroboration:[{path:'package.json',line:1}]} : ({id:r.id,status:'not-observed',reason:'No corroborated harmful direction or critical blocker is shown in this synthetic fixture.',scope:'',action:'',attribution:'unclear',attributionReason:'',affectedChecks:[],citations:[],corroboration:[]})) }), 'Illustrative review'), demo: true };
 }

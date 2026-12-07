@@ -30,7 +30,11 @@ const EVENTS = {
   'review.followup': ['info', 'Requesting missing AI assessments once; validated results are preserved.'],
   'review.incomplete': ['warn', 'AI assessments are still missing after the follow-up. Rerun with an available model; do not treat the report as a complete AI review.'],
   'review.failed': ['error', 'Copilot review failed; inspect the stage and diagnostic error below. File inspection and validated assessments are preserved.'],
+  'audit.score': ['info', 'Score calculation completed. Base points, additional deductions, readiness ceiling and final score are recorded separately.'],
+  'audit.deduction': ['info', 'An observed risk was accounted for. Existing losses are credited; unclear attribution cannot add a deduction.'],
+  'audit.score-limit': ['info', 'A supported readiness limit applies to the final score.'],
   'audit.complete': ['info', 'Audit finished.'],
+  'audit.risk-unassessed': ['info', 'A harmful-guidance question remains unassessed or has unclear attribution. Unknown risk does not create a deduction.'],
   'audit.unassessed': ['info', 'This scoring check remains unassessed. assessmentSource distinguishes missing AI answers from insufficient evidence; unassessed points are not confirmed failures.'],
   'audit.failed': ['error', 'Repository inspection failed. Check the error shown in the report, repository access, and GitHub connectivity.'],
   'experiment.started': ['info', 'Isolated context experiment started.'],
@@ -45,8 +49,8 @@ const EVENTS = {
   'logs.cleared': ['info', 'Diagnostic logs cleared.'],
 };
 const STAGES = new Set(['resolve', 'tree', 'files', 'ci', 'inspection', 'review', 'review-preparation', 'review-request', 'review-validation', 'sdk-runtime', 'sdk-auth', 'sdk-models', 'sdk-workspace', 'sdk-start', 'sdk-session', 'sdk-identity', 'sdk-tools', 'sdk-generate', 'sdk-cleanup', 'preflight', 'inventory', 'planning', 'controls', 'trials', 'judging', 'regressions', 'validation', 'complete']);
-const CODES = new Set(['REVIEW_CLEANUP', 'REVIEW_IDENTITY', 'REVIEW_TIMEOUT', 'REVIEW_CANCELLED', 'REVIEW_BUDGET', 'REVIEW_RESPONSE', 'REVIEW_JSON', 'REVIEW_STRUCTURE', 'REVIEW_FINDING', 'REVIEW_SCORE', 'REVIEW_CHECKLIST', 'REVIEW_CITATION', 'REVIEW_CI_CITATION', 'ENOENT', 'EACCES', 'EPERM', 'ETIMEDOUT', 'ECONNREFUSED', 'ENOTFOUND', 'ABORT_ERR']);
-const NUMBERS = ['attempt', 'elapsedMs', 'timeoutMs', 'promptChars', 'responseChars', 'schemaChars', 'filesSent', 'scoreRequested', 'checklistRequested', 'scoreReturned', 'checklistReturned', 'modelCount', 'rejectedCount', 'newRejectedCount', 'recoveredCount', 'unresolvedCount', 'unknownPoints', 'points', 'filesRead', 'filesSelected', 'filesEligible', 'filesOmitted', 'filesUnreadable'];
+const CODES = new Set(['REVIEW_CLEANUP', 'REVIEW_IDENTITY', 'REVIEW_TIMEOUT', 'REVIEW_CANCELLED', 'REVIEW_BUDGET', 'REVIEW_RESPONSE', 'REVIEW_JSON', 'REVIEW_STRUCTURE', 'REVIEW_FINDING', 'REVIEW_SCORE', 'REVIEW_CHECKLIST', 'REVIEW_RISK', 'REVIEW_CITATION', 'REVIEW_CI_CITATION', 'ENOENT', 'EACCES', 'EPERM', 'ETIMEDOUT', 'ECONNREFUSED', 'ENOTFOUND', 'ABORT_ERR']);
+const NUMBERS = ['attempt', 'elapsedMs', 'timeoutMs', 'promptChars', 'responseChars', 'schemaChars', 'filesSent', 'scoreRequested', 'checklistRequested', 'riskRequested', 'riskReturned', 'riskUnknownCount', 'scoreReturned', 'checklistReturned', 'modelCount', 'rejectedCount', 'newRejectedCount', 'recoveredCount', 'unresolvedCount', 'unknownPoints', 'points', 'filesRead', 'filesSelected', 'filesEligible', 'filesOmitted', 'filesUnreadable'];
 
 function redact(text, sensitive = []) {
   let result = String(text || '');
@@ -72,11 +76,11 @@ export function diagnosticError(error, sensitive = [], depth = 0) {
   const position = responseJSON ? error.position ?? Number(/position (\d+)/.exec(error.message)?.[1]) : NaN;
   const status = error?.statusCode ?? error?.status ?? error?.response?.status;
   const validation = {};
-  if (['response', 'json', 'structure', 'summary', 'findings', 'scoreChecks', 'readinessChecks'].includes(error?.validation?.section)) {
+  if (['response', 'json', 'structure', 'summary', 'findings', 'scoreChecks', 'readinessChecks', 'riskChecks'].includes(error?.validation?.section)) {
     validation.section = error.validation.section;
     if (Number.isSafeInteger(error.validation.index) && error.validation.index >= 0) validation.index = error.validation.index;
     if (typeof error.validation.criterion === 'string' && /^[a-z][a-z-]{1,80}$/.test(error.validation.criterion)) validation.criterion = error.validation.criterion;
-    if (Array.isArray(error.validation.invalidFields)) validation.invalidFields = error.validation.invalidFields.filter(field => ['id', 'duplicate', 'status', 'reason', 'action', 'citations', 'externalEvidence', 'category', 'title', 'detail', 'summary', 'findings'].includes(field));
+    if (Array.isArray(error.validation.invalidFields)) validation.invalidFields = error.validation.invalidFields.filter(field => ['id', 'duplicate', 'status', 'reason', 'action', 'citations', 'externalEvidence', 'category', 'title', 'detail', 'summary', 'findings', 'scope', 'attribution', 'attributionReason', 'affectedChecks', 'corroboration', 'blockerEvidence'].includes(field));
     if (['undefined', 'null', 'string', 'number', 'boolean', 'array', 'object'].includes(error.validation.actualType)) validation.actualType = error.validation.actualType;
     if (['wrong-type', 'too-many', 'too-long', 'empty'].includes(error.validation.reason)) validation.reason = error.validation.reason;
     for (const key of ['actualCount', 'actualChars', 'limit']) if (Number.isSafeInteger(error.validation[key]) && error.validation[key] >= 0) validation[key] = error.validation[key];
@@ -113,6 +117,8 @@ export function createDiagnostics(limit = 500) {
       if (Number.isInteger(status) && status >= 400 && status <= 599) entry.status = status;
       for (const key of NUMBERS) if (Number.isSafeInteger(metadata[key]) && metadata[key] >= 0) entry[key] = metadata[key];
       if (['standard', 'deep'].includes(metadata.inspectionDepth)) entry.inspectionDepth = metadata.inspectionDepth;
+      for (const key of ['basePoints','deductionTotal','ceiling','ceilingReduction','finalScore','offset','points']) if (Number.isFinite(metadata[key]) && metadata[key] >= 0 && metadata[key] <= 100) entry[key] = metadata[key];
+      if (['supported','unclear'].includes(metadata.attribution)) entry.attribution = metadata.attribution;
       if (typeof metadata.treeComplete === 'boolean') entry.treeComplete = metadata.treeComplete;
       if (typeof metadata.criterion === 'string' && /^[a-z][a-z-]{1,80}$/.test(metadata.criterion)) entry.criterion = metadata.criterion;
       if (['ai-insufficient-evidence', 'ai-answer-missing', 'file-inspection'].includes(metadata.assessmentSource)) entry.assessmentSource = metadata.assessmentSource;

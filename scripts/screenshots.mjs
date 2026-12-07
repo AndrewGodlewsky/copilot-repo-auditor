@@ -1,5 +1,5 @@
 import { chromium } from 'playwright';
-import { access, mkdir, mkdtemp, rm, readFile } from 'node:fs/promises';
+import { access, mkdir, mkdtemp, rm, readFile, writeFile } from 'node:fs/promises';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { join, relative } from 'node:path';
 import { tmpdir } from 'node:os';
@@ -7,9 +7,12 @@ import assert from 'node:assert/strict';
 import { startServer } from '../src/server.mjs';
 import { createSettingsStore } from '../src/settings.mjs';
 import { VERSION, REPOSITORY_URL, RELEASES } from '../src/releases.mjs';
+import { prepareReview } from '../src/review.mjs';
+import { RISK_RULES } from '../src/risks.mjs';
 import { RUBRIC } from '../src/score.mjs';
 import { READINESS_CHECKLIST } from '../src/readiness.mjs';
 import { createHistoryStore } from '../src/history.mjs';
+import { htmlReport } from '../src/html-report.mjs';
 import { demoReport } from '../src/demo.mjs';
 
 const executablePath = process.env.BRAVE_PATH || 'C:\\Program Files\\BraveSoftware\\Brave-Browser\\Application\\brave.exe';
@@ -49,7 +52,7 @@ try {
   assert.equal(await page.getByRole('button', { name: /Explore.*demo/ }).count(), 0, 'Production UI must have no demo launch buttons'); await page.getByRole('heading', { name: 'AI development readiness', exact: true }).waitFor();
   await page.locator('.brandmark').evaluate(image => image.decode());
   assert.ok(await page.locator('.brandmark').evaluate(image => image.naturalWidth > 0 && image.naturalWidth === image.naturalHeight));
-  assert.equal(await page.locator('.score-number strong').textContent(), '88');
+  assert.equal(await page.locator('.score-number strong').textContent(), '85');
   assert.equal(await page.locator('.intro,.experiment-controls,#experiment-report,#settings-judge,#settings-image').count(), 0);
   assert.equal(await page.locator('#audit-options').evaluate(el => el.open), false, 'Audit options start compact');
   assert.equal(await page.locator('#audit-option-summary').textContent(), 'File inspection only');
@@ -101,7 +104,16 @@ try {
   assert.equal(await offline.evaluate(() => document.documentElement.scrollWidth > innerWidth), false, 'Standalone report must fit a narrow viewport');
   await offline.getByRole('link', { name: 'Audit coverage', exact: true }).click();
   assert.ok(await offline.getByRole('heading', { name: 'Audit coverage', exact: true }).isVisible());
-  assert.deepEqual(remoteRequests, []); await offline.close();
+  assert.deepEqual(remoteRequests, []);
+  const riskReport = demoReport({risk:true}), riskPath = join(settingsDirectory, 'risk-report.html');
+  assert.equal(riskReport.score.deductionTotal, 1); assert.equal(riskReport.score.ceiling, 100);
+  await writeFile(riskPath, htmlReport(riskReport));
+  await offline.goto(pathToFileURL(riskPath).href);
+  await offline.setViewportSize({width:1100,height:1000});
+  await offline.locator('.score-adjustments').screenshot({path:fileURLToPath(new URL('../docs/images/audit-deductions.png',import.meta.url))});
+  await offline.setViewportSize({width:390,height:844});
+  assert.equal(await offline.evaluate(()=>document.documentElement.scrollWidth>innerWidth), false, 'Deductions fit a narrow viewport');
+  await offline.close();
   const savedFixture = await historyStore.save({ ...demoReport(), demo: false });
   await page.locator('#history-open').click();
   await page.locator('#history-list .history-card').waitFor();
@@ -175,7 +187,7 @@ try {
   await page.getByRole('button', { name: 'Audit coverage', exact: true }).first().click();
   await page.getByRole('heading', { name: 'Audit coverage', exact: true }).waitFor();
   await page.locator('[data-view-key="coverage:files"]>summary').click();
-  assert.equal(await page.locator('[data-view-key="coverage:files"] tbody tr').count(), 7);
+  assert.equal(await page.locator('[data-view-key="coverage:files"] tbody tr').count(), demoReport().coverage.filesRead);
   await page.screenshot({ path: fileURLToPath(new URL('../docs/images/audit-coverage.png', import.meta.url)), fullPage: true });
   await page.getByLabel('GitHub repository URL').fill('https://evil.test/a/b'); await page.getByRole('button', { name: 'Run audit', exact: true }).click();
   await page.getByRole('alert').filter({ hasText: 'Use a repository root URL' }).waitFor();
@@ -346,6 +358,7 @@ try {
   assert.equal(await page.locator('#model').inputValue(), 'example-b', 'Refresh retains an unavailable per-run choice instead of silently using the valid default');
   assert.ok(await page.getByText('Your selected model is unavailable. Choose an available model for this run or update Settings.', { exact: true }).isVisible(), 'Unavailable restored model opens Audit options');
   const progressSnapshot = { repository: { fullName: 'example/progress', url: 'https://github.com/example/progress', sha: 'a'.repeat(40), private: false, branch: 'main' }, entries: [{ path: 'AGENTS.md', type: 'blob' }], files: [{ path: 'AGENTS.md', content: 'Run npm test.', truncated: false }], ci: { available: false, runs: [] }, coverage: { treeComplete: true, skipped: [], limit: 60 }, capturedAt: new Date().toISOString() };
+  const progressScoreIds = prepareReview(progressSnapshot).scoreIds;
   let installedVersion = VERSION, updateCalls = 0, catalogCalls = 0;
   const updateHeld = new Promise(resolve => { releaseUpdate = resolve; });
   updateServer = await startServer({ historyStore, settingsStore: createSettingsStore(join(settingsDirectory, 'updates.json')), parent: { rpc: {
@@ -413,7 +426,7 @@ try {
   assert.ok(await page.getByText('Provisional score', { exact: true }).isVisible());
   const initialScore = Number(await page.locator('.score-number strong').textContent());
   await page.getByRole('button', { name: 'Overview', exact: true }).click();
-  assert.equal(await page.locator('.check-status').filter({ hasText: 'Awaiting AI review' }).count(), 6);
+  assert.equal(await page.locator('.check-status').filter({ hasText: 'Awaiting AI review' }).count(), progressScoreIds.length);
   await page.getByRole('button', { name: /^Findings/ }).click();
   assert.equal(await page.locator('.finding').count(), 1);
   assert.ok(await page.locator('#work-status').isVisible());
@@ -435,10 +448,10 @@ try {
   assert.ok(await page.getByText('Some AI output was excluded.', { exact: true }).isVisible());
   await page.getByRole('button', { name: 'Overview', exact: true }).click();
   assert.equal(await page.locator('#report').getByText('x', { exact: true }).count(), 0, 'Free-form summary artifacts are not rendered in Overview');
-  assert.equal(await page.locator('.check-status').filter({ hasText: 'Follow-up pending' }).count(), 5);
+  assert.equal(await page.locator('.check-status').filter({ hasText: 'Follow-up pending' }).count(), progressScoreIds.length - 1);
   await page.locator('#history-open').click();
   assert.ok(await page.locator('#history-active').isVisible(), 'History shows that the current audit is still running');
-  finishReview(JSON.stringify({ scoreChecks: RUBRIC.filter(c => c.review && c.id !== 'instruction-quality').map(c => ({ id: c.id, status: 'unknown', reason: 'The instruction excerpt does not include the source or configuration needed to judge this criterion.', citations: [] })), readinessChecks: READINESS_CHECKLIST.map(c => ({ id: c.id, status: 'unknown', reason: 'This fixture lacks the source, configuration, or execution evidence required for this item.', action: 'Collect the relevant evidence.', citations: [] })) }));
+  finishReview(JSON.stringify({ riskChecks: RISK_RULES.map(r=>({id:r.id,status:'unknown',reason:'Fixture lacks contract evidence.',scope:'',action:'',attribution:'unclear',attributionReason:'',affectedChecks:[],citations:[],corroboration:[]})), scoreChecks: progressScoreIds.filter(id => id !== 'instruction-quality').map(id => ({id})).map(c => ({ id: c.id, status: 'unknown', reason: 'The instruction excerpt does not include the source or configuration needed to judge this criterion.', citations: [] })), readinessChecks: READINESS_CHECKLIST.map(c => ({ id: c.id, status: 'unknown', reason: 'This fixture lacks the source, configuration, or execution evidence required for this item.', action: 'Collect the relevant evidence.', citations: [] })) }));
   await page.waitForFunction(() => document.querySelectorAll('#history-list .history-card').length === 2 && document.querySelector('#history-active').hidden);
   await page.locator('#history-back').click();
   await page.locator('.report-footnote').waitFor();
@@ -453,8 +466,8 @@ try {
   assert.equal(recovery.newRejectedCount, 0); assert.equal(recovery.recoveredCount, 4); assert.equal(recovery.unresolvedCount, 0);
   assert.equal(recoveryLog.entries.some(e => e.event === 'review.failed'), false);
   assert.equal(reviewCalls, 2);
-  assert.equal(await page.locator('.check-status').filter({ hasText: 'Insufficient evidence' }).count(), 5);
-  assert.ok(await page.locator('.report-footnote').textContent().then(text => text.includes('6 / 6 scoring responses; 62 / 62 analysis responses')));
+  assert.equal(await page.locator('.check-status').filter({ hasText: 'Insufficient evidence' }).count(), progressScoreIds.length - 1);
+  assert.ok(await page.locator('.report-footnote').textContent().then(text => text.includes(`${progressScoreIds.length} / ${progressScoreIds.length} scoring responses; 62 / 62 analysis responses; 9 / 9 risk responses`)));
   await page.getByRole('button', { name: /^Findings/ }).click();
   assert.equal(await page.locator('.review-progress').count(), 0);
   assert.equal(await page.locator('.finding').count(), 2);
@@ -550,7 +563,7 @@ try {
   await page.getByText('AI review incomplete.', { exact: true }).waitFor();
   assert.equal(reviewCalls, 4);
   await page.getByRole('button', { name: 'Overview', exact: true }).click();
-  assert.equal(await page.locator('.check-status').filter({ hasText: 'Assessment missing' }).count(), 6);
+  assert.equal(await page.locator('.check-status').filter({ hasText: 'Assessment missing' }).count(), progressScoreIds.length);
   assert.equal(await page.locator('.report-footnote').count(), 0);
   assert.equal((await (await page.request.get(`${progressServer.url}api/state`)).json()).report.readiness.checks.filter(c => !c.assessment.reviewed).length, 62);
   if (!await page.locator('#audit-options').evaluate(el => el.open)) await page.locator('#audit-options>summary').click();
@@ -558,7 +571,7 @@ try {
   await page.getByRole('button', { name: 'Run audit', exact: true }).click();
   await page.getByRole('heading', { name: 'AI development readiness', exact: true }).waitFor();
   await page.getByRole('button', { name: 'Overview', exact: true }).click();
-  assert.equal(await page.locator('.check-status').filter({ hasText: 'AI review not run' }).count(), 6);
+  assert.equal(await page.locator('.check-status').filter({ hasText: 'AI review not run' }).count(), progressScoreIds.length);
   assert.equal(reviewCalls, 4);
   omitAll = false;
   await page.getByLabel('Include Copilot review', { exact: true }).check();
@@ -611,5 +624,5 @@ try {
   assert.equal(await page.locator('.score-check').first().getAttribute('open'), '', 'Failed reconnect retries must preserve pending detail choices');
   assert.equal(reviewCalls, callsBeforeReconnect);
   assert.deepEqual(errors, []);
-  console.log('Brave UI checks passed: reports, grouped findings, Audit coverage, toolbar, dialogs, saved preferences, full page refresh preserving views/position/overrides, reload requests and logs, active-review reconnection without duplicate runs, reconnect errors, persistent audit history, saved HTML downloads, offline HTML rendering, explicit removal, real-stage progress, cancellation, keyboard focus, and narrow layouts; seventeen screenshots captured. Model choices and responses are fixtures.');
+  console.log('Brave UI checks passed: reports, grouped findings, Audit coverage, toolbar, dialogs, saved preferences, full page refresh preserving views/position/overrides, reload requests and logs, active-review reconnection without duplicate runs, reconnect errors, persistent audit history, saved HTML downloads, offline HTML rendering, explicit removal, real-stage progress, cancellation, keyboard focus, and narrow layouts; eighteen screenshots captured. Model choices and responses are fixtures.');
 } finally { releaseUpdate?.(); await browser?.close(); await updateServer?.close(); await progressServer?.close(); await settingsServer?.close(); await server.close(); await rm(settingsDirectory, { recursive: true, force: true }); }

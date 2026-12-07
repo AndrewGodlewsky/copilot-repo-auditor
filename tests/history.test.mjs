@@ -20,7 +20,7 @@ test('history persists independent scans and exact standalone HTML across store 
   const a = await first.save(older), b = await first.save(newer);
   const reopened = createHistoryStore(path), listed = await reopened.list();
   assert.deepEqual(listed.entries.map(e => e.id), [b.id, a.id]); assert.equal(listed.skipped, 0);
-  assert.equal(listed.entries[0].score, 88); assert.equal(listed.entries[0].repository.fullName, 'example/fieldnotes');
+  assert.equal(listed.entries[0].score, 85); assert.equal(listed.entries[0].repository.fullName, 'example/fieldnotes');
   assert.equal(listed.entries[0].scannedAt, newer.capturedAt);
   assert.equal((await reopened.read(a.id)).html, htmlReport(older));
   await reopened.remove(a.id);

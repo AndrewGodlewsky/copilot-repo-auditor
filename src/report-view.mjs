@@ -6,6 +6,28 @@ export function findingGroups(report) {
   };
 }
 
+export function scoreCalculation(score) {
+  const base = score.baseEarned ?? score.checks.reduce((total, check) => total + check.earned, 0);
+  const deductions = score.deductionTotal ?? 0;
+  const beforeLimit = Math.max(0, base - deductions);
+  return { base, deductions, beforeLimit, ceiling: score.ceiling ?? 100, reduction: score.ceilingReduction ?? 0 };
+}
+
+export function deductionExplanation(deduction) {
+  return `Severity: ${deduction.severity} points; existing loss credited: ${deduction.offset} points; extra deduction: ${deduction.amount} points. ${deduction.attribution === 'unclear' ? 'Attribution is unresolved, so no extra deduction is applied.' : deduction.capped ? 'The 20-point total deduction cap reduces this extra deduction.' : deduction.amount === 0 && deduction.offset >= deduction.severity ? 'Existing positive-check losses already cover this severity; no points are deducted again.' : 'Existing positive-check losses are credited to avoid charging twice for the same cause.'}`;
+}
+
+export function scoreAdjustmentsHtml(report, escape, evidence) {
+  const score = report.score;
+  if (score.baseEarned === undefined && !score.riskChecks) return '';
+  const calculation = scoreCalculation(score), deductions = score.deductions || [], limits = score.limits || [];
+  const riskLabels = { observed: 'Observed', 'not-observed': 'Not observed in the sample', unknown: 'Needs evidence' };
+  return `<div class="score-adjustments"><h3>How the final score is calculated</h3><p class="score-calculation"><strong>${escape(calculation.base)} base points</strong> − ${escape(calculation.deductions)} extra deductions = ${escape(calculation.beforeLimit)} before readiness limits${calculation.deductions > calculation.base ? ' (floored at zero)' : ''}.${calculation.ceiling < 100 ? ` Maximum ${escape(calculation.ceiling)}; ${escape(calculation.reduction)} point reduction.` : ' No readiness limit applied.'} <strong>Final score: ${escape(score.value)}/100</strong> (rounded).</p><p class="score-adjustment-note">Category totals below show base points. Extra deductions total at most 20 points. Only the strictest supported readiness limit applies after deductions; unknown risks do not reduce the score.</p>
+    ${deductions.length ? `<h3>Supported concerns</h3>${deductions.map(d => `<article class="score-adjustment"><h4>${escape(d.label)}</h4><p class="score-adjustment-math">${escape(deductionExplanation(d))}</p><p>${escape(d.reason)}</p>${evidence(d.evidence || [])}<p class="next-step"><strong>Next step</strong>Correct the cited active guidance or validation path, then run a new audit.</p></article>`).join('')}` : '<p class="score-adjustment-note">No supported concern adds a deduction in the inspected evidence.</p>'}
+    ${limits.length ? `<h3>Readiness limits</h3>${limits.map(limit => `<article class="score-adjustment"><h4>${escape(limit.label)} · maximum ${escape(limit.maximum)}</h4><p>${escape(limit.reason)}</p>${evidence(limit.evidence || [])}</article>`).join('')}<p class="score-adjustment-note">The strictest limit is ${escape(calculation.ceiling)}. It reduces the score by ${escape(calculation.reduction)} points after deductions.</p>` : ''}
+    ${score.riskChecks?.length ? `<details class="risk-review" data-view-key="score:risks"><summary>Risk review · ${escape(score.riskUnknownCount ?? score.riskChecks.filter(c => c.status === 'unknown').length)} unresolved of ${escape(score.riskChecks.length)} questions</summary><p class="score-adjustment-note">These questions assess harmful guidance and critical blockers separately from weighted points. Not observed means no supported occurrence in this sample; it is not proof of absence.</p>${score.riskChecks.map(risk => `<article class="score-adjustment"><h4>${escape(risk.label)}</h4><p class="source">${escape(riskLabels[risk.status] || 'Needs evidence')}${risk.status === 'unknown' ? ` · ${risk.reviewed ? 'Reviewed; evidence insufficient' : 'AI answer missing'}` : ''}</p><p>${escape(risk.reason)}</p>${risk.scope ? `<p>Scope: ${escape(risk.scope)}</p>` : ''}${risk.status === 'observed' ? `<p>Attribution: ${escape(risk.attribution)}. ${escape(risk.attributionReason || '')}</p>` : ''}${evidence([...(risk.evidence || []), ...(risk.corroboration || [])])}</article>`).join('')}</details>` : ''}</div>`;
+}
+
 export function coverageHtml(report, escape) {
   const c = report.coverage, ai = report.review.fileCoverage;
   const number = value => Number.isInteger(value) ? value.toLocaleString('en-US') : 'Not recorded';

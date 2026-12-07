@@ -2,6 +2,12 @@
 
 These notes record versions published to the marketplace's `main` branch. The installed plugin displays the same summaries in its **Release history** popup. Version numbers do not imply a separate GitHub Release or tag.
 
+## 0.13.0 ? 2026-12-06
+
+Rebalanced readiness toward usable setup and validation, strengthened file and CI evidence checks, and added corroborated harmful-guidance deductions with critical readiness limits. Reports explain the arithmetic and uncertainty; History labels rubric versions without changing saved reports.
+
+Rubric 0.4.0 allocates 30 points to setup and 40 to validation, with 10 each for instructions, context, and change guidance. Nine cited risk questions support fixed 5/10 severity allowances, at most 20 additional deducted points, and evidence-qualified 49/74 readiness ceilings. Existing losses offset deductions for the same cause; overlapping causes merge. Unknown risk never creates a deduction or cap. Unsupported structural checks receive a cited AI fallback. Report schema 8 records the calculation and risk assessments; saved HTML is never rescored.
+
 ## 0.12.0 — 2026-12-06
 
 Simplified Findings into recommended changes, strengths, and evidence gaps; removed the checklist screen. Added Audit coverage, Standard and Deep inspection, broader sampling across packages, and explicit file and AI excerpt limits.

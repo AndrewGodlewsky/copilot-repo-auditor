@@ -63,6 +63,6 @@ test('general AI development readiness does not prefer a provider instruction fo
     assert.deepEqual(report.categories.map(c => c.id), ['instructions', 'context', 'setup', 'validation', 'boundaries']);
     assert.equal(report.findings.some(f => f.category === 'copilot' || /Provide instructions Copilot|Use AGENTS\.md or/.test(f.action)), false);
     assert.equal(report.score.checks.find(c => c.id === 'instruction-quality').status, 'unknown');
-    assert.equal(report.rubricVersion, report.score.version); assert.equal(report.schemaVersion, 7);
+    assert.equal(report.rubricVersion, report.score.version); assert.equal(report.schemaVersion, 8);
   }
 });

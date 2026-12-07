@@ -13,6 +13,7 @@ export const historyPath = () => join(dirname(settingsPath()), 'history');
 
 function validateMetadata(value, id) {
   if (value?.version !== 1 || value.id !== id || !ID.test(id) || typeof value.repository?.fullName !== 'string' || !value.repository.fullName || value.repository.fullName.length > 256 || !safeLink(value.repository.url) || typeof value.repository.sha !== 'string' || !Number.isFinite(Date.parse(value.scannedAt)) || !Number.isFinite(Date.parse(value.savedAt)) || !Number.isInteger(value.score) || value.score < 0 || value.score > 100 || typeof value.band !== 'string' || typeof value.provisional !== 'boolean' || !states.has(value.reviewState)) throw new Error('Invalid saved report metadata.');
+  if (value.rubricVersion !== undefined && (typeof value.rubricVersion !== 'string' || !/^[a-zA-Z0-9.+-]{1,64}$/.test(value.rubricVersion))) throw new Error('Invalid saved rubric version.');
   return value;
 }
 async function fileInfo(path, maximum) {
@@ -36,7 +37,7 @@ export function createHistoryStore(directory = historyPath()) {
     async save(report) {
       if (report.demo || !states.has(report.review.state)) throw new Error('Only finished real audit reports can be saved.');
       const id = randomUUID(), destination = pathFor(id), staging = join(root, `.tmp-${id}`);
-      const metadata = validateMetadata({ version: 1, id, repository: { fullName: report.repository.fullName, url: report.repository.url, sha: report.repository.sha, branch: report.repository.branch, private: !!report.repository.private }, scannedAt: report.capturedAt, savedAt: new Date().toISOString(), score: report.score.value, band: report.score.band.label, provisional: report.score.provisional, reviewState: report.review.state, pluginVersion: VERSION }, id);
+      const metadata = validateMetadata({ version: 1, id, repository: { fullName: report.repository.fullName, url: report.repository.url, sha: report.repository.sha, branch: report.repository.branch, private: !!report.repository.private }, scannedAt: report.capturedAt, savedAt: new Date().toISOString(), score: report.score.value, band: report.score.band.label, provisional: report.score.provisional, reviewState: report.review.state, rubricVersion: report.rubricVersion || report.score.version, pluginVersion: VERSION }, id);
       const html = htmlReport(report), json = JSON.stringify(metadata);
       if (Buffer.byteLength(html) > MAX_HTML_BYTES || Buffer.byteLength(json) > 8192) throw new Error('The report exceeds the local history size limit. Download the current report instead.');
       try {
