@@ -136,3 +136,26 @@ test('provider failures retain numeric RPC codes and the SDK stage after success
   assert.equal(failure.stage, 'sdk-generate'); assert.equal(failure.error.code, -32000); assert.equal(failure.error.status, 429);
   assert.equal(failure.error.message, 'Provider rate limit exceeded');
 });
+
+test('redaction preserves English contractions, handles case-insensitive logins and expanded credentials/URIs, and preserves first failure stage on cleanup error', async t => {
+  const err = diagnosticError(new Error("Couldn't connect for alicecorp to postgres://u:p@db.internal/x with AKIA1234567890ABCDEF and \\\\fileserver\\share\\a.txt, don't retry"), ['AliceCorp']);
+  assert.match(err.message, /Couldn't connect/);
+  assert.match(err.message, /don't retry/);
+  for (const leak of ['alicecorp', 'db.internal', 'AKIA1234567890ABCDEF', 'fileserver']) assert.equal(err.message.includes(leak), false, leak);
+  const parent = { rpc: { model: { list: async () => ({ list: [{ id: 'test-model', provider: { kind: 'copilot' } }] }) } } };
+  const snapshot = { repository: { fullName: 'a/b', url: 'https://github.com/a/b', sha: 'a'.repeat(40) }, entries: [], files: [], coverage: { treeComplete: true, skipped: [] }, ci: { available: false, runs: [] } };
+  const server = await startServer({ parent, settingsStore: store(), collect: async () => snapshot, review: async (_parent, _model, _prompt, { onDiagnostic }) => {
+    const genErr = Object.assign(new Error('Upstream timeout'), { status: 504 });
+    onDiagnostic({ stage: 'sdk-generate', outcome: 'failed', error: diagnosticError(genErr) });
+    onDiagnostic({ stage: 'sdk-cleanup', outcome: 'failed', error: diagnosticError(new Error('Cleanup busy')) });
+    throw Object.assign(new Error('Temporary review data may remain.'), { code: 'REVIEW_CLEANUP' });
+  } }); t.after(() => server.close());
+  await fetch(`${server.url}api/models`);
+  await post(server, 'audit', { url: 'https://github.com/a/b', ai: true, model: 'test-model' });
+  await settle(server);
+  const failure = (await logsFor(server)).entries.find(e => e.event === 'review.failed');
+  assert.equal(failure.stage, 'sdk-generate');
+  assert.equal(failure.error.status, 504);
+  for (let i = 0; i < 30; i++) await post(server, 'client-error', {});
+  assert.equal((await logsFor(server)).entries.filter(e => e.event === 'client.failed').length, 20);
+});

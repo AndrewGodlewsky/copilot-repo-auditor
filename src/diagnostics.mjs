@@ -51,19 +51,31 @@ const EVENTS = {
 };
 const STAGES = new Set(['resolve', 'tree', 'files', 'ci', 'inspection', 'review', 'review-preparation', 'review-request', 'review-validation', 'sdk-runtime', 'sdk-auth', 'sdk-models', 'sdk-workspace', 'sdk-start', 'sdk-session', 'sdk-identity', 'sdk-tools', 'sdk-generate', 'sdk-cleanup', 'preflight', 'inventory', 'planning', 'controls', 'trials', 'judging', 'regressions', 'validation', 'complete']);
 const CODES = new Set(['REVIEW_CLEANUP', 'REVIEW_IDENTITY', 'REVIEW_TIMEOUT', 'REVIEW_CANCELLED', 'REVIEW_BUDGET', 'REVIEW_RESPONSE', 'REVIEW_JSON', 'REVIEW_STRUCTURE', 'REVIEW_FINDING', 'REVIEW_SCORE', 'REVIEW_CHECKLIST', 'REVIEW_RISK', 'REVIEW_CITATION', 'REVIEW_CI_CITATION', 'ENOENT', 'EACCES', 'EPERM', 'ETIMEDOUT', 'ECONNREFUSED', 'ENOTFOUND', 'ABORT_ERR']);
-const NUMBERS = ['attempt', 'elapsedMs', 'timeoutMs', 'promptChars', 'responseChars', 'schemaChars', 'filesSent', 'scoreRequested', 'checklistRequested', 'riskRequested', 'riskReturned', 'riskUnknownCount', 'scoreReturned', 'checklistReturned', 'modelCount', 'rejectedCount', 'newRejectedCount', 'recoveredCount', 'unresolvedCount', 'unknownPoints', 'points', 'filesRead', 'filesSelected', 'filesEligible', 'filesOmitted', 'filesUnreadable'];
+const NUMBERS = ['attempt', 'elapsedMs', 'timeoutMs', 'promptChars', 'responseChars', 'schemaChars', 'filesSent', 'scoreRequested', 'checklistRequested', 'riskRequested', 'riskReturned', 'riskUnknownCount', 'scoreReturned', 'checklistReturned', 'modelCount', 'rejectedCount', 'newRejectedCount', 'recoveredCount', 'unresolvedCount', 'unknownPoints', 'filesRead', 'filesSelected', 'filesEligible', 'filesOmitted', 'filesUnreadable'];
+const REDACTED = Symbol('redactedDiagnosticError');
+const escapeRegex = value => value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
 function redact(text, sensitive = []) {
   let result = String(text || '');
-  for (const value of sensitive) if (typeof value === 'string' && value.length > 2) result = result.replaceAll(value, '[redacted]');
-  return result.replace(/(?:gh[pousr]_|github_pat_|sk-)[a-zA-Z0-9_-]+/g, '[credential]')
+  for (const value of sensitive) {
+    if (typeof value === 'string' && value.length > 2) {
+      if (value.length > 256) result = result.replaceAll(value, '[redacted]');
+      else result = result.replace(new RegExp(escapeRegex(value), 'gi'), '[redacted]');
+    }
+  }
+  return result
+    .replace(/-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----[\s\S]*/g, '[credential]')
+    .replace(/(?:gh[pousr]_|github_pat_|sk-|npm_|xox[baprs]-|(?:sk|rk)_live_)[a-zA-Z0-9_-]+/g, '[credential]')
+    .replace(/\b(?:AKIA|ASIA)[0-9A-Z]{16}\b/g, '[credential]')
     .replace(/\beyJ[a-zA-Z0-9_-]+\.[a-zA-Z0-9_-]+\.[a-zA-Z0-9_-]+/g, '[credential]')
     .replace(/\b(?:Bearer|Basic)\s+\S+/gi, '[authorization]')
-    .replace(/\b(?:token|password|authorization|api[_-]?key)\s*[:=]\s*\S+/gi, '[credential]')
-    .replace(/https?:\/\/[^\s"'<>]+/gi, '[url]')
-    .replace(/[a-z]:[\\/][^\r\n"'<>]*/gi, '[path]')
+    .replace(/\b(?:token|password|authorization|api[_-]?key|client[_-]?secret|secret|cookie)\s*[:=]\s*\S+/gi, '[credential]')
+    .replace(/(?:https?|postgres(?:ql)?|mysql|mongodb(?:\+srv)?|redis|amqp|ssh):\/\/[^\s"'<>]+/gi, '[url]')
+    .replace(/\bgit@[^\s"'<>]+/gi, '[url]')
+    .replace(/\\\\[^\s"'<>\\]+\\[^\s"'<>]+/g, '[path]')
+    .replace(/[a-z]:[\\/][^\s"'<>]+/gi, '[path]')
     .replace(/(?:^|\s)\/(?:[^\s/]+\/)+[^\s]*/g, ' [path]')
-    .replace(/["'`][\s\S]*?["'`]/g, '[quoted detail]')
+    .replace(/"[^"\r\n]*"|`[^`\r\n]*`|(?<!\w)'[^'\r\n]*'(?!\w)/g, '[quoted detail]')
     .replace(/(?:\{|\[(?=\s*["{\d]))[\s\S]*/, '[structured detail omitted]')
     .replace(/[\r\n\t]+/g, ' ').slice(0, 1200);
 }
@@ -77,6 +89,7 @@ function identityDetails(value) {
 }
 
 export function diagnosticError(error, sensitive = [], depth = 0) {
+  if (error?.[REDACTED]) return structuredClone(error);
   const name = ['Error', 'TypeError', 'SyntaxError', 'RangeError', 'AbortError', 'TimeoutError', 'ResponseError'].includes(error?.name) ? error.name : 'Error';
   const code = typeof error?.code === 'string' && /^[A-Z][A-Z0-9_]{0,63}$/.test(error.code) || Number.isSafeInteger(error?.code) ? error.code : undefined;
   // JSON parser messages can quote the model's response; retain only its offset.
@@ -95,7 +108,9 @@ export function diagnosticError(error, sensitive = [], depth = 0) {
     if (['wrong-type', 'too-many', 'too-long', 'empty'].includes(error.validation.reason)) validation.reason = error.validation.reason;
     for (const key of ['actualCount', 'actualChars', 'limit']) if (Number.isSafeInteger(error.validation[key]) && error.validation[key] >= 0) validation[key] = error.validation[key];
   }
-  return { name, ...(code !== undefined ? { code } : {}), message, ...(identity ? {identity} : {}), ...(Number.isSafeInteger(position) ? { position } : {}), ...(Object.keys(validation).length ? { validation } : {}), ...(Number.isInteger(status) && status >= 400 && status <= 599 ? { status } : {}), ...(error?.cause && depth < 2 ? { cause: diagnosticError(error.cause, sensitive, depth + 1) } : {}) };
+  const output = { name, ...(code !== undefined ? { code } : {}), message, ...(identity ? {identity} : {}), ...(Number.isSafeInteger(position) ? { position } : {}), ...(Object.keys(validation).length ? { validation } : {}), ...(Number.isInteger(status) && status >= 400 && status <= 599 ? { status } : {}), ...(error?.cause && depth < 2 ? { cause: diagnosticError(error.cause, sensitive, depth + 1) } : {}) };
+  Object.defineProperty(output, REDACTED, { value: true });
+  return output;
 }
 
 export function reviewStep(record = () => {}, sensitive = []) {

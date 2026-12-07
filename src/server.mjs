@@ -26,7 +26,7 @@ async function body(req) {
 }
 export async function startServer({ parent, demo = false, collect = collectRepository, review = reviewWithCopilot, settingsStore = createSettingsStore(), historyStore = createHistoryStore() } = {}) {
   const token = randomBytes(32).toString('hex'), prefix = `/${token}/`;
-  let active, closed = false, settingsRevision = 0; const settingsWrites = new Set(), historyWrites = new Set();
+  let active, closed = false, settingsRevision = 0; const settingsWrites = new Set(), historyWrites = new Set(), clientErrorTimes = [];
   const saved = await settingsStore.load();
   const logs = createDiagnostics(); let run = 0;
   const pluginUpdater = createPluginUpdater(parent, { record: (event, details) => logs.record(event, details) });
@@ -56,9 +56,10 @@ export async function startServer({ parent, demo = false, collect = collectRepos
         state.report.review = { state: 'running', model: input.model };
         let attempt = 0, failure, prepared;
         const reviewStarted = performance.now();
-        const sensitive = [snapshot.repository.fullName, ...snapshot.files.map(f => f.path)];
+        const [repoOwner, repoName] = snapshot.repository.fullName.split('/');
+        const sensitive = [snapshot.repository.fullName, repoOwner, repoName, ...snapshot.files.map(f => f.path)];
         const recordReview = metadata => {
-          if (metadata.outcome === 'failed' || metadata.outcome === 'cancelled') failure = metadata;
+          if ((metadata.outcome === 'failed' || metadata.outcome === 'cancelled') && !failure) failure = metadata;
           logs.record('review.progress', { run, model: input.model, attempt, ...metadata });
         };
         try {
@@ -198,7 +199,12 @@ export async function startServer({ parent, demo = false, collect = collectRepos
       if (req.method !== 'POST') return send(404, { error: 'Not found' });
       const input = await body(req);
       if (route === 'api/logs/clear') { logs.clear(); return send(200, { ok: true }); }
-      if (route === 'api/client-error') { logs.record('client.failed'); return send(200, { ok: true }); }
+      if (route === 'api/client-error') {
+        const now = Date.now();
+        while (clientErrorTimes.length && now - clientErrorTimes[0] > 60000) clientErrorTimes.shift();
+        if (clientErrorTimes.length < 20) { clientErrorTimes.push(now); logs.record('client.failed'); }
+        return send(200, { ok: true });
+      }
       if (route === 'api/history/remove') {
         if (closed) return send(503, { error: 'Canvas is closing.' });
         const write = historyStore.remove(input.id); historyWrites.add(write);
