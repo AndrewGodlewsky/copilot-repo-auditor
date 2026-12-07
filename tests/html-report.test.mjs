@@ -34,3 +34,17 @@ test('HTML distinguishes unfinished and failed reviews and includes rejection hi
   const html = htmlReport(report);
   for (const value of ['AI review failed', 'Validation failed.', 'Excluded AI output', 'Invalid citation.', 'citations']) assert.ok(html.includes(value));
 });
+
+test('HTML report renders Recommended next steps directly after Overview and unifies finding priority ordering', async () => {
+  const { findingGroups } = await import('../src/report-view.mjs');
+  const report = demoReport();
+  report.findings = [
+    { id: 'f1', category: 'context', status: 'Needs attention', source: 'File inspection', title: 'Static suggestion', detail: 'd', action: 'a', evidence: [] },
+    { id: 'f2', category: 'instructions', status: 'Needs attention', source: 'Copilot assessment', title: 'Copilot suggestion', detail: 'd', action: 'a', evidence: [] },
+    { id: 'f3', category: 'validation', status: 'Blocked', source: 'File inspection', title: 'Blocked CI', detail: 'd', action: 'a', evidence: [] },
+  ];
+  assert.deepEqual(findingGroups(report).improvements.map(f => f.id), ['f3', 'f2', 'f1']);
+  const html = htmlReport(report);
+  assert.ok(html.indexOf('id="overview"') < html.indexOf('id="recommendations"'));
+  assert.ok(html.indexOf('id="recommendations"') < html.indexOf('id="score"'));
+});

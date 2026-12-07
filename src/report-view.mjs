@@ -1,8 +1,9 @@
+const findingPriority = f => f.status === 'Blocked' ? 0 : f.source === 'Copilot assessment' ? 1 : 2;
 export function findingGroups(report) {
   return {
-    improvements: report.findings.filter(f => ['Blocked', 'Needs attention'].includes(f.status)).sort((a, b) => Number(b.status === 'Blocked') - Number(a.status === 'Blocked')),
-    strengths: report.findings.filter(f => f.status === 'Ready'),
-    gaps: report.findings.filter(f => f.status === 'Unknown' && f.source === 'Copilot assessment'),
+    improvements: (report.findings || []).filter(f => ['Blocked', 'Needs attention'].includes(f.status)).sort((a, b) => findingPriority(a) - findingPriority(b)),
+    strengths: (report.findings || []).filter(f => f.status === 'Ready'),
+    gaps: (report.findings || []).filter(f => f.status === 'Unknown' && f.source === 'Copilot assessment'),
   };
 }
 
@@ -63,8 +64,7 @@ export function copilotFindingPrompt(report, finding) {
 }
 
 export function copilotTopFixesPrompt(report, limit = 3) {
-  const rank = f => f.status === 'Blocked' ? 0 : f.source === 'Copilot assessment' ? 1 : 2;
-  const items = (report?.findings || []).filter(f => ['Blocked', 'Needs attention'].includes(f.status)).sort((a, b) => rank(a) - rank(b)).slice(0, limit);
+  const items = findingGroups(report).improvements.slice(0, limit);
   if (!items.length) return '';
   const repo = report?.repository?.fullName || 'this repository';
   const sha = String(report?.repository?.sha || '').slice(0, 7);
@@ -85,10 +85,7 @@ export function copilotTopFixesPrompt(report, limit = 3) {
 
 export function reportSummaryForChat(report) {
   if (!report) return null;
-  const rank = f => f.status === 'Blocked' ? 0 : f.source === 'Copilot assessment' ? 1 : 2;
-  const topFindings = (report.findings || [])
-    .filter(f => ['Blocked', 'Needs attention'].includes(f.status))
-    .sort((a, b) => rank(a) - rank(b))
+  const topFindings = findingGroups(report).improvements
     .slice(0, 10)
     .map(f => ({
       id: f.id,
