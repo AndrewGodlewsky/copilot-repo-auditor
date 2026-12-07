@@ -898,8 +898,10 @@ main {
   color: var(--amber)
 }
 
-.check-status.fail {
-  color: var(--red)
+.check-status.fail,
+.check-status.review-failed {
+  color: var(--red);
+  font-weight: 600
 }
 
 .score-check-body {
@@ -971,7 +973,8 @@ main {
   .score-check>summary>.check-status {
     grid-row: 2;
     grid-column: 2 / 4;
-    margin-left: 0
+    margin-left: 0;
+    white-space: normal
   }
   .score-group {
     padding-inline: 12px

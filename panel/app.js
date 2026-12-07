@@ -3,7 +3,7 @@ import { preferredModels } from './preferences.mjs';
 import { setupToolbar } from './toolbar.js';
 import { renderFindings, renderCoverage } from './results.js';
 import { findingGroups, scoreCalculation, scoreAdjustmentsHtml, copilotFindingPrompt, copilotTopFixesPrompt } from './report-view.mjs';
-import { assessmentLabel, assessmentReason, reviewIssueSummary, scoreUncertainty, scoreConfidence } from './assessment.mjs';
+import { assessmentLabel, assessmentReason, isReviewUnavailable, reviewIssueSummary, scoreUncertainty, scoreConfidence } from './assessment.mjs';
 import { renderActivity, disconnectActivity } from './activity.js';
 import { setupTheme } from './theme.js';
 import { setupHistory } from './history.js';
@@ -84,9 +84,20 @@ function renderReport(keepDetails = false) {
   const priorities = groups.improvements;
   const score = r.score;
   const reviewCoverage = `${score.checks.filter(c => c.review && c.reviewed).length} / ${score.checks.filter(c => c.review).length} scoring responses${r.review.checklistTotal ? `; ${r.review.checklistReturned ?? r.readiness.checks.filter(c => c.assessment.reviewed).length} / ${r.review.checklistTotal} analysis responses` : ''}${score.riskChecks ? `; ${score.riskChecks.filter(c => c.reviewed).length} / ${score.riskChecks.length} risk responses` : ''}. Responses may identify insufficient evidence.`;
+  const fallbackCount = r.review.fallbackChecks?.length || 0;
   const reviewMessage = {
-    incomplete: ['AI review incomplete', 'Some assessments are still missing after the follow-up. Validated results are preserved. Rerun the audit with an available model to try again.'],
-    failed: ['AI review failed', r.review.error],
+    incomplete: [
+      r.review.fallbackUsed ? 'AI review incomplete (deterministic fallback applied)' : 'AI review incomplete',
+      r.review.fallbackUsed
+        ? `Some AI assessments were missing after the follow-up. Deterministic fallback checks were applied to ${fallbackCount} section(s); remaining unreviewed items are not confirmed repository failures.`
+        : 'Some assessments are still missing after the follow-up. Validated results are preserved. Rerun the audit with an available model to try again.',
+    ],
+    failed: [
+      r.review.fallbackUsed ? 'AI review did not complete (deterministic fallback applied)' : 'AI review did not complete',
+      r.review.fallbackUsed
+        ? `${r.review.error} Deterministic fallback checks were applied to ${fallbackCount} eligible section(s); any remaining unreviewed items are not confirmed repository failures.`
+        : r.review.error,
+    ],
     cancelled: ['AI review cancelled', r.review.error],
   }[r.review.state];
   const progress = reviewMessage ? `<div class="review-note review-progress" role="status"><strong>${escape(reviewMessage[0])}.</strong> ${escape(reviewMessage[1])}<p>${escape(reviewCoverage)}</p></div>` : '';
@@ -96,7 +107,7 @@ function renderReport(keepDetails = false) {
   const recommendations = `<div class="section-title"><h2>Recommended next steps</h2><div class="section-actions">${priorities.length ? '<button type="button" class="text-button" data-copy-top-fixes>Copy top fixes prompt</button>' : ''}<button type="button" class="text-button" data-tab="findings">View all findings</button></div></div><div class="action-list">${priorities.slice(0, 3).map((f, i) => `<article class="action"><span class="action-number">${i + 1}</span><div><h3>${escape(f.title)}</h3><p>${escape(f.action)}</p></div></article>`).join('') || '<div class="action"><p>No additional recommendations were returned. Review unmet and unassessed checks in the score breakdown.</p></div>'}</div>`;
   const statusLabels = { pass: 'Met', partial: 'Partially met', fail: 'Not met', unknown: 'Not assessed' };
   const scoreGroups = [...new Set(score.checks.map(c => c.category))];
-  const breakdown = `<section id="score-breakdown" aria-labelledby="breakdown-title" tabindex="-1"><div class="section-title"><h2 id="breakdown-title">Score breakdown</h2><span>${scoreCalculation(score).base} / 100 base points</span></div><p class="breakdown-intro">Each check has a fixed weight. Met earns full points; partially met earns half. Not met and not assessed earn no points, but remain distinct. The final score is rounded to the nearest whole number.</p>${scoreAdjustmentsHtml(r, escape, items => evidence({ evidence: items }))}${scoreGroups.map(id => { const checks = score.checks.filter(c => c.category === id); return `<section class="score-group"><div class="section-title"><h3>${escape(r.categories.find(c => c.id === id)?.name || id)}</h3><span>${checks.reduce((n, c) => n + c.earned, 0)} / ${checks.reduce((n, c) => n + c.weight, 0)} points</span></div>${checks.map(c => `<details class="score-check" data-view-key="score:${escape(c.id)}"><summary><span>${escape(c.label)}</span><span class="check-status ${c.status}">${escape(c.review && c.status === 'unknown' ? assessmentLabel(r.review, c) : statusLabels[c.status])}</span><strong>${c.earned} / ${c.weight}</strong></summary><div class="score-check-body"><div class="source">${escape(c.source)}</div><p>${escape(c.review && c.status === 'unknown' ? assessmentReason(r.review, c) : c.reason)}</p>${evidence(c)}</div></details>`).join('')}</section>`; }).join('')}</section>`;
+  const breakdown = `<section id="score-breakdown" aria-labelledby="breakdown-title" tabindex="-1"><div class="section-title"><h2 id="breakdown-title">Score breakdown</h2><span>${scoreCalculation(score).base} / 100 base points</span></div><p class="breakdown-intro">Each check has a fixed weight. Met earns full points; partially met earns half. Not met and not assessed earn no points, but remain distinct. The final score is rounded to the nearest whole number.</p>${scoreAdjustmentsHtml(r, escape, items => evidence({ evidence: items }))}${scoreGroups.map(id => { const checks = score.checks.filter(c => c.category === id); return `<section class="score-group"><div class="section-title"><h3>${escape(r.categories.find(c => c.id === id)?.name || id)}</h3><span>${checks.reduce((n, c) => n + c.earned, 0)} / ${checks.reduce((n, c) => n + c.weight, 0)} points</span></div>${checks.map(c => `<details class="score-check" data-view-key="score:${escape(c.id)}"><summary><span>${escape(c.label)}</span><span class="check-status ${c.status}${isReviewUnavailable(r.review, c) ? ' review-failed' : ''}">${escape(c.review && c.status === 'unknown' ? assessmentLabel(r.review, c) : statusLabels[c.status])}</span><strong>${c.earned} / ${c.weight}</strong></summary><div class="score-check-body"><div class="source">${escape(c.source)}</div><p>${escape(c.review && c.status === 'unknown' ? assessmentReason(r.review, c) : c.reason)}</p>${evidence(c)}</div></details>`).join('')}</section>`; }).join('')}</section>`;
   const findings = renderFindings(r, state.settings, escape, evidence);
   const limits = renderCoverage(r, escape);
   const shortSha = String(r.repository?.sha || '').slice(0, 7);

@@ -32,6 +32,7 @@ const EVENTS = {
   'review.followup': ['info', 'Requesting missing AI assessments once; validated results are preserved.'],
   'review.incomplete': ['warn', 'AI assessments are still missing after the follow-up. Rerun with an available model; do not treat the report as a complete AI review.'],
   'review.failed': ['error', 'Copilot review failed; inspect the stage and diagnostic error below. File inspection and validated assessments are preserved.'],
+  'review.fallback': ['info', 'Deterministic fallback document checks were applied for eligible sections that AI review did not complete.'],
   'audit.score': ['info', 'Score calculation completed. Base points, additional deductions, readiness ceiling and final score are recorded separately.'],
   'audit.deduction': ['info', 'An observed risk was accounted for. Existing losses are credited; unclear attribution cannot add a deduction.'],
   'audit.score-limit': ['info', 'A supported readiness limit applies to the final score.'],
@@ -46,9 +47,9 @@ const EVENTS = {
   'client.failed': ['error', 'The page reported a script error. Refresh the page; if it persists, include these logs with feedback.'],
   'logs.cleared': ['info', 'Diagnostic logs cleared.'],
 };
-const STAGES = new Set(['resolve', 'tree', 'files', 'ci', 'inspection', 'review', 'review-preparation', 'review-request', 'review-validation', 'sdk-runtime', 'sdk-auth', 'sdk-models', 'sdk-workspace', 'sdk-start', 'sdk-session', 'sdk-identity', 'sdk-tools', 'sdk-generate', 'sdk-cleanup', 'complete']);
+const STAGES = new Set(['resolve', 'tree', 'files', 'ci', 'inspection', 'review', 'review-preparation', 'review-request', 'review-validation', 'review-fallback', 'sdk-runtime', 'sdk-auth', 'sdk-models', 'sdk-workspace', 'sdk-start', 'sdk-session', 'sdk-identity', 'sdk-tools', 'sdk-generate', 'sdk-cleanup', 'complete']);
 const CODES = new Set(['REVIEW_CLEANUP', 'REVIEW_IDENTITY', 'REVIEW_TIMEOUT', 'REVIEW_CANCELLED', 'REVIEW_BUDGET', 'REVIEW_RESPONSE', 'REVIEW_JSON', 'REVIEW_STRUCTURE', 'REVIEW_FINDING', 'REVIEW_SCORE', 'REVIEW_CHECKLIST', 'REVIEW_RISK', 'REVIEW_CITATION', 'REVIEW_CI_CITATION', 'ENOENT', 'EACCES', 'EPERM', 'ETIMEDOUT', 'ECONNREFUSED', 'ENOTFOUND', 'ABORT_ERR']);
-const NUMBERS = ['attempt', 'elapsedMs', 'timeoutMs', 'promptChars', 'responseChars', 'schemaChars', 'filesSent', 'scoreRequested', 'checklistRequested', 'riskRequested', 'riskReturned', 'riskUnknownCount', 'scoreReturned', 'checklistReturned', 'modelCount', 'rejectedCount', 'newRejectedCount', 'recoveredCount', 'unresolvedCount', 'unknownPoints', 'filesRead', 'filesSelected', 'filesEligible', 'filesOmitted', 'filesUnreadable'];
+const NUMBERS = ['attempt', 'elapsedMs', 'timeoutMs', 'promptChars', 'responseChars', 'schemaChars', 'filesSent', 'scoreRequested', 'checklistRequested', 'riskRequested', 'riskReturned', 'riskUnknownCount', 'scoreReturned', 'checklistReturned', 'fallbackAssessed', 'modelCount', 'rejectedCount', 'newRejectedCount', 'recoveredCount', 'unresolvedCount', 'unknownPoints', 'filesRead', 'filesSelected', 'filesEligible', 'filesOmitted', 'filesUnreadable'];
 const REDACTED = Symbol('redactedDiagnosticError');
 const escapeRegex = value => value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 

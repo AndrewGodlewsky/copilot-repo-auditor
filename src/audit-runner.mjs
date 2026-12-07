@@ -2,6 +2,7 @@ import { collectRepository } from './github.mjs';
 import { isLocalRepositoryTarget, collectLocalRepository } from './local-collector.mjs';
 import { auditSnapshot } from './audit.mjs';
 import { prepareReview, applyReview, reviewCoverage, reviewWithCopilot, withVerifiedReviewSession } from './review.mjs';
+import { applyDeterministicFallback } from './fallback-review.mjs';
 import { diagnosticError } from './diagnostics.mjs';
 import { reviewIssueSummary } from './assessment.mjs';
 
@@ -249,15 +250,28 @@ export function createAuditRunner({
           });
           if (signal.aborted) throw error;
         }
+        if (['failed', 'incomplete'].includes(state.report.review.state) && !signal.aborted) {
+          const fallback = applyDeterministicFallback(state.report, snapshot);
+          if (fallback.assessedIds.length) {
+            setReport(fallback.report);
+            logs.record('review.fallback', {
+              run,
+              stage: 'review-fallback',
+              model: input.model,
+              fallbackAssessed: fallback.assessedIds.length,
+            });
+          }
+        }
       }
 
       const issues = reviewIssueSummary(state.report);
       state.phase = 'complete';
+      const fallbackSuffix = state.report.review.fallbackUsed ? ' (deterministic fallback applied)' : '';
       state.message =
         state.report.review.state === 'incomplete'
-          ? 'Audit finished with missing AI assessments'
+          ? `Audit finished with missing AI assessments${fallbackSuffix}`
           : state.report.review.state === 'failed'
-            ? 'Audit finished; AI review could not complete'
+            ? `Audit finished; AI review did not complete${fallbackSuffix}`
             : issues.unresolvedCount
               ? 'Audit complete; invalid AI items were excluded'
               : issues.recoveredCount

@@ -36,7 +36,7 @@ export function summarizeScore(checks, riskAssessments = []) {
     const check = checks.find(c => c.id === rule.id);
     const status = ['pass', 'partial', 'fail', 'unknown'].includes(check?.status) ? check.status : 'unknown';
     const review = !!(rule.review || check?.review);
-    return { ...rule, status, earned: status === 'pass' ? rule.weight : status === 'partial' ? rule.weight / 2 : 0, reason: check?.reason || 'Not assessed.', evidence: check?.evidence || [], source: review && check?.reviewed ? 'Copilot assessment' : rule.review ? 'Copilot assessment' : 'File inspection', ...(check?.blocker ? { blocker: check.blocker } : {}), ...(review ? { review: true, reviewed: check?.reviewed === true } : {}) };
+    return { ...rule, status, earned: status === 'pass' ? rule.weight : status === 'partial' ? rule.weight / 2 : 0, reason: check?.reason || 'Not assessed.', evidence: check?.evidence || [], source: check?.fallback ? 'Deterministic fallback' : review && check?.reviewed ? 'Copilot assessment' : rule.review ? 'Copilot assessment' : 'File inspection', ...(check?.fallback ? { fallback: true } : {}), ...(check?.blocker ? { blocker: check.blocker } : {}), ...(review ? { review: true, reviewed: check?.reviewed === true } : {}) };
   });
   const baseEarned = normalized.reduce((n,c) => n+c.earned,0), unknownPoints = normalized.filter(c => c.status === 'unknown').reduce((n,c) => n+c.weight,0);
   const risks = scoreRisks(normalized, riskAssessments);

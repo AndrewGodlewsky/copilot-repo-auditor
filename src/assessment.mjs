@@ -1,15 +1,23 @@
+export function isReviewUnavailable(review, assessment) {
+  return Boolean(assessment?.review && assessment.status === 'unknown' && !assessment.reviewed && ['failed', 'incomplete'].includes(review?.state));
+}
 export function assessmentLabel(review, assessment) {
   if (assessment.reviewed) return 'Insufficient evidence';
-  return { 'not-run': 'AI review not run', running: review.attempts > 1 ? 'Follow-up pending' : 'Awaiting AI review', failed: 'Review failed', cancelled: 'Review cancelled' }[review.state] || 'Assessment missing';
+  return {
+    'not-run': 'AI review not run',
+    running: review.attempts > 1 ? 'Follow-up pending' : 'Awaiting AI review',
+    failed: 'Not reviewed — AI did not complete',
+    cancelled: 'Review cancelled',
+  }[review.state] || 'Not reviewed — AI answer missing';
 }
 export function assessmentReason(review, assessment) {
   if (assessment.reviewed) return assessment.reason;
   return {
     'not-run': 'Enable Include Copilot review and run an audit to assess this item.',
     running: review.attempts > 1 ? 'Copilot has not returned a valid answer for this item. A targeted follow-up is requesting the missing assessment.' : 'Copilot has not returned this assessment yet.',
-    failed: 'The AI review stopped before returning this assessment. Check the review error and logs, then rerun the audit.',
+    failed: 'This check was not reviewed because the AI review did not complete and no deterministic fallback signal could establish it from the sampled files. This is not a confirmed repository failure; inspect Show Logs and rerun the audit.',
     cancelled: 'The AI review was cancelled before returning this assessment. Rerun the audit with Copilot review enabled.',
-  }[review.state] || 'Copilot did not return a valid assessment. After the automatic follow-up, rerun the audit with an available model to try again.';
+  }[review.state] || 'This check was not reviewed because Copilot did not return a valid answer after the automatic follow-up, and no deterministic fallback signal could establish it. This is not a confirmed repository failure; rerun the audit with an available model to try again.';
 }
 
 export function reviewIssueSummary(report) {
@@ -36,13 +44,24 @@ export function reviewIssueSummary(report) {
 
 export function scoreUncertainty(report) {
   const unknown = report.score.checks.filter(c => c.status === 'unknown');
+  const fallbackCount = report.score.checks.filter(c => c.fallback).length;
   const pending = unknown.filter(c => c.review && !c.reviewed).reduce((n, c) => n + c.weight, 0);
   const inspected = unknown.filter(c => !c.review).reduce((n, c) => n + c.weight, 0);
   const reviewed = unknown.filter(c => c.review && c.reviewed).reduce((n, c) => n + c.weight, 0);
   const risks = report.score.riskChecks?.filter(c => c.status === 'unknown') || [];
   const missingRisks = risks.filter(c => !c.reviewed).length, reviewedRisks = risks.length - missingRisks;
   const unclear = report.score.deductions?.some(d => d.attribution === 'unclear');
-  return [pending && `${pending} points await AI answers.`, inspected && `${inspected} points need more file or CI evidence.`, reviewed && `${reviewed} points were reviewed by AI but the evidence was insufficient.`, missingRisks && `${missingRisks} risk question(s) await AI answers.`, reviewedRisks && `${reviewedRisks} risk question(s) were reviewed but need more evidence.`, unclear && 'Score attribution remains unresolved for observed concerns; they add no extra deduction.', (report.score.riskUnknownCount || risks.length) && 'Unknown risks cause no deduction or readiness limit; they keep the score provisional.'].filter(Boolean).join(' ');
+  const aiStopped = ['failed', 'incomplete'].includes(report.review?.state);
+  return [
+    fallbackCount && `${fallbackCount} check(s) were assessed by deterministic fallback because AI review did not complete.`,
+    pending && (aiStopped ? `${pending} points were not reviewed because AI review did not complete (not confirmed failures).` : `${pending} points await AI answers.`),
+    inspected && `${inspected} points need more file or CI evidence.`,
+    reviewed && `${reviewed} points were reviewed by AI but the evidence was insufficient.`,
+    missingRisks && `${missingRisks} risk question(s) await AI answers.`,
+    reviewedRisks && `${reviewedRisks} risk question(s) were reviewed but need more evidence.`,
+    unclear && 'Score attribution remains unresolved for observed concerns; they add no extra deduction.',
+    (report.score.riskUnknownCount || risks.length) && 'Unknown risks cause no deduction or readiness limit; they keep the score provisional.',
+  ].filter(Boolean).join(' ');
 }
 
 export function scoreConfidence(score) {

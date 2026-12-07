@@ -2,6 +2,12 @@
 
 These notes record versions published to the marketplace's `main` branch. The installed plugin displays the same summaries in its **Release history** popup. Version numbers do not imply a separate GitHub Release or tag.
 
+## 0.15.0 — 2026-12-06
+
+Added an automatic deterministic document-scan fallback for qualitative score checks when AI review does not complete, updated unreviewed check labels to distinguish incomplete AI reviews from repository failures, and styled unreviewed AI-incomplete score breakdown statuses in red.
+
+When Copilot AI review is requested by default and fails or returns incomplete answers, a non-AI deterministic fallback (`src/fallback-review.mjs`) now inspects sampled documentation, manifests, configurations, and tests for the six qualitative checks (`instruction-quality`, `context-quality`, `environment-guide`, `test-quality`, `conventions`, and `change-boundaries`), attaching verified file-and-line citations and clearly labeling them as `Deterministic fallback` while preserving any already-validated AI answers. Remaining checks that neither AI nor deterministic fallback could establish now display `Not reviewed — AI did not complete` (or `Not reviewed — AI answer missing`) in red under the Score breakdown, with clear explanations that they are not confirmed repository failures.
+
 ## 0.14.0 — 2026-12-06
 
 Hardened AI review schemas and fallback for Claude and OpenAI structured outputs, added GraphQL blob batching, secret redaction, branch/GHES/local Git targeting, SARIF CLI export, interactive History comparison, Copilot remediation prompts, and WCAG 2.1 AA accessibility improvements.
