@@ -237,8 +237,10 @@ export function inspectCapabilities(snapshot) {
       if (printsOnly(body)) return result('fail', 'The inspected wrapper only prints literal output.', [...evidence, ref(file)]);
       if (/^(?:bash|sh)\s|^\.\//.test(command) && /\.sh$/.test(path)) {
         const statements = file.content.split('\n').map((line, i) => ({ command: line.trim(), line: i + 1 })).filter(item => item.command && !item.command.startsWith('#'));
-        const errexit = /^set\s+-(?:eu?|ue)$/.test(statements[0]?.command || '');
-        const lines = statements.filter(item => !/^set\s+-[eu]+$/.test(item.command));
+        const isSetOption = cmd => /^set(?:\s+(?:-[A-Za-z]*o\s+[\w-]+|-[A-Za-z]+|\+[A-Za-z]+))+$/.test(cmd);
+        const isSetFailFast = cmd => isSetOption(cmd) && /(?:^|\s)(?:-[A-Za-z]*e[A-Za-z]*|-o\s+errexit)(?:\s|$)/.test(cmd);
+        const errexit = statements.some(item => isSetFailFast(item.command));
+        const lines = statements.filter(item => !isSetOption(item.command));
         if (lines.length > 1 && !errexit || lines.slice(0, -1).some(item => /^(?:exec|exit)\b/.test(item.command))) return unknown('The shell wrapper’s complete failure propagation is not established.', [...evidence, ref(file)]);
         const resolved = lines.map(item => resolve(item.command, cwd, purpose, [...evidence, ref(file, item.line)], seen));
         return resolved.find(item => item.status === 'unknown' || item.blockerKind) || resolved.find(item => item.status === 'pass') || resolved[0] || result('fail', 'The shell wrapper has no executable checks.', [...evidence, ref(file)]);
@@ -344,22 +346,46 @@ export function inspectCapabilities(snapshot) {
   function workflowInfo(file) {
     const lines = file.content.split('\n'), validations = [], unresolved = [], jobsIndex = lines.findIndex(line => /^jobs:\s*(?:#.*)?$/.test(line));
     const workflowName = unquote(/^name:\s*(.+)$/m.exec(file.content)?.[1] || '');
-    if (/^\s*defaults:|[&*][A-Za-z_]/m.test(file.content)) return { file, workflowName, validations, assessment: unknown('Workflow defaults or YAML references need content review to establish command context.', [matchRef(file, /^\s*defaults:|[&*][A-Za-z_]/m)]) };
+    const yamlAnchor = /^[^#\n]*?(?:[:\-]\s+)[&*][A-Za-z_][\w-]*\s*(?:#.*)?$/m;
+    if (yamlAnchor.test(file.content)) return { file, workflowName, validations, assessment: unknown('Workflow YAML anchors or aliases need content review to establish command context.', [matchRef(file, yamlAnchor)]) };
+    let defaultCwd = '', defaultShell = 'bash', defaultsUnknown = false;
+    const defaultsIndex = lines.findIndex(line => /^defaults:\s*(?:#.*)?$/.test(line));
+    if (defaultsIndex >= 0) {
+      let end = defaultsIndex + 1;
+      while (end < lines.length && (!lines[end].trim() || /^\s/.test(lines[end]))) end++;
+      const block = lines.slice(defaultsIndex, end).join('\n');
+      const dCwd = /^\s+working-directory:\s*(.+)$/m.exec(block)?.[1];
+      const dShell = /^\s+shell:\s*(.+)$/m.exec(block)?.[1];
+      if (dCwd) defaultCwd = unquote(dCwd);
+      if (dShell) defaultShell = unquote(dShell);
+      if (/\$\{\{/.test(defaultCwd) || /\$\{\{/.test(defaultShell) || !/^(?:bash|sh|pwsh|powershell|cmd)$/.test(defaultShell)) defaultsUnknown = true;
+    }
+    if (defaultsUnknown) return { file, workflowName, validations, assessment: unknown('Workflow defaults need content review to establish command context.', [ref(file, defaultsIndex + 1)]) };
     if (jobsIndex < 0) return { file, workflowName, validations, assessment: file.truncated || /^jobs:\s*\{\s*[^}\s]/m.test(file.content) ? unknown('The workflow is incomplete or uses an unsupported jobs representation.', [ref(file)]) : result('fail', 'The inspected workflow does not define validation jobs.', [ref(file)]) };
-    let job = '', jobName = '', jobIndent = 0, steps = false, stepName = '', cwd = '', optional = false, stepStart = 0, stepIndent = 0;
+    let job = '', jobName = '', jobIndent = 0, jobCwd = defaultCwd, jobShell = defaultShell, hasMatrix = false, steps = false, stepName = '', cwd = defaultCwd, optional = false, stepStart = 0, stepIndent = 0;
     for (let index = jobsIndex + 1; index < lines.length; index++) {
       const line = lines[index]; if (!line.trim() || /^\s*#/.test(line)) continue;
       const indent = line.length - line.trimStart().length;
       if (indent === 0) break;
       const jobMatch = /^\s+([\w-]+):\s*$/.exec(line);
-      if (jobMatch && (!jobIndent || indent === jobIndent)) { job = jobMatch[1]; jobName = job; jobIndent = indent; steps = false; stepName = ''; cwd = ''; optional = false; continue; }
+      if (jobMatch && (!jobIndent || indent === jobIndent)) { job = jobMatch[1]; jobName = job; jobIndent = indent; jobCwd = defaultCwd; jobShell = defaultShell; hasMatrix = false; steps = false; stepName = ''; cwd = defaultCwd; optional = false; continue; }
       if (!job) continue;
       if (!steps && /^\s+name:\s*/.test(line)) jobName = unquote(line.split(/name:\s*/)[1]);
+      if (!steps && /^\s+matrix:\s*/.test(line)) hasMatrix = true;
+      if (!steps && /^\s+defaults:\s*/.test(line)) {
+        let jEnd = index + 1;
+        while (jEnd < lines.length && (!lines[jEnd].trim() || lines[jEnd].length - lines[jEnd].trimStart().length > indent)) jEnd++;
+        const jBlock = lines.slice(index, jEnd).join('\n');
+        const jCwd = /^\s+working-directory:\s*(.+)$/m.exec(jBlock)?.[1];
+        const jShell = /^\s+shell:\s*(.+)$/m.exec(jBlock)?.[1];
+        if (jCwd) jobCwd = unquote(jCwd);
+        if (jShell) jobShell = unquote(jShell);
+      }
       if (!steps && /continue-on-error:\s*(?!false\b)\S/.test(line)) optional = true;
       if (/^\s+(?:-\s+)?uses:\s*(?!actions\/(?:checkout|setup-[\w-]+|cache)@)/.test(line)) unresolved.push(unknown('A reusable workflow or external action requires review to establish validation.', [ref(file, index + 1)]));
       if (/^\s+steps:\s*$/.test(line)) { steps = true; continue; }
       if (!steps) continue;
-      if (/^\s+-\s/.test(line)) { stepName = ''; cwd = ''; stepStart = index; stepIndent = indent; }
+      if (/^\s+-\s/.test(line)) { stepName = ''; cwd = jobCwd; stepStart = index; stepIndent = indent; }
       const named = /^\s+(?:-\s+)?name:\s*(.+)/.exec(line); if (named) stepName = unquote(named[1]);
       const directory = /^\s+working-directory:\s*(.+)/.exec(line); if (directory) cwd = unquote(directory[1]);
       const run = /^\s+(?:-\s+)?run:\s*(.*)$/.exec(line); if (!run) continue;
@@ -369,21 +395,25 @@ export function inspectCapabilities(snapshot) {
       cwd = unquote(/^\s+working-directory:\s*(.+)$/m.exec(stepBlock)?.[1] || cwd);
       stepName = unquote(/^\s+(?:-\s+)?name:\s*(.+)$/m.exec(stepBlock)?.[1] || stepName);
       const stepOptional = optional || /^\s+continue-on-error:\s*(?!false\b)\S/m.test(stepBlock);
-      const shell = unquote(/^\s+shell:\s*(.+)$/m.exec(stepBlock)?.[1] || 'bash');
+      const shell = unquote(/^\s+shell:\s*(.+)$/m.exec(stepBlock)?.[1] || jobShell);
       if (!/^(?:bash|sh|pwsh|powershell|cmd)$/.test(shell)) { unresolved.push(unknown('The step uses an unsupported command shell.', [ref(file, index + 1)])); continue; }
       const runLine = index + 1, commands = [];
-      if (/^[|>][+-]?$/.test(run[1])) { const runIndent = indent; while (index + 1 < lines.length && (!lines[index + 1].trim() || lines[index + 1].length - lines[index + 1].trimStart().length > runIndent)) { index++; if (lines[index].trim()) commands.push({ command: lines[index].trim(), line: index + 1 }); } }
+      if (/^[|>][+-]?$/.test(run[1])) { const runIndent = indent; while (index + 1 < lines.length && (!lines[index + 1].trim() || lines[index + 1].length - lines[index + 1].trimStart().length > runIndent)) { index++; if (lines[index].trim() && !lines[index].trim().startsWith('#')) commands.push({ command: lines[index].trim(), line: index + 1 }); } }
       else commands.push({ command: unquote(run[1]), line: runLine });
+      const firstCommand = commands[0]?.command || '';
       const stepValidations = []; let uncertain = false, terminated = false;
       for (const item of commands) {
         if (/^(?:exit\s+\d+|false)$/.test(item.command)) { terminated = true; break; }
-        if (/^set\s+-[eu]+$/.test(item.command)) continue;
+        if (/^set(?:\s+(?:-[A-Za-z]*o\s+[\w-]+|-[A-Za-z]+|\+[A-Za-z]+))+$/.test(item.command)) continue;
         const cd = /^cd\s+([\w./-]+)$/.exec(item.command); if (cd) { cwd = posix.normalize(posix.join(cwd, cd[1])); continue; }
         const answers = ['test', 'static'].map(purpose => resolve(item.command, cwd, purpose, [ref(file, item.line)]));
         const pass = answers.find(answer => answer.status === 'pass');
-        if (pass) stepValidations.push({ job, jobName, stepName, command: item.command, optional: stepOptional, evidence: pass.evidence });
+        if (pass) stepValidations.push({ job, jobName, hasMatrix, stepName, firstCommand, command: item.command, optional: stepOptional, evidence: pass.evidence });
         else if (answers.some(answer => answer.blockerKind)) { terminated = true; break; }
-        else if (answers.every(answer => answer.status === 'unknown') && resolve(item.command, cwd, 'setup', [ref(file, item.line)]).status !== 'pass') { uncertain = true; unresolved.push(answers[0]); }
+        else {
+          const isBenignBuild = /^(?:(?:npm|pnpm|yarn)\s+(?:run\s+)?build|cargo\s+build|go\s+build)(?:\s|$)/.test(item.command);
+          if (answers.every(answer => answer.status === 'unknown') && !isBenignBuild && resolve(item.command, cwd, 'setup', [ref(file, item.line)]).status !== 'pass') { uncertain = true; unresolved.push(answers[0]); }
+        }
       }
       if (!uncertain && !terminated) validations.push(...stepValidations);
     }
@@ -395,15 +425,33 @@ export function inspectCapabilities(snapshot) {
   if (matching(externalCI).length) workflowResults.push(unknown('An alternative CI configuration requires content review.', matching(externalCI).slice(0, 2).map(path => ref(path))));
   checks['ci-workflow'] = aggregate([...workflowPaths, ...matching(externalCI)], workflowResults, 'No automated validation configuration was found.');
   const observed = [];
+  const matchesJobName = (actual, validation) => {
+    if (actual === validation.jobName || actual === validation.job) return true;
+    if (!validation.hasMatrix) return false;
+    if (actual.startsWith(`${validation.jobName} (`) || actual.startsWith(`${validation.job} (`)) return true;
+    if (validation.jobName.includes('${{')) {
+      const pattern = new RegExp(`^${validation.jobName.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/\\\$\\\{\\\{[\s\S]*?\\\}\\\}/g, '.+')}$`);
+      return pattern.test(actual);
+    }
+    return false;
+  };
+  const matchesStepName = (actual, validation) => {
+    if (validation.stepName) return actual === validation.stepName;
+    return actual === `Run ${validation.command}` || actual === validation.command || Boolean(validation.firstCommand && (actual === `Run ${validation.firstCommand}` || actual === validation.firstCommand));
+  };
   for (const workflow of workflows.filter(item => item.validations.length)) {
     const run = (snapshot.ci?.runs || []).find(item => item.path?.split('@')[0] === workflow.file.path || !item.path && workflow.workflowName && item.name === workflow.workflowName);
     if (!run || !run.jobsAvailable || run.jobsPartial || !Array.isArray(run.jobs)) { observed.push(unknown('Validation configuration exists, but complete associated job and step results are unavailable.', [ref(workflow.file)])); continue; }
     for (const validation of workflow.validations.filter(item => !item.optional)) {
-      const jobs = run.jobs.filter(item => item.name === validation.jobName || item.name === validation.job), job = jobs.length === 1 ? jobs[0] : undefined;
-      const steps = job?.steps?.filter(item => validation.stepName ? item.name === validation.stepName : item.name === `Run ${validation.command}` || item.name === validation.command) || [], step = steps.length === 1 ? steps[0] : undefined;
+      const jobs = run.jobs.filter(item => matchesJobName(item.name, validation));
+      const targetJobs = validation.hasMatrix ? jobs : jobs.length === 1 ? jobs : [];
       const evidence = [...validation.evidence, ...(run.url ? [{ path: workflow.file.path, line: validation.evidence[0].line, url: run.url }] : [])];
-      if (!step || job.stepsPartial || step.status !== 'completed' || !['success', 'failure', 'timed_out', 'action_required', 'startup_failure'].includes(step.conclusion)) observed.push(unknown('The associated validation step has no complete conclusive result.', evidence));
-      else observed.push(result(step.conclusion === 'success' ? 'pass' : 'fail', step.conclusion === 'success' ? 'The associated validation step succeeded at the inspected commit; this does not establish coverage.' : 'An associated validation step failed at the inspected commit.', evidence));
+      if (!targetJobs.length) { observed.push(unknown('The associated validation step has no complete conclusive result.', evidence)); continue; }
+      for (const job of targetJobs) {
+        const steps = job?.steps?.filter(item => matchesStepName(item.name, validation)) || [], step = steps.length === 1 ? steps[0] : undefined;
+        if (!step || job.stepsPartial || step.status !== 'completed' || !['success', 'failure', 'timed_out', 'action_required', 'startup_failure'].includes(step.conclusion)) observed.push(unknown('The associated validation step has no complete conclusive result.', evidence));
+        else observed.push(result(step.conclusion === 'success' ? 'pass' : 'fail', step.conclusion === 'success' ? 'The associated validation step succeeded at the inspected commit; this does not establish coverage.' : 'An associated validation step failed at the inspected commit.', evidence));
+      }
     }
   }
   checks['ci-health'] = observed.find(item => item.status === 'fail') || (observed.length && observed.every(item => item.status === 'pass') && snapshot.ci?.available && !snapshot.ci.partial ? observed[0] : observed.find(item => item.status === 'unknown')) || unknown('No complete results could be associated with the inspected validation commands.');

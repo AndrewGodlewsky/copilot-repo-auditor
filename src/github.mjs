@@ -140,8 +140,13 @@ export async function collectRepository(url, { request, signal, progress = () =>
     if (stoppedReason) throw new Error(stoppedReason);
     const data = await request(`${base}/actions/runs?head_sha=${commit.sha}&per_page=30`);
     if (!Array.isArray(data.workflow_runs)) throw new Error('Unavailable');
-    const seen = new Set();
-    const runs = data.workflow_runs.filter(run => run.head_sha === commit.sha && !seen.has(run.workflow_id) && seen.add(run.workflow_id));
+    const byWorkflow = new Map();
+    for (const run of data.workflow_runs) {
+      if (run.head_sha !== commit.sha) continue;
+      const existing = byWorkflow.get(run.workflow_id);
+      if (!existing || (existing.status !== 'completed' && run.status === 'completed')) byWorkflow.set(run.workflow_id, run);
+    }
+    const runs = [...byWorkflow.values()];
     ci = { available: true, partial: data.total_count > 30, runs: runs.map(r => ({ id: r.id, attempt: r.run_attempt, name: r.name, path: r.path, status: r.status, conclusion: r.conclusion, url: r.html_url })) };
   } catch { signal?.throwIfAborted(); ci = { available: false, runs: [], reason: stoppedReason || 'GitHub Actions evidence was unavailable with the current access.' }; }
   if (ci.runs.length) {

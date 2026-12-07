@@ -251,3 +251,47 @@ test('duplicate CI step or job names do not select an arbitrary successful resul
   ];
   assert.equal(inspectCapabilities(snap)['ci-health'].status, 'unknown');
 });
+
+test('matrix CI jobs, set -euo pipefail, multiline build+test, and URLs/globs work cleanly', () => {
+  const matrixWorkflow = [
+    'name: CI',
+    'on: push',
+    'jobs:',
+    '  test:',
+    '    strategy:',
+    '      matrix:',
+    '        os: [ubuntu-latest, windows-latest]',
+    '    runs-on: ${{ matrix.os }}',
+    '    steps:',
+    '      - run: |',
+    '          set -euo pipefail',
+    '          npm run build',
+    '          npm test',
+  ].join('\n');
+  const snap = fixture({
+    'package.json': pkg({ name: 'app', scripts: { build: 'node -e "1"', test: 'node --test' } }),
+    'tests/a.test.mjs': nodeTest,
+    '.github/workflows/ci.yml': matrixWorkflow,
+  }, {
+    ci: {
+      available: true,
+      runs: [{
+        path: '.github/workflows/ci.yml', name: 'CI', status: 'completed', conclusion: 'success', jobsAvailable: true,
+        jobs: [
+          { name: 'test (ubuntu-latest)', status: 'completed', conclusion: 'success', steps: [{ name: 'Run set -euo pipefail', status: 'completed', conclusion: 'success' }] },
+          { name: 'test (windows-latest)', status: 'completed', conclusion: 'success', steps: [{ name: 'Run set -euo pipefail', status: 'completed', conclusion: 'success' }] },
+        ],
+      }],
+    },
+  });
+  const checks = inspectCapabilities(snap);
+  assert.equal(checks['ci-workflow'].status, 'pass');
+  assert.equal(checks['ci-health'].status, 'pass');
+  snap.ci.runs[0].jobs[1].steps[0].conclusion = 'failure';
+  assert.equal(inspectCapabilities(snap)['ci-health'].status, 'fail');
+  const globWorkflow = 'name: Py\n# https://example.com?a=1&branch=main\njobs:\n  checks:\n    runs-on: ubuntu-latest\n    steps:\n      - run: pytest *_test.py\n';
+  const pySnap = fixture({ 'pyproject.toml': '[project]\nname="a"\ndependencies=["pytest"]', 'tests/a_test.py': 'def test_ok():\n    assert 1 == 1\n', '.github/workflows/py.yml': globWorkflow });
+  assert.equal(inspectCapabilities(pySnap)['ci-workflow'].status, 'pass');
+  const guarded = inspectCapabilities(fixture({ 'package.json': pkg({ scripts: { test: 'sh scripts/test.sh' } }), 'scripts/test.sh': '#!/bin/sh\nset -euo pipefail\nnode --test\necho done\n', 'tests/a.test.mjs': nodeTest }));
+  assert.equal(guarded['test-command'].status, 'pass');
+});

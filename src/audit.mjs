@@ -40,7 +40,8 @@ export function auditSnapshot(snapshot) {
   const tests = [...new Set([...match(patterns.tests), ...snapshot.files.filter(f => paths.includes(f.path) && inlineRustTests(f)).map(f => f.path)])], workflows = match(patterns.workflow);
   const packages = snapshot.files.filter(f => /(^|\/)package\.json$/.test(f.path));
   const commands = packages.flatMap(f => { try { return Object.entries(JSON.parse(f.content).scripts || {}).filter(([key]) => /test|lint|typecheck|check/.test(key)).map(([name, command]) => ({ path: f.path, name, command: String(command) })); } catch { return []; } });
-  const failures = snapshot.ci.runs.filter(r => ['failure', 'timed_out', 'action_required', 'startup_failure'].includes(r.conclusion));
+  const ciHealth = score.checks.find(c => c.id === 'ci-health');
+  const failures = ciHealth?.status === 'pass' ? [] : snapshot.ci.runs.filter(r => ['failure', 'timed_out', 'action_required', 'startup_failure'].includes(r.conclusion));
   const validationStatus = failures.length ? 'Blocked' : 'Unknown';
   category('validation', validationStatus, failures.length ? 'A GitHub Actions workflow failed at this commit.' : `${tests.length} test-like file(s); ${commands.length} package check command(s). Test quality is not established.`);
   const linkedRuns = failures.length ? failures : snapshot.ci.runs.slice(0, 3);

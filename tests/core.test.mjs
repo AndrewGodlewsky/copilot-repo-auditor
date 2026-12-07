@@ -55,6 +55,25 @@ test('failure evidence includes the failing workflow even after several successe
   assert.ok(report.findings.find(f => f.category === 'validation').evidence.some(e => e.url.endsWith('/4')));
 });
 
+test('unrelated deploy workflow failure does not mark validation Blocked when validation CI passes', () => {
+  const snap = snapshot({
+    'package.json': JSON.stringify({ name: 'app', scripts: { test: 'node --test' } }),
+    'tests/a.test.mjs': "import test from 'node:test';\nimport assert from 'node:assert/strict';\ntest('ok', () => { assert.equal(1, 1); });",
+    '.github/workflows/test.yml': 'name: Tests\non: push\njobs:\n  checks:\n    runs-on: ubuntu-latest\n    steps:\n      - name: Run tests\n        run: npm test\n',
+  }, {
+    ci: {
+      available: true,
+      runs: [
+        { path: '.github/workflows/test.yml', name: 'Tests', status: 'completed', conclusion: 'success', jobsAvailable: true, jobs: [{ name: 'checks', status: 'completed', conclusion: 'success', steps: [{ name: 'Run tests', status: 'completed', conclusion: 'success' }] }] },
+        { path: '.github/workflows/deploy.yml', name: 'Deploy', status: 'completed', conclusion: 'failure', url: 'https://github.com/example/service/actions/runs/9' },
+      ],
+    },
+  });
+  const report = auditSnapshot(snap);
+  assert.equal(report.score.checks.find(c => c.id === 'ci-health').status, 'pass');
+  assert.notEqual(report.categories.find(c => c.id === 'validation').status, 'Blocked');
+});
+
 test('general AI development readiness does not prefer a provider instruction format or require Copilot files', () => {
   const paths = ['AGENTS.md', 'CLAUDE.md', 'GEMINI.md', '.cursor/rules/project.mdc', '.github/copilot-instructions.md'];
   const reports = paths.map(path => auditSnapshot(snapshot({ [path]: 'Run npm test. Keep public interfaces compatible.' })));
