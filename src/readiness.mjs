@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import { inspectableEntry, patterns } from './github.mjs';
 import { agentTextKind } from './inventory.mjs';
 import { textMetrics } from './file-metrics.mjs';
+import { fileEvidenceRef } from './shared-html.mjs';
 
 const definitions = [];
 const add = (id, group, label, kind, scope, pattern, objectives) => definitions.push({ id, group, label, kind, scope, pattern, objectives });
@@ -104,7 +105,7 @@ export function inspectReadiness(snapshot) {
     config: path => patterns.manifest.test(path) || patterns.qualityConfig.test(path) || patterns.workflow.test(path),
     validation: path => testCodeFile(path) || patterns.manifest.test(path) || patterns.qualityConfig.test(path) || patterns.workflow.test(path),
   };
-  const ref = (path, line) => ({ path, ...(line ? { line } : {}), url: snapshot.repository.url ? `${snapshot.repository.url}/blob/${snapshot.repository.sha}/${path.split('/').map(encodeURIComponent).join('/')}${line ? `#L${line}` : ''}` : '' });
+  const ref = (path, line) => fileEvidenceRef(snapshot.repository, path, line);
   const instructions = entries.filter(e => guidance(e.path)).map(e => {
     const f = files.find(f => f.path === e.path), metrics = f?.metrics || (f && !f.truncated ? textMetrics(f.content) : null);
     return { path: e.path, bytes: Number.isSafeInteger(e.size) ? e.size : metrics?.bytes ?? null, lines: metrics?.lines ?? null, characters: metrics?.characters ?? null, nonBlankLines: metrics?.nonBlankLines ?? null, inspection: f ? f.truncated ? 'excerpt' : 'read' : 'not-read' };

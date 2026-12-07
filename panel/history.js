@@ -1,5 +1,4 @@
-const $ = selector => document.querySelector(selector);
-const escape = value => String(value ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
+import { $, $$ } from './dom.js';
 const labels = { complete: 'AI review complete', incomplete: 'AI review incomplete', failed: 'AI review failed', cancelled: 'AI review cancelled', 'not-run': 'File inspection only' };
 const scanTime = value => Number.isFinite(Date.parse(value)) ? new Date(value).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' }) : 'Unknown date';
 function repoLink(value) { try { const u = new URL(value); return u.protocol === 'https:' && u.hostname.includes('.') && !/^\d+(?:\.\d+){3}$/.test(u.hostname) && !u.username && !u.password && !u.port ? u.href : ''; } catch { return ''; } }
@@ -56,7 +55,7 @@ export function historyView(entries, { query = '', review = 'all', sort = 'newes
   return { matches: filtered.map(item => item.entry), scans: entries.length, repositories: new Set(entries.map(entry => entry.repository.fullName.toLowerCase())).size, latest: indexed[0]?.entry.scannedAt };
 }
 
-export function setupHistory({ api, onChange, onViewReport, onAuditAgain, initialView }) {
+export function setupHistory({ api, escape, scoreBandId, onChange, onViewReport, onAuditAgain, initialView }) {
   const screen = $('#history-view'); let visible = false, loaded = false, entries = [], pending = '', clearingAll = false, deleting = false, generation = 0, revision = '', skipped = 0, activeComparison = null;
   let auditScroll = initialView?.auditScroll || { x: 0, y: 0 }, returnFocus = initialView?.returnFocus || 'history-open';
   const filters = () => ({ query: $('#history-search').value, review: $('#history-review').value, sort: $('#history-sort').value });
@@ -108,7 +107,7 @@ export function setupHistory({ api, onChange, onViewReport, onAuditAgain, initia
     if (loaded) $('#history-load-status').textContent = `Showing ${view.matches.length} of ${entries.length} saved scans`;
     renderComparison();
     $('#history-list').innerHTML = view.matches.map(entry => {
-      const href = repoLink(entry.repository.url), band = entry.score >= 75 ? 'strong' : entry.score >= 50 ? 'reasonable' : entry.score >= 25 ? 'limited' : 'unprepared';
+      const href = repoLink(entry.repository.url), band = scoreBandId(entry.score);
       const prev = previousFor(entry, newestOrder);
       return `<article class="history-card" data-history-id="${escape(entry.id)}"><div class="history-card-heading"><div class="history-repo"><span class="history-visibility">${entry.repository.private ? 'Private' : 'Public'} repository</span><h3>${href ? `<a href="${escape(href)}" target="_blank" rel="noopener noreferrer">${escape(entry.repository.fullName)}</a>` : escape(entry.repository.fullName)}</h3><p>${escape(entry.repository.branch)} · <code>${escape(entry.repository.sha.slice(0, 7))}</code></p></div><div class="history-score ${band}"><strong aria-label="${escape(entry.score)} out of 100">${escape(entry.score)}<span>/100</span></strong><span>${escape(entry.band)}</span>${entry.provisional ? '<small>Provisional</small>' : ''}</div></div><div class="history-card-meta"><span>${escape(historyRubricLabel(entry))}</span><time datetime="${escape(entry.scannedAt)}">${escape(scanTime(entry.scannedAt))}</time><span class="history-review ${escape(entry.reviewState)}">${escape(labels[entry.reviewState] || entry.reviewState)}</span></div><div class="history-actions">${entry.hasReport ? `<button type="button" class="text-button" data-history-view="${escape(entry.id)}" ${deleting ? 'disabled' : ''}>View report</button>` : ''}${href ? `<button type="button" class="text-button" data-history-rerun="${escape(entry.id)}" ${deleting ? 'disabled' : ''}>Audit again</button>` : ''}${prev ? `<button type="button" class="text-button" data-history-compare="${escape(entry.id)}" data-history-prev="${escape(prev.id)}" ${deleting ? 'disabled' : ''}>Compare with previous</button>` : ''}<a href="api/history/${encodeURIComponent(entry.id)}.html" download>HTML</a>${entry.hasReport ? `<a href="api/history/${encodeURIComponent(entry.id)}.md" download>Markdown</a><a href="api/history/${encodeURIComponent(entry.id)}.json" download>JSON</a>` : ''}${pending === entry.id ? `<div class="history-confirm"><span>Remove this saved report?</span><button type="button" data-history-confirm="${escape(entry.id)}" ${deleting ? 'disabled' : ''}>${deleting ? 'Removing…' : 'Remove report'}</button><button type="button" data-history-cancel ${deleting ? 'disabled' : ''}>Keep report</button></div>` : `<button type="button" class="text-button" data-history-remove="${escape(entry.id)}" ${deleting ? 'disabled' : ''}>Remove</button>`}</div></article>`;
     }).join('');

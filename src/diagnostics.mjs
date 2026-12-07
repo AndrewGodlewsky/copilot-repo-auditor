@@ -1,3 +1,4 @@
+import { MODEL_ID_PATTERN } from './shared-html.mjs';
 const EVENTS = {
   'session.started': ['info', 'Canvas session started.'],
   'page.loaded': ['info', 'Plugin page loaded; reconnecting to the current canvas session.'],
@@ -149,7 +150,7 @@ export function createDiagnostics(limit = 500) {
       if (['started', 'complete', 'failed', 'cancelled', 'fallback', 'verified'].includes(metadata.outcome)) entry.outcome = metadata.outcome;
       if (['not-run', 'running', 'complete', 'incomplete', 'failed', 'cancelled'].includes(metadata.reviewState)) entry.reviewState = metadata.reviewState;
       if (['json-schema', 'prompt-json'].includes(metadata.responseFormat)) entry.responseFormat = metadata.responseFormat;
-      if (typeof metadata.model === 'string' && /^[a-z0-9][a-z0-9._:+/-]{0,127}$/i.test(metadata.model)) entry.model = metadata.model;
+      if (typeof metadata.model === 'string' && MODEL_ID_PATTERN.test(metadata.model)) entry.model = metadata.model;
       if (['win32', 'darwin', 'linux'].includes(metadata.platform)) entry.platform = metadata.platform;
       if (['x64', 'arm64', 'ia32'].includes(metadata.arch)) entry.arch = metadata.arch;
       if (typeof metadata.nodeVersion === 'string' && /^\d+\.\d+\.\d+$/.test(metadata.nodeVersion)) entry.nodeVersion = metadata.nodeVersion;

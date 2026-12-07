@@ -1,6 +1,6 @@
 import { REPOSITORY_URL, RELEASES, VERSION } from './releases.mjs';
 import { refreshStatus } from './page-refresh.js';
-const $ = selector => document.querySelector(selector);
+import { $ } from './dom.js';
 export function setupToolbar({ api, reload }) {
   $('#releases-open').textContent = `v${VERSION}`;
   $('#releases-open').setAttribute('aria-label', `Version ${VERSION}, release history`);

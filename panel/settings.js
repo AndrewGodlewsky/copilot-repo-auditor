@@ -1,5 +1,5 @@
 import { DEFAULT_PREFERENCES } from './preferences.mjs';
-const $ = selector => document.querySelector(selector);
+import { $ } from './dom.js';
 export function modelOptions(select, models, value, automatic = false) {
   select.replaceChildren();
   if (automatic) select.add(new Option('Automatic', ''));

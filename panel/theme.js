@@ -1,6 +1,7 @@
+import { $ } from './dom.js';
 export function setupTheme({ api, onSaved, onError }) {
   const system = matchMedia('(prefers-color-scheme: dark)'), root = document.documentElement;
-  const button = document.querySelector('#theme-toggle');
+  const button = $('#theme-toggle');
   let preference = 'system', saving = false, initialized = false;
   function apply(theme) {
     initialized = true;

@@ -7,9 +7,9 @@ import { assessmentLabel, assessmentReason, reviewIssueSummary, scoreUncertainty
 import { renderActivity, disconnectActivity } from './activity.js';
 import { setupTheme } from './theme.js';
 import { setupHistory } from './history.js';
+import { $, $$ } from './dom.js';
+import { escapeHtml as escape, safeGitHubLink, scoreBandId } from './shared-html.mjs';
 import { takeRefreshView, reloadPage, restoreReadingView, restoreRunChoices, restorePosition, refreshStatus, captureDetails, restoreDetails } from './page-refresh.js';
-const $ = selector => document.querySelector(selector);
-const escape = value => String(value ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 const refreshView = takeRefreshView();
 restoreReadingView(refreshView);
 if (refreshView) refreshStatus('Reconnecting…', true);
@@ -58,11 +58,11 @@ function allowedHostsForReport(report) {
 }
 function evidence(finding) {
   const report = activeReport();
-  const allowed = allowedHostsForReport(report);
+  const allowed = [...allowedHostsForReport(report)];
   return `<div class="evidence">${finding.evidence.map(e => {
     const label = escape(e.path + (e.line ? `:${e.line}` : ''));
-    let valid = false; try { const u = new URL(e.url); valid = u.protocol === 'https:' && allowed.has(u.hostname.toLowerCase()) && !u.username && !u.password && !u.port; } catch {}
-    return report?.demo || !valid ? `<span>${label}</span>` : `<a href="${escape(e.url)}" target="_blank" rel="noopener noreferrer">${label}</a>`;
+    const valid = safeGitHubLink(e.url, allowed);
+    return report?.demo || !valid ? `<span>${label}</span>` : `<a href="${escape(valid)}" target="_blank" rel="noopener noreferrer">${label}</a>`;
   }).join('')}</div>`;
 }
 function nav(label, value, count = '') { return `<button type="button" class="nav-button ${tab === value ? 'active' : ''}" data-tab="${value}"${tab === value ? ' aria-current="page"' : ''}>${label}${count ? `<small>${escape(count)}</small>` : ''}</button>`; }
@@ -201,6 +201,8 @@ function applyPreferences(preferences, reading = true) {
 const settingsUI = setupSettings({ api, onSaved: applyPreferences });
 const historyUI = setupHistory({
   api,
+  escape,
+  scoreBandId,
   onChange: refresh,
   onViewReport: (entry, savedReport) => { viewingSaved = { entry, report: savedReport }; tab = state?.settings?.defaultView || 'overview'; renderReport(); $('#report').scrollIntoView({ block: 'start', behavior: 'instant' }); },
   onAuditAgain: url => { viewingSaved = null; $('#repo-url').value = url; $('#run').focus({ preventScroll: true }); },

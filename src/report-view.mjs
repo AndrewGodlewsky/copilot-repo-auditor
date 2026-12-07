@@ -1,3 +1,5 @@
+import { plural } from './shared-html.mjs';
+
 const findingPriority = f => f.status === 'Blocked' ? 0 : f.source === 'Copilot assessment' ? 1 : 2;
 export function findingGroups(report) {
   return {
@@ -14,7 +16,6 @@ export function scoreCalculation(score) {
   return { base, deductions, beforeLimit, ceiling: score.ceiling ?? 100, reduction: score.ceilingReduction ?? 0 };
 }
 
-const plural = (n, singular, pluralForm = `${singular}s`) => `${n} ${n === 1 ? singular : pluralForm}`;
 export function deductionExplanation(deduction) {
   return `Severity: ${plural(deduction.severity, 'point')}; existing loss credited: ${plural(deduction.offset, 'point')}; extra deduction: ${plural(deduction.amount, 'point')}. ${deduction.attribution === 'unclear' ? 'Attribution is unresolved, so no extra deduction is applied.' : deduction.capped ? 'The 20-point total deduction cap reduces this extra deduction.' : deduction.amount === 0 && deduction.offset >= deduction.severity ? 'Existing positive-check losses already cover this severity; no points are deducted again.' : 'Existing positive-check losses are credited to avoid charging twice for the same cause.'}`;
 }

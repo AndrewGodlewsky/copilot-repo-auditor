@@ -2,8 +2,8 @@ import { findingGroups, coverageHtml, scoreCalculation, scoreAdjustmentsHtml } f
 import { safeLink, reportAllowedHosts } from './export.mjs';
 import { assessmentLabel, assessmentReason, reviewIssueSummary, scoreUncertainty, scoreConfidence } from './assessment.mjs';
 import { VERSION } from './releases.mjs';
+import { escapeHtml as escape } from './shared-html.mjs';
 
-const escape = value => String(value ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 const reviewLabels = { complete: 'AI review complete', incomplete: 'AI review incomplete', running: 'AI review in progress', failed: 'AI review failed', cancelled: 'AI review cancelled', 'not-run': 'AI review not run' };
 const scoreLabels = { pass: 'Met', partial: 'Partially met', fail: 'Not met', unknown: 'Not assessed' };
 const styles = `

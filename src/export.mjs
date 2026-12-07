@@ -1,20 +1,14 @@
 import { findingGroups, scoreCalculation, deductionExplanation } from './report-view.mjs';
 import { assessmentLabel, assessmentReason, reviewIssueSummary, scoreUncertainty, scoreConfidence } from './assessment.mjs';
 import { VERSION } from './releases.mjs';
+import { safeGitHubLink, plural } from './shared-html.mjs';
+export const safeLink = safeGitHubLink;
 const md = value => String(value ?? '').replace(/\r\n?|\n/g, ' ').replace(/[&<>]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' })[c]).replace(/[\\`*_\[\]{}()#!|]/g, '\\$&');
 export function exportFilename(report, ext) {
   const slug = String(report?.repository?.fullName || 'report').replace(/[^a-zA-Z0-9._-]+/g, '-').replace(/^-+|-+$/g, '') || 'report';
   const sha = String(report?.repository?.sha || '').replace(/[^a-zA-Z0-9]+/g, '').slice(0, 7);
   const safeExt = String(ext || 'txt').replace(/[^a-zA-Z0-9]+/g, '') || 'txt';
   return `repo-audit-${slug}${sha ? `-${sha}` : ''}.${safeExt}`;
-}
-export function safeLink(value, allowedHosts = []) {
-  try {
-    const u = new URL(value);
-    const host = u.hostname.toLowerCase();
-    const allowed = new Set(['github.com', ...allowedHosts.map(h => String(h || '').trim().toLowerCase()).filter(Boolean)]);
-    return u.protocol === 'https:' && allowed.has(host) && !u.username && !u.password && !u.port ? u.href : '';
-  } catch { return ''; }
 }
 export function reportAllowedHosts(report) {
   const hosts = [];
@@ -35,7 +29,7 @@ function scoreAdjustmentsMarkdown(report, allowedHosts = []) {
     const href = safeLink(e.url, allowedHosts), label = md(e.path + (e.line ? `:${e.line}` : ''));
     return href && !report.demo ? `- [${label}](${href.replaceAll('(', '%28').replaceAll(')', '%29')})` : `- ${label}`;
   });
-  const lines = ['### Final score calculation', '', `Base points: ${c.base}/100 − ${c.deductions} ${c.deductions === 1 ? 'extra deduction' : 'extra deductions'} = ${c.beforeLimit} before readiness limits${c.deductions > c.base ? ' (floored at zero)' : ''}.`, '', c.ceiling < 100 ? `Readiness limit: maximum ${c.ceiling}; ${c.reduction} point reduction after deductions.` : 'No readiness limit applied.', '', `**Final score: ${score.value}/100** (rounded).`, '', 'Category totals show base points. Extra deductions total at most 20 points. Only the strictest supported readiness limit applies. Unknown risks do not reduce the score.', ''];
+  const lines = ['### Final score calculation', '', `Base points: ${c.base}/100 − ${plural(c.deductions, 'extra deduction')} = ${c.beforeLimit} before readiness limits${c.deductions > c.base ? ' (floored at zero)' : ''}.`, '', c.ceiling < 100 ? `Readiness limit: maximum ${c.ceiling}; ${c.reduction} point reduction after deductions.` : 'No readiness limit applied.', '', `**Final score: ${score.value}/100** (rounded).`, '', 'Category totals show base points. Extra deductions total at most 20 points. Only the strictest supported readiness limit applies. Unknown risks do not reduce the score.', ''];
   if (score.deductions?.length) lines.push('### Supported concerns', '');
   for (const d of score.deductions || []) lines.push(`#### ${md(d.label)}`, '', md(deductionExplanation(d)), '', md(d.reason), '', ...evidence(d.evidence), '', 'Next step: Correct the cited active guidance or validation path, then run a new audit.', '');
   if (score.limits?.length) lines.push('### Readiness limits', '');
