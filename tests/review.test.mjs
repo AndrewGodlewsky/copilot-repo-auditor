@@ -155,18 +155,6 @@ test('mismatched account never receives repository content', async () => {
   assert.equal(f.inspect().sent, false);
   assert.equal(f.inspect().stopped, true);
 });
-test('experiment conversations use the verified isolated SDK session and custom system message', async () => {
-  const f = runtimeFixture();
-  const result = await reviewWithCopilot(f.parent, 'test-model', '', { runtime: f.runtime, systemMessage: 'Experiment protocol', conversation: async session => {
-    const response = await session.sendAndWait({ prompt: 'Read an isolated experiment file.' });
-    return response.data.content;
-  } });
-  assert.equal(result, JSON.stringify(valid));
-  assert.equal(f.inspect().config.systemMessage.content, 'Experiment protocol');
-  assert.deepEqual(f.inspect().config.availableTools, []);
-  assert.equal(f.inspect().config.enableSkills, false);
-  assert.equal(f.inspect().stopped, true);
-});
 test('private file identity must match the inference identity', async () => {
   for (const sourceIdentity of [undefined, { login: 'corporate-account', host: 'github.com' }]) {
     const f = runtimeFixture();

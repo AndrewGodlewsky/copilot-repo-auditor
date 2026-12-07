@@ -72,17 +72,6 @@ export function markdownReport(report) {
   lines.push('## Other limits', '', ...report.limitations.map(l => `- ${md(l)}`), '', 'Ratings are heuristic observations, not a guarantee of agent task success.', '');
   return lines.join('\n');
 }
-export function experimentMarkdown(report) {
-  const lines = ['# Context experiment', '', ...(report.demo ? ['**Synthetic demo; these are not measured results.**', ''] : []), `Repository: ${md(report.repository?.fullName || 'Not loaded')}`, `Commit: ${md(report.repository?.sha || 'Not loaded')}`, `State: ${md(report.state)}`, '', `Preregistration hash: ${md(report.registrationHash || 'Not registered')}`, '', md(report.pruneRule), '', '## Scorecard (0–10)', '', '| Condition | Text bytes | Scores | Median |', '| --- | ---: | --- | ---: |'];
-  for (const row of report.decision?.table || []) lines.push(`| ${md(row.condition)} | ${row.bytes} | ${md(row.scores.join(', '))} | ${row.median ?? 'Incomplete'} |`);
-  lines.push('', `Selected condition: ${md(report.decision?.selected || 'None')}. ${md(report.decision?.reason || report.error || 'In progress')}`, '', '## Text inventory and claims', '');
-  for (const file of report.inventory) { lines.push(`### ${md(file.path)} (${file.bytes} bytes)`, ''); for (const c of file.claims) lines.push(`- ${md(c.kind)}: ${md(c.claim)}${c.start ? ` (lines ${c.start}–${c.end})` : ''}`); lines.push(''); }
-  lines.push('## Observed text exposure', '', '| File | Trials with file reads | Trials with injection |', '| --- | ---: | ---: |');
-  for (const file of report.exposure || []) lines.push(`| ${md(file.path)} | ${file.openedIn.length} | ${file.injectedIn.length} |`);
-  lines.push('', 'File-read events and injected context are separate. Zero reads does not mean zero exposure. Full transcripts, probe results, controls, plan, and model identifiers are in the JSON export.', '', '## Proposed patch', '', report.patch !== null && report.state === 'complete' ? 'Download the patch separately and review it against the pinned commit. It has not been applied to the target repository.' : 'No validated patch is available.', '', '## Limitations', '', ...report.limitations.map(l => `- ${md(l)}`));
-  if (report.error) lines.push('', `Stopped: ${md(report.error)}`);
-  return lines.join('\n');
-}
 const SARIF_LEVEL = { Blocked: 'error', 'Needs attention': 'warning', Unknown: 'note' };
 const SARIF_RANK = { Blocked: 0, 'Needs attention': 1, Unknown: 2 };
 export function sarifReport(report) {

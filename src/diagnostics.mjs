@@ -38,10 +38,6 @@ const EVENTS = {
   'audit.risk-unassessed': ['info', 'A harmful-guidance question remains unassessed or has unclear attribution. Unknown risk does not create a deduction.'],
   'audit.unassessed': ['info', 'This scoring check remains unassessed. assessmentSource distinguishes missing AI answers from insufficient evidence; unassessed points are not confirmed failures.'],
   'audit.failed': ['error', 'Repository inspection failed. Check the error shown in the report, repository access, and GitHub connectivity.'],
-  'experiment.started': ['info', 'Isolated context experiment started.'],
-  'experiment.progress': ['info', 'Context experiment advanced to the next stage.'],
-  'experiment.complete': ['info', 'Context experiment finished.'],
-  'experiment.failed': ['error', 'Context experiment stopped. Review the report error and partial evidence; no proposed patch is available.'],
   'run.cancel-requested': ['info', 'Cancellation requested; waiting for cleanup.'],
   'run.cancelled': ['warn', 'Run cancelled.'],
   'request.rejected': ['warn', 'A request was rejected. Check the message in the canvas and the selected inputs.'],
@@ -49,7 +45,7 @@ const EVENTS = {
   'client.failed': ['error', 'The page reported a script error. Refresh the page; if it persists, include these logs with feedback.'],
   'logs.cleared': ['info', 'Diagnostic logs cleared.'],
 };
-const STAGES = new Set(['resolve', 'tree', 'files', 'ci', 'inspection', 'review', 'review-preparation', 'review-request', 'review-validation', 'sdk-runtime', 'sdk-auth', 'sdk-models', 'sdk-workspace', 'sdk-start', 'sdk-session', 'sdk-identity', 'sdk-tools', 'sdk-generate', 'sdk-cleanup', 'preflight', 'inventory', 'planning', 'controls', 'trials', 'judging', 'regressions', 'validation', 'complete']);
+const STAGES = new Set(['resolve', 'tree', 'files', 'ci', 'inspection', 'review', 'review-preparation', 'review-request', 'review-validation', 'sdk-runtime', 'sdk-auth', 'sdk-models', 'sdk-workspace', 'sdk-start', 'sdk-session', 'sdk-identity', 'sdk-tools', 'sdk-generate', 'sdk-cleanup', 'complete']);
 const CODES = new Set(['REVIEW_CLEANUP', 'REVIEW_IDENTITY', 'REVIEW_TIMEOUT', 'REVIEW_CANCELLED', 'REVIEW_BUDGET', 'REVIEW_RESPONSE', 'REVIEW_JSON', 'REVIEW_STRUCTURE', 'REVIEW_FINDING', 'REVIEW_SCORE', 'REVIEW_CHECKLIST', 'REVIEW_RISK', 'REVIEW_CITATION', 'REVIEW_CI_CITATION', 'ENOENT', 'EACCES', 'EPERM', 'ETIMEDOUT', 'ECONNREFUSED', 'ENOTFOUND', 'ABORT_ERR']);
 const NUMBERS = ['attempt', 'elapsedMs', 'timeoutMs', 'promptChars', 'responseChars', 'schemaChars', 'filesSent', 'scoreRequested', 'checklistRequested', 'riskRequested', 'riskReturned', 'riskUnknownCount', 'scoreReturned', 'checklistReturned', 'modelCount', 'rejectedCount', 'newRejectedCount', 'recoveredCount', 'unresolvedCount', 'unknownPoints', 'filesRead', 'filesSelected', 'filesEligible', 'filesOmitted', 'filesUnreadable'];
 const REDACTED = Symbol('redactedDiagnosticError');

@@ -460,14 +460,6 @@ npm test
 npm run check
 ```
 
-The retired context-experiment harness remains available for development, with no launch routes or controls in the plugin. See [experiment design](docs/experiments.md). For its Docker/Git fixture smoke test after pulling a compatible image:
-
-```sh
-npm run test:experiment
-```
-
-This verifies protected probes, early-exit rejection, nine isolated fixture trials, and patch scope. **Model responses are deterministic fixtures, not live Copilot inference.** Set `EXPERIMENT_IMAGE` to use another compatible local image.
-
 Tests cover URL restrictions, pinned snapshot collection, exclusion rules, incomplete discovery, ratings, review citations and account isolation, server protections, cancellation, and canvas registration. The check command verifies entry points, manifest version alignment, JavaScript syntax, and README screenshot paths.
 
 To run the UI checks and regenerate screenshots:
@@ -495,7 +487,6 @@ Playwright is a development-only dependency. The screenshot script explicitly la
 | `src/html-report.mjs` | Escaped, self-contained HTML reports with offline styling and print layout |
 | `src/diagnostics.mjs`, `panel/toolbar.js` | Bounded session diagnostics and footer actions/dialogs |
 | `src/releases.mjs`, `CHANGELOG.md` | Installed version and release summaries |
-| `src/experiment*.mjs` | Retired experiment engine, retained for developer harness tests; not exposed by the plugin |
 | `src/server.mjs`, `src/canvas.mjs` | Local server, audit lifecycle, desktop canvas registration |
 | `panel/` | Shared report UI for desktop and standalone preview |
 | `src/demo.mjs`, `scripts/screenshots.mjs` | Synthetic report and reproducible screenshots |

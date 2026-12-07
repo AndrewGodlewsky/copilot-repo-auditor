@@ -244,10 +244,10 @@ function bounded(work, signal, ms = 25000) {
   });
 }
 // SDK isolation follows the public Copilot Usage Insights integration; see docs/methodology.md.
-export async function withVerifiedReviewSession(parent, model, { signal, runtime = desktopRuntime, privateRepository = false, sourceIdentity, systemMessage = REVIEW_SYSTEM, sensitive = [], onDiagnostic = () => {}, onProgress = () => {} } = {}, runSession) {
+export async function withVerifiedReviewSession(parent, model, { signal, runtime = desktopRuntime, privateRepository = false, sourceIdentity, sensitive = [], onDiagnostic = () => {}, onProgress = () => {} } = {}, runSession) {
   if (!parent || typeof model !== 'string' || !/^[a-z0-9][a-z0-9._:+/-]{0,127}$/i.test(model)) throw new Error('Choose an available Copilot model before starting AI review.');
   let client, directory, stopping;
-  const secrets = [systemMessage, sourceIdentity?.login, ...sensitive];
+  const secrets = [REVIEW_SYSTEM, sourceIdentity?.login, ...sensitive];
   const requireAccount = (expected, actual, check, stage) => {
     const identity = compareAccounts(expected, actual, check);
     if (identity.reason !== 'match') {
@@ -304,7 +304,7 @@ export async function withVerifiedReviewSession(parent, model, { signal, runtime
     });
     const sessionId = randomUUID();
     const session = await request('sdk-session', () => client.createSession({ sessionId, model, workingDirectory: workspace, configDirectory: home,
-      systemMessage: { mode: 'replace', content: systemMessage }, availableTools: [], onPermissionRequest: () => ({ kind: 'denied-by-rules', rules: [] }),
+      systemMessage: { mode: 'replace', content: REVIEW_SYSTEM }, availableTools: [], onPermissionRequest: () => ({ kind: 'denied-by-rules', rules: [] }),
       requestExtensions: false, requestCanvasRenderer: false, pluginDirectories: [], mcpServers: {}, enableConfigDiscovery: false, skipCustomInstructions: true,
       enableSkills: false, enableFileHooks: false, enableOnDemandInstructionDiscovery: false, enableSessionStore: false, enableHostGitOperations: false,
       skipEmbeddingRetrieval: true, embeddingCacheStorage: 'in-memory', enableSessionTelemetry: false, memory: { enabled: false },
@@ -377,11 +377,6 @@ export async function withVerifiedReviewSession(parent, model, { signal, runtime
     return await runSession({
       sendTurn,
       verifyIdentity,
-      sendAndWait: async message => {
-        if (typeof message?.prompt !== 'string' || message.prompt.length > 100000) throw new Error('Experiment message exceeds the SDK evidence budget.');
-        secrets.push(message.prompt);
-        return request('sdk-generate', () => session.sendAndWait(message, 180000), 180000);
-      },
     });
   } finally {
     signal?.removeEventListener('abort', abort);
@@ -395,10 +390,7 @@ export async function withVerifiedReviewSession(parent, model, { signal, runtime
     } catch (cause) { throw Object.assign(reviewError('REVIEW_CLEANUP', 'The review helper could not be stopped or cleaned up. Temporary review data may remain in your system temp directory under copilot-repo-audit-. Close Copilot before removing those files.'), { cause }); } });
   }
 }
-export async function reviewWithCopilot(parent, model, prompt, { signal, runtime = desktopRuntime, privateRepository = false, sourceIdentity, systemMessage = REVIEW_SYSTEM, conversation, responseSchema, onDiagnostic = () => {}, onProgress = () => {} } = {}) {
+export async function reviewWithCopilot(parent, model, prompt, { signal, runtime = desktopRuntime, privateRepository = false, sourceIdentity, responseSchema, onDiagnostic = () => {}, onProgress = () => {} } = {}) {
   if (typeof prompt !== 'string' || prompt.length > 100000) throw new Error('Choose an available Copilot model before starting AI review.');
-  return withVerifiedReviewSession(parent, model, { signal, runtime, privateRepository, sourceIdentity, systemMessage, sensitive: [prompt], onDiagnostic, onProgress }, async handle => {
-    if (conversation) { await handle.verifyIdentity(); return conversation({ sendAndWait: handle.sendAndWait }); }
-    return handle.sendTurn(prompt, { responseSchema });
-  });
+  return withVerifiedReviewSession(parent, model, { signal, runtime, privateRepository, sourceIdentity, sensitive: [prompt], onDiagnostic, onProgress }, handle => handle.sendTurn(prompt, { responseSchema }));
 }
