@@ -99,3 +99,23 @@ test('collector measures complete files before excerpting and pins CI jobs to th
   assert.equal(result.ci.runs[0].jobs[0].durationSeconds, 30); assert.equal(result.ci.runs[0].jobs[0].steps[0].durationSeconds, 20);
   assert.ok(calls.some(path => path.endsWith('/actions/runs/3/attempts/2/jobs?per_page=20')));
 });
+
+test('recognized lockfiles larger than 128 KiB are inspected via bounded prefix without admitting oversized source files', async () => {
+  const sha = 'c'.repeat(40), blobSha = 'd'.repeat(40);
+  const bigLock = '{\n  "name": "app",\n  "lockfileVersion": 3,\n  "packages": {\n    "": { "dependencies": { "x": "1.0.0" } },\n    "node_modules/x": { "version": "1.0.0" }' + ',\n    "node_modules/y": { "version": "1.0.0" }'.repeat(5000) + '\n  }\n}';
+  assert.ok(Buffer.byteLength(bigLock) > LIMITS.fileBytes);
+  const request = async path => {
+    if (path === '/repos/a/b') return { full_name: 'a/b', default_branch: 'main' };
+    if (path.includes('/commits/')) return { sha };
+    if (path.includes('/git/trees/')) return { tree: [{ path: 'package-lock.json', type: 'blob', sha: blobSha, size: Buffer.byteLength(bigLock) }, { path: 'src/huge.js', type: 'blob', sha: 'e'.repeat(40), size: 300000 }] };
+    if (path.includes('/contents/package-lock.json') || path.includes(`/git/blobs/${blobSha}`)) return { encoding: 'base64', content: Buffer.from(bigLock).toString('base64') };
+    if (path.includes('/actions/runs')) return { workflow_runs: [] };
+    throw new Error(`Unexpected request: ${path}`);
+  };
+  const result = await collectRepository('https://github.com/a/b', { request });
+  assert.equal(result.files.length, 1);
+  assert.equal(result.files[0].path, 'package-lock.json');
+  assert.equal(result.files[0].truncated, true);
+  assert.equal(result.files[0].content.length, LIMITS.excerptChars);
+  assert.equal(result.coverage.oversizedFiles, 1);
+});

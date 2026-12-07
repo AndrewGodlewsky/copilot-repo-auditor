@@ -156,6 +156,19 @@ test('npm ci needs usable lock evidence, not just the filename', () => {
   assert.equal(inspectCapabilities(snap)['setup-command'].status, 'unknown');
 });
 
+test('truncated realistic package-lock.json establishes lockfile and npm ci while empty truncated stays unknown', () => {
+  const longLock = '{\n  "name": "app",\n  "lockfileVersion": 3,\n  "packages": {\n    "": { "dependencies": { "a": "1.0.0" } },\n    "node_modules/a": { "version": "1.0.0" }' + ',\n    "node_modules/b": { "version": "1.0.0" }'.repeat(300);
+  const snap = fixture({ 'README.md': '## Setup\nRun `npm ci` to install dependencies.', 'package.json': pkg({ name: 'app', dependencies: { a: '1.0.0' }, scripts: { test: 'node --test' } }), 'package-lock.json': longLock.slice(0, 8000) });
+  snap.files.find(f => f.path === 'package-lock.json').truncated = true;
+  const checks = inspectCapabilities(snap);
+  assert.equal(checks.lockfile.status, 'pass');
+  assert.equal(checks['setup-command'].status, 'pass');
+  const stub = fixture({ 'README.md': '## Setup\nRun `npm ci`.', 'package.json': pkg({ name: 'app', dependencies: { a: '1.0.0' } }), 'package-lock.json': '{"name":"app","lockfileVersion":3,"packages":{}}' });
+  stub.files.find(f => f.path === 'package-lock.json').truncated = true;
+  assert.equal(inspectCapabilities(stub).lockfile.status, 'unknown');
+  assert.equal(inspectCapabilities(stub)['setup-command'].status, 'unknown');
+});
+
 test('workflow command context follows step working-directory regardless of field order', () => {
   const snap = fixture({ 'package.json': pkg({ scripts: { test: 'node --test' } }), 'client/package.json': pkg({ scripts: { test: 'echo placeholder' } }), '.github/workflows/test.yml': 'jobs:\n  checks:\n    runs-on: ubuntu-latest\n    steps:\n      - run: npm test\n        working-directory: client\n' });
   assert.equal(inspectCapabilities(snap)['ci-workflow'].status, 'fail');

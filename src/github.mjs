@@ -4,13 +4,13 @@ import { compareAccounts } from './identity.mjs';
 import { textMetrics } from './file-metrics.mjs';
 import { INSPECTION_DEPTHS } from './preferences.mjs';
 const exec = promisify(execFile);
-export const LIMITS = Object.freeze({ files: 60, fileBytes: 128 * 1024, excerptChars: 8000, treeEntries: 100000 });
+export const LIMITS = Object.freeze({ files: 60, fileBytes: 128 * 1024, lockFileBytes: 5 * 1024 * 1024, excerptChars: 8000, treeEntries: 100000 });
 export const patterns = {
   instructions: /(^|\/)(AGENTS\.md|CLAUDE\.md|GEMINI\.md|copilot-instructions\.md|\.cursorrules)$|(^|\/)(\.github\/instructions\/.*\.instructions\.md|\.cursor\/rules\/.*\.mdc|\.claude\/rules\/.*\.md)$/,
   context: /(^|\/)(README[^/]*|CONTRIBUTING[^/]*|ARCHITECTURE[^/]*|GLOSSARY[^/]*)$|^docs\/.*\.md$/i,
   manifest: /(^|\/)(package\.json|pyproject\.toml|requirements[^/]*\.txt|Cargo\.toml|go\.mod|pom\.xml|build\.gradle|Gemfile|Makefile|justfile|\.nvmrc|\.node-version|\.python-version|rust-toolchain(?:\.toml)?|global\.json|Dockerfile|devcontainer\.json)$/i,
   externalCI: /(^|\/)(\.gitlab-ci\.ya?ml|\.travis\.ya?ml|Jenkinsfile|azure-pipelines\.ya?ml|bitbucket-pipelines\.ya?ml|\.circleci\/config\.ya?ml|\.buildkite\/[^/]+\.ya?ml)$/i,
-  lock: /(^|\/)(package-lock\.json|pnpm-lock\.yaml|yarn\.lock|uv\.lock|poetry\.lock|Cargo\.lock|go\.sum|Gemfile\.lock)$/,
+  lock: /(^|\/)(package-lock\.json|npm-shrinkwrap\.json|pnpm-lock\.yaml|yarn\.lock|uv\.lock|poetry\.lock|Cargo\.lock|go\.sum|Gemfile\.lock|composer\.lock|bun\.lock)$/,
   tests: /(?:^|\/)(?:__tests__|tests?|specs?)\/.*\.(?:[cm]?[jt]sx?|py|go|rs|java|kt|cs|rb|php|swift|cpp|c|h)$|[._](test|spec)\.[cm]?[jt]sx?$|(^|\/)test_[^/]+\.py$|_test\.go$/i,
   workflow: /^\.github\/workflows\/[^/]+\.ya?ml$/,
   qualityConfig: /(^|\/)(?:\.gitignore|\.editorconfig|CODEOWNERS|OWNERS|SECURITY[^/]*|SKILL\.md|\.cursorrules|(?:eslint|prettier|vitest|jest|playwright|cypress)\.config\.[^/]+|\.eslintrc[^/]*|\.prettier[^/]*|tsconfig[^/]*\.json|pyrightconfig\.json|mypy\.ini|pytest\.ini|tox\.ini|ruff\.toml|\.ruff\.toml|biome\.jsonc?|stryker[^/]*|\.golangci[^/]*|rustfmt\.toml|(?:docker-)?compose[^/]*\.ya?ml|openapi[^/]*|schema\.json|Taskfile\.ya?ml|\.tool-versions|mise\.toml|junit[^/]*\.xml|test-results[^/]*\.json|coverage[^/]*\.json|lcov\.info)$/i,
@@ -43,7 +43,8 @@ export function planInspection(entries, { depth = 'standard' } = {}) {
   if (!Object.hasOwn(INSPECTION_DEPTHS, depth)) throw new Error('Choose Standard or Deep file inspection.');
   const limit = INSPECTION_DEPTHS[depth], multiplier = limit / LIMITS.files;
   const relevant = entries.filter(inspectableEntry).map(e => ({ ...e, rank: fileRank(e.path) })).filter(e => e.rank < 99);
-  const candidates = relevant.filter(e => e.size <= LIMITS.fileBytes).sort((a, b) => a.path.split('/').length - b.path.split('/').length || a.path.localeCompare(b.path));
+  const maxBytesFor = entry => patterns.lock.test(entry.path) ? LIMITS.lockFileBytes : LIMITS.fileBytes;
+  const candidates = relevant.filter(e => e.size <= maxBytesFor(e)).sort((a, b) => a.path.split('/').length - b.path.split('/').length || a.path.localeCompare(b.path));
   const groups = FILE_GROUPS.map((label, rank) => {
     const folders = new Map();
     for (const entry of candidates.filter(e => e.rank === rank)) {
@@ -113,13 +114,17 @@ export async function collectRepository(url, { request, signal, progress = () =>
     while (next < selected.length && !stoppedReason) {
       const entry = selected[next++]; signal?.throwIfAborted();
       try {
+        const isLock = patterns.lock.test(entry.path), maxBytes = isLock ? LIMITS.lockFileBytes : LIMITS.fileBytes;
         const path = entry.path.split('/').map(encodeURIComponent).join('/');
-        const data = await request(`${base}/contents/${path}?ref=${commit.sha}`);
+        let data = isLock && entry.size > 1024 * 1024 && entry.sha ? await request(`${base}/git/blobs/${entry.sha}`) : await request(`${base}/contents/${path}?ref=${commit.sha}`);
+        if (isLock && (data.encoding !== 'base64' || typeof data.content !== 'string' || !data.content) && (data.sha || entry.sha)) data = await request(`${base}/git/blobs/${data.sha || entry.sha}`);
         if (data.encoding !== 'base64' || typeof data.content !== 'string') throw new Error('Unsupported content');
         const bytes = Buffer.from(data.content, 'base64');
-        if (bytes.length > LIMITS.fileBytes || bytes.includes(0)) throw new Error('Non-text or oversized content');
+        if (bytes.length > maxBytes || bytes.includes(0)) throw new Error('Non-text or oversized content');
         const original = bytes.toString('utf8'), text = original.replace(/\r\n?/g, '\n');
-        files.push({ path: entry.path, content: text.slice(0, LIMITS.excerptChars), truncated: text.length > LIMITS.excerptChars, metrics: textMetrics(original) });
+        let end = LIMITS.excerptChars;
+        if (text.length > end && text.charCodeAt(end - 1) >= 0xd800 && text.charCodeAt(end - 1) <= 0xdbff) end--;
+        files.push({ path: entry.path, content: text.slice(0, end), truncated: text.length > end, metrics: textMetrics(original) });
       } catch (error) {
         signal?.throwIfAborted();
         if ([401, 403, 429].includes(error.status)) stoppedReason = 'GitHub denied further reads or reached a rate limit. Check GitHub CLI sign-in and access, then retry after the limit resets.';

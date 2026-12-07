@@ -95,10 +95,18 @@ export function inspectCapabilities(snapshot) {
   if (unsupportedManifests.length) runtimes.push(unknown('Runtime requirements for this manifest format need content review.', unsupportedManifests.slice(0, 2).map(path => ref(path))));
   checks['runtime-version'] = aggregate(runtimePaths, runtimes, 'No recognized runtime version declaration was found.');
 
+  const validPackageLock = file => {
+    if (!file || !file.content) return false;
+    if (!file.truncated) {
+      const data = json(file);
+      return Boolean(data && Number.isInteger(data.lockfileVersion) && data.lockfileVersion >= 1 && (data.packages || data.dependencies));
+    }
+    return /^\s*\{/.test(file.content) && /"lockfileVersion"\s*:\s*[1-9]\d*/.test(file.content) && /"(?:packages|dependencies)"\s*:\s*\{\s*"/.test(file.content);
+  };
   const dependencyPaths = [...packages, ...matching(nativePattern)], lockPaths = matching(patterns.lock), reproducibility = [];
   for (const path of lockPaths) {
     const file = byPath.get(path); if (!file) continue;
-    const recognized = /package-lock\.json$/.test(path) ? (() => { const data = json(file); return data && Number.isInteger(data.lockfileVersion) && (data.packages || data.dependencies); })() : /pnpm-lock\.yaml$/.test(path) ? /^lockfileVersion:/m.test(file.content) : /yarn\.lock$/.test(path) ? /^(?:__metadata:|[^\n]+:\n\s+(?:version|resolution))/m.test(file.content) : /Cargo\.lock$/.test(path) ? /\[\[package\]\][^]*?\bversion\s*=/m.test(file.content) : /go\.sum$/.test(path) ? /^\S+\s+v\S+\s+h1:\S+/m.test(file.content) : /uv\.lock$/.test(path) ? /^version\s*=\s*\d/m.test(file.content) && /\[\[package\]\]/.test(file.content) : /poetry\.lock$/.test(path) ? /\[\[package\]\]/.test(file.content) : /GEM\n|specs:|PLATFORMS/.test(file.content);
+    const recognized = /(?:package-lock|npm-shrinkwrap)\.json$/.test(path) ? validPackageLock(file) : /pnpm-lock\.yaml$/.test(path) ? /^lockfileVersion:/m.test(file.content) : /yarn\.lock$/.test(path) ? /^(?:__metadata:|[^\n]+:\n\s+(?:version|resolution))/m.test(file.content) : /Cargo\.lock$/.test(path) ? /\[\[package\]\][^]*?\bversion\s*=/m.test(file.content) : /go\.sum$/.test(path) ? /^\S+\s+v\S+\s+h1:\S+/m.test(file.content) : /uv\.lock$/.test(path) ? /^version\s*=\s*\d/m.test(file.content) && /\[\[package\]\]/.test(file.content) : /poetry\.lock$/.test(path) ? /\[\[package\]\]/.test(file.content) : /composer\.lock$/.test(path) ? /"packages"\s*:\s*\[/.test(file.content) : /bun\.lock$/.test(path) ? /"lockfileVersion"\s*:\s*\d/.test(file.content) && /"packages"\s*:\s*\{/.test(file.content) : /GEM\n|specs:|PLATFORMS/.test(file.content);
     if (recognized) reproducibility.push(result('pass', 'Dependency resolution is recorded in a recognized lock format.', [ref(file)]));
     else if (file.truncated) reproducibility.push(unknown('The lockfile excerpt is incomplete.', [ref(file)]));
   }
@@ -186,12 +194,14 @@ export function inspectCapabilities(snapshot) {
       const data = json(context.file), packageEvidence = [...evidence, ref(context.file)];
       if (/^(?:ci|install|i)(?:\s|$)/.test(tail)) {
         if (purpose !== 'setup') return result('fail', 'Dependency installation alone does not run the requested validation.', packageEvidence);
-        if (/^ci\b/.test(tail) && !paths.includes(posix.join(posix.dirname(context.path), 'package-lock.json'))) return result(treeComplete ? 'fail' : 'unknown', 'npm ci requires a package lock in the selected package context.', packageEvidence);
+        if (/^ci\b/.test(tail) && !paths.includes(posix.join(posix.dirname(context.path), 'package-lock.json')) && !paths.includes(posix.join(posix.dirname(context.path), 'npm-shrinkwrap.json'))) return result(treeComplete ? 'fail' : 'unknown', 'npm ci requires a package lock in the selected package context.', packageEvidence);
         if (/^ci\b/.test(tail)) {
-          const lock = byPath.get(posix.join(posix.dirname(context.path), 'package-lock.json'));
-          if (!lock || lock.truncated) return unknown('npm ci needs a complete applicable lockfile; the supplied lock evidence is incomplete.', packageEvidence);
-          const locked = json(lock);
-          if (!locked || !Number.isInteger(locked.lockfileVersion) || !(locked.packages || locked.dependencies)) return result('fail', 'The documented npm ci command has no usable lock structure in the inspected lockfile.', [...packageEvidence, ref(lock)]);
+          const lock = byPath.get(posix.join(posix.dirname(context.path), 'package-lock.json')) || byPath.get(posix.join(posix.dirname(context.path), 'npm-shrinkwrap.json'));
+          if (!lock) return unknown('npm ci needs a complete applicable lockfile; the supplied lock evidence is incomplete.', packageEvidence);
+          if (!validPackageLock(lock)) {
+            if (lock.truncated) return unknown('npm ci needs a complete applicable lockfile; the supplied lock evidence is incomplete.', packageEvidence);
+            return result('fail', 'The documented npm ci command has no usable lock structure in the inspected lockfile.', [...packageEvidence, ref(lock)]);
+          }
         }
         if (data.scripts?.preinstall || data.scripts?.install || data.scripts?.postinstall) return unknown('Installation invokes lifecycle scripts whose setup effects require review.', packageEvidence);
         return supported('The documented dependency installation resolves to a package manifest.', packageEvidence);
