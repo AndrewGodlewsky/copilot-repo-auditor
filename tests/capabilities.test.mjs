@@ -295,3 +295,29 @@ test('matrix CI jobs, set -euo pipefail, multiline build+test, and URLs/globs wo
   const guarded = inspectCapabilities(fixture({ 'package.json': pkg({ scripts: { test: 'sh scripts/test.sh' } }), 'scripts/test.sh': '#!/bin/sh\nset -euo pipefail\nnode --test\necho done\n', 'tests/a.test.mjs': nodeTest }));
   assert.equal(guarded['test-command'].status, 'pass');
 });
+
+test('regex script names, monorepo flags, hoisted devDependencies, tsc tsconfig, bare yarn, and python -m ruff resolve cleanly', () => {
+  const metachar = inspectCapabilities(fixture({ 'package.json': pkg({ scripts: { 'test:foo(bar)[1]': 'node --test' } }), 'tests/a.test.mjs': nodeTest }));
+  assert.equal(metachar['test-command'].status, 'pass');
+  for (const cmd of ['npm --workspaces run test', 'pnpm -r test', 'pnpm --filter web install']) {
+    const res = inspectCapabilities(fixture({ 'README.md': `## Setup\nRun \`${cmd}\` to get started.`, 'package.json': pkg({ name: 'root', scripts: {} }) }));
+    assert.equal(res['setup-command'].blocker, undefined, cmd);
+    assert.notEqual(res['setup-command'].status, 'fail', cmd);
+  }
+  const hoisted = inspectCapabilities(fixture({
+    'package.json': pkg({ name: 'root', workspaces: ['packages/*'], devDependencies: { vitest: '3', typescript: '5' } }),
+    'packages/web/package.json': pkg({ name: 'web', scripts: { test: 'vitest run', typecheck: 'tsc' } }),
+    'packages/web/tsconfig.json': JSON.stringify({ compilerOptions: { noEmit: true } }),
+    'packages/web/tests/a.test.mjs': "import { test, expect } from 'vitest';\ntest('ok', () => { expect(1).toBe(1); });",
+  }));
+  assert.equal(hoisted['test-command'].status, 'pass');
+  assert.equal(hoisted['static-checks'].status, 'pass');
+  const yarnAndRuff = inspectCapabilities(fixture({
+    'README.md': '## Setup\n```sh\ncd client\nyarn\n```\n```json\n{"scripts": {"test": "exit 1"}}\n```\nRun `python -m ruff check .` before submitting.',
+    'package.json': pkg({ name: 'root' }),
+    'client/package.json': pkg({ name: 'client' }),
+    'pyproject.toml': '[project]\nname = "app"\ndependencies = ["ruff"]\n',
+  }));
+  assert.equal(yarnAndRuff['setup-command'].status, 'pass');
+  assert.equal(yarnAndRuff['static-checks'].status, 'pass');
+});

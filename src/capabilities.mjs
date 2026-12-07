@@ -156,11 +156,31 @@ export function inspectCapabilities(snapshot) {
   }
 
 
+  const escapeRegex = value => value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
   const packageAt = cwd => {
     let directory = cwd;
     for (;;) { const path = posix.join(directory, 'package.json'); if (paths.includes(path)) return { file: byPath.get(path), path }; if (!directory || directory === '.') return null; directory = posix.dirname(directory); if (directory === '.') directory = ''; }
   };
-  const nativeAt = (cwd, pattern) => matching(pattern).filter(path => posix.dirname(path) === (cwd || '.'));
+  const packagesUp = cwd => {
+    const found = [];
+    let directory = cwd;
+    for (;;) {
+      const path = posix.join(directory, 'package.json');
+      if (paths.includes(path)) found.push({ file: byPath.get(path), path });
+      if (!directory || directory === '.') break;
+      directory = posix.dirname(directory); if (directory === '.') directory = '';
+    }
+    return found;
+  };
+  const nativeAt = (cwd, pattern) => {
+    let directory = cwd || '.';
+    for (;;) {
+      const hit = matching(pattern).filter(path => posix.dirname(path) === directory);
+      if (hit.length) return hit;
+      if (!directory || directory === '.') return [];
+      directory = posix.dirname(directory);
+    }
+  };
   const commandResult = (status, reason, evidence, blockerKind) => result(status, reason, evidence, blockerKind ? { blockerKind } : {});
   function resolve(command, cwd, purpose, evidence, seen = new Set()) {
     command = command.trim().replace(/^\$\s+/, '').replace(/^exec\s+/, '');
@@ -184,12 +204,22 @@ export function inspectCapabilities(snapshot) {
       return resolved.find(item => item.status === 'pass') || resolved[0] || unknown('The command only changes directory.', evidence);
     }
     command = command.replace(/^(?:[A-Za-z_]\w*=[\w./:-]+\s+)+/, '');
-    const manager = /^(npm|pnpm|yarn)\s+(.*)$/.exec(command);
-    if (manager) {
-      let tail = manager[2];
+    const manager = /^(npm|pnpm|yarn)(?:\s+(.*))?$/.exec(command);
+    if (manager && (manager[1] === 'yarn' || manager[2])) {
+      let tail = (manager[2] || '').trim();
+      if (manager[1] === 'yarn' && !tail) tail = 'install';
       const directory = /^(?:--prefix|--dir|--cwd|-C)\s+([\w./-]+)\s+/.exec(tail);
       if (directory) { cwd = posix.normalize(posix.join(cwd, directory[1])); tail = tail.slice(directory[0].length); }
-      const context = directory ? { path: posix.join(cwd, 'package.json'), file: byPath.get(posix.join(cwd, 'package.json')) } : packageAt(cwd);
+      const wsSingle = /^(?:-w|--workspace)(?:\s+|=)([\w./@-]+)\s+/.exec(tail);
+      if (wsSingle) {
+        const candidateDir = posix.normalize(posix.join(cwd, wsSingle[1]));
+        if (paths.includes(posix.join(candidateDir, 'package.json'))) { cwd = candidateDir; tail = tail.slice(wsSingle[0].length); }
+        else return unknown('Workspace-scoped package commands require review to establish the target package.', evidence);
+      }
+      if (/^(?:--workspaces|--ws|-r|--recursive|--filter(?:\s+|=)\S+|-F(?:\s+|=)\S+)(?:\s|$)/.test(tail)) {
+        return unknown('Workspace-filtered package commands require review to establish the target packages.', evidence);
+      }
+      const context = directory || wsSingle ? { path: posix.join(cwd, 'package.json'), file: byPath.get(posix.join(cwd, 'package.json')) } : packageAt(cwd);
       if (!context?.file || context.file.truncated || !json(context.file)) return unknown('The command’s complete package manifest is unavailable.', evidence);
       const data = json(context.file), packageEvidence = [...evidence, ref(context.file)];
       if (/^(?:ci|install|i)(?:\s|$)/.test(tail)) {
@@ -207,19 +237,19 @@ export function inspectCapabilities(snapshot) {
         return supported('The documented dependency installation resolves to a package manifest.', packageEvidence);
       }
       if (/^(?:exec|dlx)\s+/.test(tail)) return resolve(tail.replace(/^(?:exec|dlx)\s+(?:--\s+)?/, ''), cwd, purpose, evidence, seen);
-      const scriptName = /^(?:run\s+)?([\w:.-]+)(?:\s|$)/.exec(tail)?.[1];
-      if (!scriptName) return unknown('The package manager syntax requires review.', evidence);
+      const scriptName = /^(?:run\s+)?([^\s]+)(?:\s|$)/.exec(tail)?.[1];
+      if (!scriptName || scriptName.startsWith('-')) return unknown('The package manager syntax requires review.', evidence);
       const script = data.scripts?.[scriptName];
       if (typeof script !== 'string') return commandResult('fail', `The complete package manifest has no ${scriptName} script.`, packageEvidence, 'missing-script');
-      const scriptRef = matchRef(context.file, new RegExp(`"${scriptName.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}"\\s*:`));
+      const scriptRef = matchRef(context.file, new RegExp(`"${escapeRegex(scriptName)}"\\s*:`));
       const hooks = [`pre${scriptName}`, `post${scriptName}`].filter(name => typeof data.scripts?.[name] === 'string');
       if (hooks.length) {
-        const hookEvidence = hooks.map(name => matchRef(context.file, new RegExp(`"${name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}"\\s*:`)));
+        const hookEvidence = hooks.map(name => matchRef(context.file, new RegExp(`"${escapeRegex(name)}"\\s*:`)));
         const hookResults = hooks.map((name, index) => resolve(data.scripts[name], posix.dirname(context.path) === '.' ? '' : posix.dirname(context.path), purpose, [...packageEvidence, hookEvidence[index]], seen));
         if (manager[1] === 'npm') { const blocked = hookResults.find(item => item.blockerKind); if (blocked) return blocked; }
         return unknown('Package lifecycle hooks require review to establish the complete command’s effects and failure behavior.', unique([...packageEvidence, ...hookEvidence]));
       }
-      if (tail.replace(/^(?:run\s+)?[\w:.-]+/, '').trim()) return unknown('Forwarded package-script arguments require review to establish the invoked checks.', packageEvidence);
+      if (tail.replace(/^(?:run\s+)?[^\s]+/, '').trim()) return unknown('Forwarded package-script arguments require review to establish the invoked checks.', packageEvidence);
       return resolve(script, posix.dirname(context.path) === '.' ? '' : posix.dirname(context.path), purpose, unique([...evidence, scriptRef]), seen);
     }
     if (/^npx\s+/.test(command)) return resolve(command.replace(/^npx\s+(?:--no-install\s+)?/, ''), cwd, purpose, evidence, seen);
@@ -274,7 +304,7 @@ export function inspectCapabilities(snapshot) {
         const installed = available.some(file => new RegExp(`(?:^|["'\\s,\\[])${tool}(?:["'\\s=<>!~\\],]|$)`, 'm').test(file.content));
         if (!installed) return result('fail', `The ${tool} command has no inspected dependency declaration.`, contextEvidence);
         if (purpose === 'test' && tool === 'pytest') return supportedTests('The command invokes a declared validation tool with inspected tests.', contextEvidence, cwd, /\.py$/);
-        if (purpose === 'static' && (tool === 'mypy' || /^ruff\s+check\b/.test(command))) return supported('The command invokes a declared validation tool.', contextEvidence);
+        if (purpose === 'static' && (tool === 'mypy' || /^(?:python3?\s+-m\s+)?ruff\s+check\b/.test(command))) return supported('The command invokes a declared validation tool.', contextEvidence);
       }
       return unknown('The native command or tool availability needs content review.', contextEvidence);
     }
@@ -283,12 +313,25 @@ export function inspectCapabilities(snapshot) {
     const staticTools = { eslint: 'eslint', tsc: 'typescript', biome: '@biomejs/biome', prettier: 'prettier' };
     const dependency = testTools[binary] || staticTools[binary];
     if (dependency) {
-      const context = packageAt(cwd), data = context?.file && json(context.file);
-      if (!data || context.file.truncated) return unknown('The validation tool’s dependency declarations are unavailable.', evidence);
-      const declarations = { ...data.dependencies, ...data.devDependencies, ...data.optionalDependencies };
-      if (!declarations[dependency] && !(binary === 'playwright' && declarations.playwright)) return result('fail', `The ${binary} tool is not declared in the inspected package.`, [...evidence, ref(context.file)]);
-      const intended = purpose === 'test' && Object.hasOwn(testTools, binary) && (binary !== 'playwright' || /^playwright\s+test\b/.test(command)) || purpose === 'static' && (binary === 'eslint' || binary === 'tsc' && /\s--noEmit\b/.test(command) || binary === 'biome' && /^biome\s+(?:check|lint)\b/.test(command) || binary === 'prettier' && /\s--check\b/.test(command));
-      const toolEvidence = [...evidence, matchRef(context.file, new RegExp(`"${dependency.replace('/', '\\/')}"\\s*:`))];
+      const contexts = packagesUp(cwd);
+      if (!contexts.length || contexts.some(c => !c.file || c.file.truncated || !json(c.file))) return unknown('The validation tool’s dependency declarations are unavailable.', evidence);
+      let declaringContext = null, declaredKey = dependency;
+      for (const ctx of contexts) {
+        const d = json(ctx.file);
+        const declarations = { ...d.dependencies, ...d.devDependencies, ...d.optionalDependencies };
+        if (declarations[dependency]) { declaringContext = ctx; declaredKey = dependency; break; }
+        if (binary === 'playwright' && declarations.playwright) { declaringContext = ctx; declaredKey = 'playwright'; break; }
+      }
+      if (!declaringContext) return result('fail', `The ${binary} tool is not declared in the inspected package.`, [...evidence, ref(contexts[0].file)]);
+      let tscNoEmit = /\s--noEmit\b/.test(command);
+      if (binary === 'tsc' && purpose === 'static' && !tscNoEmit) {
+        const tsCandidates = [posix.join(cwd, 'tsconfig.json'), 'tsconfig.json'].filter((p, i, arr) => arr.indexOf(p) === i && paths.includes(p));
+        const tsFiles = tsCandidates.map(p => byPath.get(p));
+        if (tsFiles.some(f => f && /"noEmit"\s*:\s*true\b/.test(commentless(f.content)))) tscNoEmit = true;
+        else if (tsCandidates.length && tsFiles.some(f => !f || f.truncated)) return unknown('tsconfig.json must be read completely to establish whether tsc runs in noEmit mode.', [...evidence, ref(declaringContext.file)]);
+      }
+      const intended = purpose === 'test' && Object.hasOwn(testTools, binary) && (binary !== 'playwright' || /^playwright\s+test\b/.test(command)) || purpose === 'static' && (binary === 'eslint' || binary === 'tsc' && tscNoEmit || binary === 'biome' && /^biome\s+(?:check|lint)\b/.test(command) || binary === 'prettier' && /\s--check\b/.test(command));
+      const toolEvidence = [...evidence, matchRef(declaringContext.file, new RegExp(`"${escapeRegex(declaredKey)}"\\s*:`))];
       return intended ? purpose === 'test' ? supportedTests('The command invokes a declared tool with inspected tests.', toolEvidence, cwd, /\.[cm]?[jt]sx?$/) : supported('The command invokes a declared tool for the intended validation.', toolEvidence) : result('fail', 'The command does not run the requested kind of validation.', evidence);
     }
     return unknown('The unfamiliar command requires content review; its name alone does not establish checks.', evidence);
@@ -296,11 +339,19 @@ export function inspectCapabilities(snapshot) {
 
   function documentedCommands(file) {
     const found = [], lines = commentless(file.content).split('\n');
-    let fence = false, cwd = posix.dirname(file.path) === '.' ? '' : posix.dirname(file.path), section = '';
+    const baseCwd = posix.dirname(file.path) === '.' ? '' : posix.dirname(file.path);
+    const nonShellFence = /^(?:jsonc?|js|javascript|mjs|cjs|ts|typescript|tsx|jsx|ya?ml|toml|html|xml|css|scss|sql|diff|patch|md|markdown|txt|text|py|python|rs|rust|go|java|cs|csharp|rb|ruby|php|c|cpp)$/i;
+    let fence = false, skipFence = false, cwd = baseCwd, section = '';
     for (let index = 0; index < lines.length; index++) {
       const line = lines[index];
-      if (/^\s*#{1,6}\s+/.test(line)) section = line.replace(/^\s*#+\s*/, '');
-      if (/^\s*```|^\s*~~~/.test(line)) { fence = !fence; continue; }
+      if (!fence && /^\s*#{1,6}\s+/.test(line)) { section = line.replace(/^\s*#+\s*/, ''); cwd = baseCwd; }
+      const fenceMatch = /^\s*(?:```|~~~)\s*([\w.+-]*)/.exec(line);
+      if (fenceMatch) {
+        if (!fence) { fence = true; skipFence = nonShellFence.test(fenceMatch[1] || ''); }
+        else { fence = false; skipFence = false; cwd = baseCwd; }
+        continue;
+      }
+      if (fence && skipFence) continue;
       const cd = /^\s*(?:\$\s*)?cd\s+([\w./-]+)\s*$/.exec(line);
       if (fence && cd) { cwd = posix.normalize(posix.join(cwd, cd[1])); continue; }
       if (placeholder(line) || /\b(?:deprecated|obsolete|do not run|example only)\b/i.test(line)) continue;
@@ -331,7 +382,7 @@ export function inspectCapabilities(snapshot) {
       const file = byPath.get(path); if (!file) continue;
       const data = json(file); if (!data || file.truncated) { found.push(unknown('The package scripts could not be completely read.', [ref(file)])); continue; }
       const manager = /^(npm|pnpm|yarn)@/.exec(data.packageManager || '')?.[1] || 'npm';
-      for (const [name, command] of Object.entries(data.scripts || {})) if (names.test(name) && typeof command === 'string') found.push(resolve(`${manager} run ${name}`, posix.dirname(path) === '.' ? '' : posix.dirname(path), purpose, [matchRef(file, new RegExp(`"${name}"\\s*:`))]));
+      for (const [name, command] of Object.entries(data.scripts || {})) if (names.test(name) && typeof command === 'string') found.push(resolve(`${manager} run ${name}`, posix.dirname(path) === '.' ? '' : posix.dirname(path), purpose, [matchRef(file, new RegExp(`"${escapeRegex(name)}"\\s*:`))]));
     }
     for (const item of documented) {
       const intent = purpose === 'test' ? /\b(?:test|pytest|unittest|vitest|jest|mocha|rspec|verify)\b/ : /\b(?:lint|typecheck|type-check|check|clippy|vet|eslint|tsc|mypy|ruff|validate)\b/;
