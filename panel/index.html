@@ -3,7 +3,7 @@
 <head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Repository Auditor</title><link rel="stylesheet" href="app.css"><link rel="stylesheet" href="settings.css"><link rel="stylesheet" href="toolbar.css"><link rel="stylesheet" href="results.css"><link rel="stylesheet" href="appearance.css"><link rel="stylesheet" href="history.css"><script type="module" src="app.js"></script></head>
 <body>
   <header class="plugin-header">
-    <div class="header-copy"><h1><a class="brand" href="https://github.com/AndrewGodlewsky/copilot-repo-auditor" target="_blank" rel="noopener noreferrer" aria-label="Repository Auditor on GitHub"><img class="brandmark" src="repo-auditor.png" width="60" height="60" alt=""><span>Repository Auditor<small>AI development readiness</small></span></a></h1><p>Clear context. Trustworthy checks. Better AI changes.</p></div>
+    <div class="header-copy"><h1><a class="brand" href="https://github.com/AndrewGodlewsky/copilot-repo-auditor" target="_blank" rel="noopener noreferrer"><img class="brandmark" src="repo-auditor.png" width="60" height="60" alt=""><span>Repository Auditor<small>AI development readiness</small></span></a></h1><p>Clear context. Trustworthy checks. Better AI changes.</p></div>
     <svg class="header-map" viewBox="0 0 440 172" fill="none" aria-hidden="true">
       <g class="map-path"><path id="map-guide-route" pathLength="100" d="M105 34H167Q187 34 187 54V66Q187 86 207 86H311"/><path id="map-build-route" pathLength="100" d="M105 86H311"/><path id="map-verify-route" pathLength="100" d="M105 138H167Q187 138 187 118V106Q187 86 207 86H311"/></g>
       <g class="map-card"><rect x="12" y="14" width="93" height="40" rx="7"/><rect x="12" y="66" width="93" height="40" rx="7"/><rect x="12" y="118" width="93" height="40" rx="7"/></g>
@@ -17,15 +17,15 @@
     <button id="theme-toggle" class="theme-toggle" type="button" aria-label="Switch to dark mode" disabled><svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><circle cx="12" cy="12" r="8"/><path d="M12 4A8 8 0 0 1 12 20Z"/></svg><span>Dark mode</span></button>
   </header>
   <main>
-    <p id="settings-status" class="settings-status" role="status" hidden></p>
-    <div id="error" class="error" role="alert" hidden></div>
+    <div role="status" aria-live="polite"><p id="settings-status" class="settings-status" hidden></p></div>
+    <div role="alert" aria-live="assertive"><div id="error" class="error" hidden></div></div>
     <div id="audit-view">
     <form id="audit-form" class="audit-form">
       <div class="audit-form-heading"><label for="repo-url">GitHub repository or local path</label><div class="audit-history"><span>Audits save automatically</span><button id="history-open" data-history-open type="button" aria-controls="history-view" aria-pressed="false">History</button></div></div>
       <div class="input-row"><input id="repo-url" name="url" type="text" placeholder="owner/repo, https://github.com/owner/repo, or local Git path" autocomplete="off" required aria-describedby="repo-help"><button class="primary" id="run" type="submit" disabled>Run audit</button><button id="cancel" type="button" hidden>Cancel</button></div>
       <p class="help" id="repo-help">Accepts owner/repo, GitHub URLs (including /tree/branch), allowed GitHub Enterprise hosts, or a local Git repository folder. No code is run.</p>
       <details id="audit-options" class="audit-options" data-view-key="audit-options"><summary>Audit options <span id="audit-option-summary">Loading audit options…</span></summary>
-      <div class="review-options"><label class="model-label" for="inspection-depth">File inspection <select id="inspection-depth" aria-describedby="depth-help"><option value="standard">Standard (up to 60 files)</option><option value="deep">Deep (up to 180 files)</option></select></label><label class="check-label"><input type="checkbox" id="ai"> Include Copilot review</label><label class="model-label" for="model">Model <select id="model" disabled><option value="">Loading availability…</option></select></label></div>
+      <div class="review-options"><label class="model-label" for="inspection-depth">File inspection <select id="inspection-depth" aria-describedby="depth-help"><option value="standard">Standard (up to 60 files)</option><option value="deep">Deep (up to 180 files)</option></select></label><label class="check-label"><input type="checkbox" id="ai" aria-describedby="ai-help"> Include Copilot review</label><label class="model-label" for="model">Model <select id="model" disabled><option value="">Loading availability…</option></select></label></div>
       <p class="help" id="depth-help">Deep inspection samples more files across folders. AI reviews up to 60 representative excerpts; neither option reads the entire repository.</p>
       <p class="help" id="ai-help">Copilot review sends sampled file contents to your selected Copilot model and may use AI credits.</p></details>
     </form>
@@ -39,16 +39,16 @@
     </section>
 
     <div id="empty" class="empty"><span class="empty-symbol" aria-hidden="true">⌕</span><h2>Can AI make reliable changes to your repository?</h2><p>Get a readiness score out of 100. Assess the context that guides decisions, reproducible setup, and checks that protect important behavior.</p><p class="help">Clear evidence. Practical next steps.</p></div>
-    <p id="history-save-status" role="status" hidden></p>
+    <div role="status" aria-live="polite"><p id="history-save-status" hidden></p></div>
     <section id="report" aria-label="Repository audit report" hidden></section>
     </div>
     <section id="history-view" aria-labelledby="history-title" hidden>
       <div class="history-heading"><div><button id="history-back" class="text-button" type="button">Back to audit</button><h2 id="history-title" tabindex="-1">Audit history</h2><p>Revisit a repository, find a past score, or download its report. Audits save automatically on this device.</p></div><div class="history-heading-actions"><button id="history-reload" type="button">Refresh history</button><button id="history-clear-all" class="text-button" type="button" hidden>Clear all</button><div id="history-clear-confirm" class="history-clear-confirm" hidden><span>Remove all saved reports?</span><button id="history-clear-confirm-yes" type="button">Remove all</button><button id="history-clear-confirm-no" type="button">Cancel</button></div></div></div>
-      <p id="history-active" class="history-active" role="status" hidden></p>
+      <div role="status" aria-live="polite"><p id="history-active" class="history-active" hidden></p></div>
       <div id="history-overview" class="history-overview" hidden><div><strong id="history-total">0</strong><span>Saved scans</span></div><div><strong id="history-repos">0</strong><span>Repositories</span></div><div class="history-latest"><strong id="history-latest">—</strong><span>Latest scan · local time</span></div></div>
       <div class="history-filters"><div><label for="history-search">Find a repository</label><input id="history-search" type="search" placeholder="Search owner or repository" maxlength="256" autocomplete="off"></div><div><label for="history-review">Review status</label><select id="history-review"><option value="all">All reviews</option><option value="complete">AI review complete</option><option value="incomplete">AI review incomplete</option><option value="failed">AI review failed</option><option value="cancelled">AI review cancelled</option><option value="not-run">File inspection only</option></select></div><div><label for="history-sort">Sort scans</label><select id="history-sort"><option value="newest">Newest first</option><option value="oldest">Oldest first</option><option value="highest">Highest score</option><option value="lowest">Lowest score</option></select></div></div>
       <p id="history-load-status" class="history-load-status" role="status" aria-live="polite"></p>
-      <p id="history-error" class="error" role="alert" hidden></p><p id="history-warning" class="history-warning" hidden></p>
+      <div role="alert" aria-live="assertive"><p id="history-error" class="error" hidden></p></div><p id="history-warning" class="history-warning" hidden></p>
       <section id="history-compare" class="history-compare" aria-label="Scan comparison" hidden></section>
       <div id="history-empty" class="history-empty" hidden><h3>No saved audits yet</h3><p>Run an audit to save its score, date, and full HTML report here.</p></div>
       <div id="history-no-results" class="history-empty" hidden><h3>No matching scans</h3><p>Try another repository name or review status.</p><button id="history-clear" type="button">Clear filters</button></div>
@@ -69,7 +69,7 @@
   <dialog id="settings-dialog" aria-labelledby="settings-title" aria-describedby="settings-intro">
     <form id="settings-form">
       <div class="settings-heading"><div><h2 id="settings-title">Plugin settings</h2><p id="settings-intro">Reading preferences and defaults for new runs.</p></div><button id="settings-close" type="button" aria-label="Close settings">×</button></div>
-      <p id="settings-error" class="error" role="alert" hidden></p>
+      <div role="alert" aria-live="assertive"><p id="settings-error" class="error" hidden></p></div>
       <p id="settings-note" class="help" role="status"></p>
       <fieldset id="settings-fields">
         <legend class="visually-hidden">Default preferences</legend>
@@ -78,13 +78,13 @@
         <label for="settings-text-size">Text size</label><select id="settings-text-size"><option value="small">Small</option><option value="standard">Standard</option><option value="large">Large</option><option value="extra-large">Extra large</option></select>
         <label for="settings-view">Default report view</label><select id="settings-view"><option value="overview">Overview</option><option value="findings">Findings</option><option value="limits">Audit coverage</option></select>
         <label for="settings-details">Finding details</label><select id="settings-details"><option value="first-two">Expand the first two</option><option value="collapsed">Start collapsed</option><option value="expanded">Expand all</option></select>
-        <label class="check-label settings-check"><input id="settings-motion" type="checkbox"> Reduce motion</label>
-        <p class="help">Stops the progress animation. Your system's reduced-motion preference is always respected.</p>
-        <div class="settings-divider"></div><h3>Audit defaults</h3><label for="settings-depth">File inspection depth</label><select id="settings-depth"><option value="standard">Standard (up to 60 files)</option><option value="deep">Deep (up to 180 files)</option></select><p class="help">Deep broadens file inspection for larger repositories. AI still receives up to 60 representative excerpts. This can take longer and uses more GitHub requests.</p><label class="check-label settings-check"><input id="settings-save-private" type="checkbox"> Save private repository audits to History</label><p class="help">Turn this off to avoid writing private repository audit reports to local disk automatically.</p><label for="settings-ghes-hosts">GitHub Enterprise hosts (optional)</label><input id="settings-ghes-hosts" type="text" placeholder="github.corp.example.com" autocomplete="off"><p class="help">Comma-separated hostnames in addition to github.com. Requires gh auth login --hostname for private repositories.</p><div class="settings-divider"></div><h3>Copilot review</h3>
+        <label class="check-label settings-check"><input id="settings-motion" type="checkbox" aria-describedby="settings-motion-help"> Reduce motion</label>
+        <p id="settings-motion-help" class="help">Stops the progress animation. Your system's reduced-motion preference is always respected.</p>
+        <div class="settings-divider"></div><h3>Audit defaults</h3><label for="settings-depth">File inspection depth</label><select id="settings-depth" aria-describedby="settings-depth-help"><option value="standard">Standard (up to 60 files)</option><option value="deep">Deep (up to 180 files)</option></select><p id="settings-depth-help" class="help">Deep broadens file inspection for larger repositories. AI still receives up to 60 representative excerpts. This can take longer and uses more GitHub requests.</p><label class="check-label settings-check"><input id="settings-save-private" type="checkbox" aria-describedby="settings-save-private-help"> Save private repository audits to History</label><p id="settings-save-private-help" class="help">Turn this off to avoid writing private repository audit reports to local disk automatically.</p><label for="settings-ghes-hosts">GitHub Enterprise hosts (optional)</label><input id="settings-ghes-hosts" type="text" placeholder="github.corp.example.com" autocomplete="off" aria-describedby="settings-ghes-help"><p id="settings-ghes-help" class="help">Comma-separated hostnames in addition to github.com. Requires gh auth login --hostname for private repositories.</p><div class="settings-divider"></div><h3>Copilot review</h3>
         <label for="settings-model">Default Copilot model</label><select id="settings-model" aria-describedby="settings-model-help"></select>
         <p id="settings-model-help" class="help">Used for readiness reviews. Automatic chooses an available model.</p>
-        <label class="check-label settings-check"><input id="settings-ai" type="checkbox"> Include Copilot review by default</label>
-        <p class="help">Turn this off to start with file and CI inspection only.</p>
+        <label class="check-label settings-check"><input id="settings-ai" type="checkbox" aria-describedby="settings-ai-help"> Include Copilot review by default</label>
+        <p id="settings-ai-help" class="help">Turn this off to start with file and CI inspection only.</p>
       </fieldset>
       <p class="settings-footnote">Saved on this computer across canvas sessions. Reading preferences apply when saved. Model defaults apply to new runs; work already running keeps its settings.</p>
       <div class="settings-actions"><button id="settings-reset" type="button">Reset defaults</button><div><button id="settings-cancel" type="button">Cancel</button><button id="settings-save" class="primary" type="submit">Save settings</button></div></div>
@@ -98,7 +98,7 @@
     <div class="utility-heading"><div><h2 id="logs-title">Diagnostic logs</h2><p id="logs-intro">Activity and errors from this canvas session. Updates while this window is open.</p></div><button type="button" data-close-dialog aria-label="Close logs">×</button></div>
     <p class="help">Includes SDK stages, timings, model and attempt details, response sizes, validation failures, and redacted diagnostic errors. Raw prompts and model responses are excluded. Review logs before sharing. Logs are discarded when the canvas closes.</p>
     <div class="log-actions"><button id="logs-copy" type="button">Copy logs</button><a href="api/logs.json" download="repository-auditor-logs.json">Download JSON</a><button id="logs-clear" type="button">Clear logs</button></div>
-    <p id="logs-status" class="help" role="status"></p><p id="logs-error" class="error" role="alert" hidden></p>
+    <p id="logs-status" class="help" role="status" aria-live="polite"></p><div role="alert" aria-live="assertive"><p id="logs-error" class="error" hidden></p></div>
     <pre id="log-entries" tabindex="0" aria-label="Diagnostic log entries"></pre>
   </dialog>
   <dialog id="how-dialog" class="utility-dialog" aria-labelledby="how-title">

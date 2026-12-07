@@ -137,7 +137,15 @@ export function setupHistory({ api, onChange, onViewReport, onAuditAgain, initia
   function closeHistory() {
     setVisible(false); generation++; pending = ''; clearingAll = false; controls(false);
   }
-  for (const button of document.querySelectorAll('[data-history-open]')) button.addEventListener('click', () => openHistory(button.id));
+  for (const button of document.querySelectorAll('[data-history-open]')) button.addEventListener('click', () => {
+    if (visible) {
+      closeHistory();
+      document.getElementById(returnFocus)?.focus({ preventScroll: true });
+      scrollTo({ left: auditScroll.x, top: auditScroll.y, behavior: 'instant' });
+      return;
+    }
+    openHistory(button.id);
+  });
   $('#history-back').addEventListener('click', () => {
     closeHistory();
     document.getElementById(returnFocus)?.focus({ preventScroll: true });
@@ -202,13 +210,29 @@ export function setupHistory({ api, onChange, onViewReport, onAuditAgain, initia
     if (button.hasAttribute('data-history-cancel')) { const id = pending; pending = ''; render(); [...document.querySelectorAll('[data-history-remove]')].find(el => el.dataset.historyRemove === id)?.focus({ preventScroll: true }); return; }
     if (!button.hasAttribute('data-history-confirm')) return;
     deleting = true; generation++; controls(false); render(); error('');
+    const id = button.dataset.historyConfirm;
+    const beforeMatches = historyView(entries, filters()).matches;
+    const removedIdx = beforeMatches.findIndex(entry => entry.id === id);
+    let removeFailed = false;
     try {
-      const id = button.dataset.historyConfirm;
       await api('history/remove', { id }); entries = entries.filter(entry => entry.id !== id); pending = '';
       if (activeComparison && (activeComparison.olderEntry.id === id || activeComparison.newerEntry.id === id)) activeComparison = null;
       render(); await onChange(); if (visible) await load();
-    } catch (e) { error(e.message); }
-    finally { deleting = false; controls(false); if (visible) { render(); $('#history-reload').focus({ preventScroll: true }); } }
+    } catch (e) { removeFailed = true; error(e.message); }
+    finally {
+      deleting = false; controls(false);
+      if (visible) {
+        render();
+        if (removeFailed) {
+          [...document.querySelectorAll('[data-history-confirm]')].find(el => el.dataset.historyConfirm === id)?.focus({ preventScroll: true });
+        } else {
+          const nextMatches = historyView(entries, filters()).matches;
+          const nextEntry = nextMatches[Math.min(Math.max(0, removedIdx), nextMatches.length - 1)];
+          const nextBtn = nextEntry ? [...document.querySelectorAll('[data-history-remove]')].find(el => el.dataset.historyRemove === nextEntry.id) : null;
+          (nextBtn || $('#history-title'))?.focus({ preventScroll: true });
+        }
+      }
+    }
   });
   return {
     open: openHistory,

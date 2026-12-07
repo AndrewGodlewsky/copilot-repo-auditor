@@ -65,10 +65,21 @@ function evidence(finding) {
     return report?.demo || !valid ? `<span>${label}</span>` : `<a href="${escape(e.url)}" target="_blank" rel="noopener noreferrer">${label}</a>`;
   }).join('')}</div>`;
 }
-function nav(label, value, count = '') { return `<button type="button" class="nav-button ${tab === value ? 'active' : ''}" data-tab="${value}" aria-pressed="${tab === value}">${label}${count ? `<small>${count}</small>` : ''}</button>`; }
+function nav(label, value, count = '') { return `<button type="button" class="nav-button ${tab === value ? 'active' : ''}" data-tab="${value}"${tab === value ? ' aria-current="page"' : ''}>${label}${count ? `<small>${escape(count)}</small>` : ''}</button>`; }
+function captureReportFocus(container) {
+  const active = document.activeElement;
+  if (!active || !container.contains(active)) return null;
+  if (active.dataset?.tab) return { selector: `button[data-tab="${CSS.escape(active.dataset.tab)}"]` };
+  if (active.dataset?.copyFinding) return { selector: `button[data-copy-finding="${CSS.escape(active.dataset.copyFinding)}"]` };
+  if (active.hasAttribute?.('data-copy-top-fixes')) return { selector: 'button[data-copy-top-fixes]' };
+  const details = active.closest?.('details[data-view-key]');
+  if (details && active.tagName === 'SUMMARY') return { selector: `details[data-view-key="${CSS.escape(details.dataset.viewKey)}"] > summary` };
+  return null;
+}
 function renderReport(keepDetails = false) {
   const r = activeReport(); $('#report').hidden = !r; $('#empty').hidden = !!r; if (!r) { $('#report').replaceChildren(); return; }
   const details = keepDetails ? captureDetails($('#report')) : {};
+  const savedFocus = keepDetails ? captureReportFocus($('#report')) : null;
   const groups = findingGroups(r);
   const priorities = groups.improvements;
   const score = r.score;
@@ -94,6 +105,7 @@ function renderReport(keepDetails = false) {
   const savedBanner = viewingSaved ? `<div class="saved-scan-banner" role="status"><span>Viewing saved scan from ${escape(new Date(viewingSaved.entry.scannedAt).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' }))} (<code>${escape(String(viewingSaved.entry.repository?.sha || '').slice(0, 7))}</code>).</span><div class="saved-scan-banner-actions"><button type="button" class="text-button" data-saved-back>Back to History</button><button type="button" class="text-button" data-saved-close>${state?.report ? 'Return to current audit' : 'Close saved scan'}</button></div></div>` : '';
   $('#report').innerHTML = `${savedBanner}${r.demo ? '<div class="demo-banner"><strong>Demo report.</strong> Synthetic repository and illustrative Copilot findings. Evidence labels are examples, not live repository links.</div>' : ''}<div class="report-header"><div><h2 class="repo-name">${escape(r.repository.fullName)}</h2><div class="repo-meta"><span>${r.repository.private ? 'Private repository' : 'Public repository'}</span><span>${escape(r.repository.branch)}</span>${shortSha ? `<code>${escape(shortSha)}</code>` : ''}${capturedLabel ? `<span>${escape(capturedLabel)}</span>` : ''}</div></div><div class="exports" aria-label="Export report"><span class="exports-label">Export:</span><a href="${exportBase}.html" download>HTML</a><a href="${exportBase}.md" download>Markdown</a><a href="${exportBase}.json" download>JSON</a>${viewingSaved ? '' : '<a href="api/export.sarif" download>SARIF</a>'}</div></div>${progress}${rejectedNotice}<div class="report-layout"><nav class="report-nav" aria-label="Report sections">${nav('Overview', 'overview')}${nav('Findings', 'findings', groups.improvements.length)}${nav('Audit coverage', 'limits')}</nav><div class="report-content">${tab === 'overview' ? overview + recommendations + breakdown : tab === 'limits' ? limits : findings}${!['complete', 'not-run'].includes(r.review.state) ? '' : r.review.state === 'not-run' ? `<div class="review-note"><strong>Copilot review: ${escape(r.review.state.replaceAll('-', ' '))}.</strong> ${escape(r.review.error || 'Include a Copilot review to assess instruction quality and the relevance of sampled tests.')}</div>` : `<p class="report-footnote">Copilot assessment: ${escape(r.review.model)}. ${escape(r.review.filesSent)} file excerpts reviewed. ${escape(reviewCoverage)} Confirm suggestions against your project’s requirements.</p>`}</div></div>`;
   restoreDetails(details, $('#report'));
+  if (savedFocus) $('#report').querySelector(savedFocus.selector)?.focus({ preventScroll: true });
 }
 async function refresh({ render = true } = {}) {
   const seq = ++pollSeq;
