@@ -52,11 +52,28 @@ export function setupToolbar({ api, reload }) {
   const clientError = () => { if (!reported) { reported = true; api('client-error', {}).catch(() => {}); } };
   window.addEventListener('error', clientError); window.addEventListener('unhandledrejection', clientError);
   return {
-    updateAvailable(availableVersion) {
+    updateStatus(pluginUpdate) {
+      const banner = $('#update-banner');
+      if (pluginUpdate?.state === 'restart-required' && pluginUpdate.installedVersion) {
+        $('#releases-open').textContent = `v${VERSION} · v${pluginUpdate.installedVersion} ready`;
+        $('#releases-open').setAttribute('aria-label', `Version ${VERSION}, v${pluginUpdate.installedVersion} installed, start a new Copilot session to activate`);
+        if (banner) {
+          banner.textContent = pluginUpdate.message || `v${pluginUpdate.installedVersion} is installed. Start a new Copilot session to activate the update.`;
+          banner.hidden = false;
+        }
+        return;
+      }
+      const availableVersion = pluginUpdate?.availableVersion;
       if (availableVersion && availableVersion !== VERSION) {
         $('#releases-open').textContent = `v${VERSION} · Update available`;
         $('#releases-open').setAttribute('aria-label', `Version ${VERSION}, update v${availableVersion} available, release history`);
+        if (banner) {
+          banner.textContent = `Repository Auditor v${availableVersion} is available (running v${VERSION}). Click Refresh below to install it, then start a new Copilot session.`;
+          banner.hidden = false;
+        }
+        return;
       }
+      if (banner) { banner.textContent = ''; banner.hidden = true; }
     },
   };
 }

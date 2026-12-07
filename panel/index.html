@@ -17,6 +17,7 @@
     <button id="theme-toggle" class="theme-toggle" type="button" aria-label="Switch to dark mode" disabled><svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><circle cx="12" cy="12" r="8"/><path d="M12 4A8 8 0 0 1 12 20Z"/></svg><span>Dark mode</span></button>
   </header>
   <main>
+    <div role="status" aria-live="polite"><p id="update-banner" class="update-banner" hidden></p></div>
     <div role="status" aria-live="polite"><p id="settings-status" class="settings-status" hidden></p></div>
     <div role="alert" aria-live="assertive"><div id="error" class="error" hidden></div></div>
     <div id="audit-view">
@@ -59,7 +60,7 @@
   <footer class="plugin-footer"><nav aria-label="Plugin tools">
     <a href="https://github.com/AndrewGodlewsky/copilot-repo-auditor" target="_blank" rel="noopener noreferrer">Repository Auditor</a>
     <button id="releases-open" type="button" aria-haspopup="dialog" aria-label="Release history">Version</button>
-    <button id="page-refresh" type="button" title="Reload and reconnect, keeping your place; check for plugin updates when idle"><span class="refresh-icon" aria-hidden="true">↻</span> Refresh</button>
+    <button id="page-refresh" type="button" title="Reload and reconnect, keeping your place; check for plugin updates when idle"><span class="refresh-icon" aria-hidden="true">↻</span><span class="refresh-label">Refresh</span></button>
     <button id="settings-open" type="button" aria-haspopup="dialog">Settings</button>
     <button id="history-footer-open" data-history-open type="button" aria-controls="history-view" aria-pressed="false">History</button>
     <button id="logs-open" type="button" aria-haspopup="dialog">Show Logs</button>

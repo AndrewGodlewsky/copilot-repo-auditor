@@ -2,6 +2,12 @@
 
 These notes record versions published to the marketplace's `main` branch. The installed plugin displays the same summaries in its **Release history** popup. Version numbers do not imply a separate GitHub Release or tag.
 
+## 0.15.1 — 2026-12-06
+
+Removed the hover and focus underline beneath the spinning Refresh icon, added a prominent top update banner and version indicator when a newer plugin version is installed or available, and hardened marketplace/version matching in the Refresh updater.
+
+Wrapped the Refresh button label separately from the rotating `↻` icon so hover and focus underlines only style the label text and never appear beneath the spinning circle. The plugin updater now resolves the installed plugin's actual marketplace slug, triggers installation whenever `latestVersion` differs from `installedVersion`, detects already-installed updates on startup, and surfaces a visible top banner plus footer version badge (`vX.Y.Z ready`) whenever a new Copilot session is needed to activate an installed update.
+
 ## 0.15.0 — 2026-12-06
 
 Added an automatic deterministic document-scan fallback for qualitative score checks when AI review does not complete, updated unreviewed check labels to distinguish incomplete AI reviews from repository failures, and styled unreviewed AI-incomplete score breakdown statuses in red.

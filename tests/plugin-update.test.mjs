@@ -143,3 +143,28 @@ test('passive startup update check records availableVersion without installing o
   assert.equal(updater.snapshot().availableVersion, '99.1.0');
   assert.equal(f.calls.some(([method]) => method === 'update'), false);
 });
+
+test('updater supports custom marketplace names and triggers update whenever latestVersion differs from installed', async () => {
+  let installed = '0.14.0';
+  const calls = [];
+  const parent = {
+    rpc: {
+      plugins: {
+        list: async () => ({ plugins: [{ name: 'copilot-repo-auditor', marketplace: 'custom-marketplace', version: installed }] }),
+        marketplaces: { refresh: async input => { calls.push(['refresh', input]); return { results: [{ name: 'custom-marketplace', success: true }] }; } },
+        checkUpdate: async input => { calls.push(['check', input]); return { updateAvailable: false, installedVersion: installed, latestVersion: '0.15.0' }; },
+        update: async input => { calls.push(['update', input]); installed = '0.15.0'; return { newVersion: installed, warnings: [] }; },
+      },
+    },
+  };
+  const updater = createPluginUpdater(parent, { runningVersion: '0.14.0' });
+  updater.start();
+  await updater.settled();
+  assert.deepEqual(calls, [
+    ['refresh', { name: 'custom-marketplace' }],
+    ['check', { name: 'copilot-repo-auditor', marketplace: 'custom-marketplace' }],
+    ['update', { name: 'copilot-repo-auditor@custom-marketplace' }],
+  ]);
+  assert.equal(updater.snapshot().state, 'restart-required');
+  assert.equal(updater.snapshot().installedVersion, '0.15.0');
+});

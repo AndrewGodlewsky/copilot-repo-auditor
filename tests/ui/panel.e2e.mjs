@@ -64,6 +64,18 @@ test('Overview layout, navigation tabs, Copilot copy button, and exports work wi
 
   await page.locator('.report-nav button[data-tab="limits"]').click();
   await page.getByRole('heading', { name: 'Audit coverage', exact: true }).waitFor();
+
+  await page.hover('#page-refresh');
+  const refreshDecoration = await page.evaluate(() => {
+    const btn = document.querySelector('#page-refresh');
+    btn.setAttribute('aria-busy', 'true');
+    return {
+      btn: getComputedStyle(btn).textDecorationLine,
+      icon: getComputedStyle(btn.querySelector('.refresh-icon')).textDecorationLine,
+    };
+  });
+  assert.equal(refreshDecoration.btn, 'none');
+  assert.equal(refreshDecoration.icon, 'none');
   assert.deepEqual(errors, []);
 });
 

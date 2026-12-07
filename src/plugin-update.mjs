@@ -1,7 +1,6 @@
 import { VERSION } from './releases.mjs';
 
 const name = 'copilot-repo-auditor';
-const spec = `${name}@${name}`;
 const version = value => typeof value === 'string' && /^\d+\.\d+\.\d+$/.test(value) ? value : undefined;
 
 export function createPluginUpdater(parent, { runningVersion = VERSION, record = () => {}, timeoutMs = 30000 } = {}) {
@@ -17,32 +16,35 @@ export function createPluginUpdater(parent, { runningVersion = VERSION, record =
     signal?.addEventListener('abort', onAbort, { once: true });
     Promise.resolve(promise).then(value => finish(resolve, value), error => finish(reject, error));
   });
-  const installed = async signal => {
+  const installedPlugin = async signal => {
     const result = await boundedRpc(parent.rpc.plugins.list(), 'plugins.list', signal);
-    const matches = result?.plugins?.filter(plugin => plugin.name === name && plugin.marketplace === name);
-    if (matches?.length !== 1 || !version(matches[0].version)) throw new Error('The installed Repository Auditor version could not be verified. Update it through Copilot Customize.');
-    return matches[0].version;
+    const list = Array.isArray(result?.plugins) ? result.plugins : [];
+    const exact = list.filter(plugin => plugin.name === name && plugin.marketplace === name);
+    const matches = exact.length ? exact : list.filter(plugin => plugin.name === name);
+    const marketplace = typeof matches[0]?.marketplace === 'string' && matches[0].marketplace.trim() ? matches[0].marketplace.trim() : name;
+    if (matches.length !== 1 || !version(matches[0].version)) throw new Error('The installed Repository Auditor version could not be verified. Update it through Copilot Customize.');
+    return { version: matches[0].version, marketplace };
   };
   async function update(signal) {
     const started = performance.now();
     try {
-      const before = await installed(signal);
+      const { version: before, marketplace } = await installedPlugin(signal);
       set('checking', 'Checking for a plugin update…', { installedVersion: before });
-      const refreshed = await boundedRpc(parent.rpc.plugins.marketplaces.refresh({ name }), 'marketplaces.refresh', signal);
-      const catalog = refreshed?.results?.find(result => result.name === name);
+      const refreshed = await boundedRpc(parent.rpc.plugins.marketplaces.refresh({ name: marketplace }), 'marketplaces.refresh', signal);
+      const catalog = refreshed?.results?.find(result => result.name === marketplace);
       if (catalog?.success !== true) throw new Error('Copilot could not refresh the Repository Auditor marketplace.', { cause: typeof catalog?.error === 'string' ? new Error(catalog.error) : undefined });
-      const check = await boundedRpc(parent.rpc.plugins.checkUpdate({ name, marketplace: name }), 'plugins.checkUpdate', signal);
+      const check = await boundedRpc(parent.rpc.plugins.checkUpdate({ name, marketplace }), 'plugins.checkUpdate', signal);
       const latestVersion = version(check?.latestVersion);
       state = { ...state, latestVersion };
       if (check?.error || check?.notFetched || typeof check?.updateAvailable !== 'boolean' || !latestVersion) throw new Error('Copilot could not establish whether a plugin update is available.', { cause: typeof check?.error === 'string' ? new Error(check.error) : undefined });
       let warnings = [];
-      if (check.updateAvailable) {
+      if (check.updateAvailable || latestVersion !== before) {
         set('installing', `Installing Repository Auditor v${latestVersion}…`, { latestVersion });
         record('plugin.update-installing', { runningVersion, installedVersion: before, latestVersion });
-        const result = await boundedRpc(parent.rpc.plugins.update({ name: spec }), 'plugins.update', signal);
+        const result = await boundedRpc(parent.rpc.plugins.update({ name: `${name}@${marketplace}` }), 'plugins.update', signal);
         warnings = Array.isArray(result?.warnings) ? result.warnings.filter(w => typeof w === 'string').slice(0, 5).map(w => w.slice(0, 700)) : [];
       }
-      const after = await installed(signal);
+      const { version: after } = await installedPlugin(signal);
       state = { ...state, installedVersion: after };
       if (after !== latestVersion) throw new Error('The installed version does not match the refreshed catalog. Update through Copilot Customize and start a new session.');
       const restart = after !== runningVersion;
@@ -78,9 +80,20 @@ export function createPluginUpdater(parent, { runningVersion = VERSION, record =
       passiveChecked = true;
       passiveJob = (async () => {
         try {
-          const check = await boundedRpc(api.checkUpdate({ name, marketplace: name }), 'plugins.checkUpdate', undefined);
+          let marketplace = name, installedVer;
+          if (typeof api.list === 'function') {
+            try {
+              const info = await installedPlugin(undefined);
+              marketplace = info.marketplace;
+              installedVer = info.version;
+            } catch {}
+          }
+          if (installedVer && installedVer !== runningVersion && state.state === 'idle') {
+            set('restart-required', `v${installedVer} is installed. This page is running v${runningVersion}; start a new Copilot session to activate the update.`, { installedVersion: installedVer });
+          }
+          const check = await boundedRpc(api.checkUpdate({ name, marketplace }), 'plugins.checkUpdate', undefined);
           const latestVersion = version(check?.latestVersion);
-          if (!check?.error && !check?.notFetched && check?.updateAvailable === true && latestVersion && latestVersion !== runningVersion) {
+          if (!check?.error && !check?.notFetched && latestVersion && latestVersion !== runningVersion && (check?.updateAvailable === true || (installedVer && latestVersion !== installedVer))) {
             state = { ...state, availableVersion: latestVersion };
           }
         } catch {}

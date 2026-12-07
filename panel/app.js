@@ -132,7 +132,7 @@ async function refresh({ render = true } = {}) {
     $('#run').classList.toggle('is-busy', busy);
     $('#cancel').hidden = !['inspecting', 'reviewing'].includes(state.phase);
     $('#cancel').disabled = false;
-    toolbarUI.updateAvailable(state.pluginUpdate?.availableVersion);
+    toolbarUI.updateStatus(state.pluginUpdate);
     error(state.error);
     historyUI.update(state);
     if (state.prefill && state.prefill.rev > lastPrefillRev) {
@@ -261,9 +261,9 @@ if (state) {
   if (typedUrl && $('#repo-url').value !== typedUrl) $('#repo-url').value = typedUrl;
   updateAuditOptions();
   reconnectEvents.abort();
-  if (refreshView) {
+  if (refreshView || (state.pluginUpdate?.state && state.pluginUpdate.state !== 'idle')) {
     showRefreshStatus();
-    if (!interacted) restorePosition(refreshView, false);
+    if (refreshView && !interacted) restorePosition(refreshView, false);
   }
 } else if (refreshView) refreshStatus('Could not reconnect. Try Refresh again or close and reopen the plugin.');
 history.scrollRestoration = 'auto';

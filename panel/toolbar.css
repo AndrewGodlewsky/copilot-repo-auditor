@@ -55,6 +55,31 @@ main {
   background: transparent
 }
 
+#page-refresh:hover,
+#page-refresh:focus-visible {
+  text-decoration: none
+}
+
+#page-refresh:not([aria-busy=true]):hover .refresh-label {
+  text-decoration: underline
+}
+
+#page-refresh:focus-visible .refresh-label {
+  text-decoration: underline;
+  text-underline-offset: 4px;
+  text-decoration-thickness: 2px
+}
+
+.update-banner {
+  border-left: 3px solid var(--brand);
+  background: var(--soft);
+  color: var(--ink);
+  padding: 12px 16px;
+  margin: 0 0 16px;
+  border-radius: 6px;
+  font-size: 0.86667rem
+}
+
 #refresh-status {
   min-height: 1.5em;
   margin-top: 4px;
@@ -62,15 +87,10 @@ main {
   color: var(--muted)
 }
 
-#page-refresh:focus-visible {
-  text-decoration: underline;
-  text-underline-offset: 4px;
-  text-decoration-thickness: 2px
-}
-
 .refresh-icon {
   display: inline-block;
   line-height: 1;
+  text-decoration: none;
   transform-origin: center
 }
 
