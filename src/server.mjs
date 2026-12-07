@@ -3,7 +3,7 @@ import { randomBytes } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { collectRepository, parseRepository } from './github.mjs';
 import { auditSnapshot } from './audit.mjs';
-import { listModels, prepareReview, applyReview, reviewCoverage, reviewWithCopilot } from './review.mjs';
+import { listModels, prepareReview, applyReview, reviewCoverage, reviewWithCopilot, withVerifiedReviewSession } from './review.mjs';
 import { demoReport } from './demo.mjs';
 import { markdownReport } from './export.mjs';
 import { createSettingsStore } from './settings.mjs';
@@ -64,39 +64,48 @@ export async function startServer({ parent, demo = false, collect = collectRepos
         try {
           prepared = prepareReview(snapshot, { includeChecklist: !!input.extendedChecklist });
           state.report.review.checklistIds = prepared.checklistIds;
-          for (attempt = 1; attempt <= 2; attempt++) {
-            signal.throwIfAborted();
-            failure = undefined;
-            state.report.review = { ...state.report.review, state: 'running', model: input.model, attempts: attempt };
-            logs.record('review.prepared', { run, stage: 'review-preparation', model: input.model, attempt, promptChars: prepared.prompt.length, schemaChars: JSON.stringify(prepared.responseSchema).length, responseFormat: 'json-schema', filesSent: prepared.files.length, scoreRequested: prepared.scoreIds.length, checklistRequested: prepared.checklistIds.length, riskRequested: prepared.riskIds.length });
-            stage = 'review-request';
-            const requestStarted = performance.now();
-            const raw = await review(parent, input.model, prepared.prompt, { signal, privateRepository: snapshot.repository.private, sourceIdentity: snapshot.authIdentity, responseSchema: prepared.responseSchema, onDiagnostic: recordReview }); signal.throwIfAborted();
-            logs.record('review.response', { run, stage, model: input.model, attempt, responseChars: typeof raw === 'string' ? raw.length : 0, elapsedMs: Math.round(performance.now() - requestStarted) });
-            stage = 'review-validation';
-            const validationStarted = performance.now();
-            const previousRejections = state.report.review.rejectedItems?.length || 0;
-            try { state.report = applyReview(state.report, prepared, raw, input.model); }
-            catch (error) {
-              if (!['REVIEW_JSON', 'REVIEW_RESPONSE', 'REVIEW_STRUCTURE'].includes(error.code)) throw error;
-              const rejected = { ...diagnosticError(error, [...sensitive, prepared.prompt]), attempt };
-              logs.record('review.response-rejected', { run, stage, model: input.model, attempt, code: error.code, error: rejected });
-              state.report.review = { ...state.report.review, state: 'incomplete', ...reviewCoverage(state.report, state.report.review.checklistIds || prepared.checklistIds), rejectedItems: [...(state.report.review.rejectedItems || []), rejected] };
-              if (attempt === 2) throw error;
+          const runAttempts = async invokeTurn => {
+            for (attempt = 1; attempt <= 2; attempt++) {
+              signal.throwIfAborted();
+              failure = undefined;
+              state.report.review = { ...state.report.review, state: 'running', model: input.model, attempts: attempt };
+              logs.record('review.prepared', { run, stage: 'review-preparation', model: input.model, attempt, promptChars: prepared.prompt.length, schemaChars: JSON.stringify(prepared.responseSchema).length, responseFormat: 'json-schema', filesSent: prepared.files.length, scoreRequested: prepared.scoreIds.length, checklistRequested: prepared.checklistIds.length, riskRequested: prepared.riskIds.length });
+              stage = 'review-request';
+              const requestStarted = performance.now();
+              const raw = await invokeTurn(prepared); signal.throwIfAborted();
+              logs.record('review.response', { run, stage, model: input.model, attempt, responseChars: typeof raw === 'string' ? raw.length : 0, elapsedMs: Math.round(performance.now() - requestStarted) });
+              stage = 'review-validation';
+              const validationStarted = performance.now();
+              const previousRejections = state.report.review.rejectedItems?.length || 0;
+              try { state.report = applyReview(state.report, prepared, raw, input.model); }
+              catch (error) {
+                if (!['REVIEW_JSON', 'REVIEW_RESPONSE', 'REVIEW_STRUCTURE'].includes(error.code)) throw error;
+                const rejected = { ...diagnosticError(error, [...sensitive, prepared.prompt]), attempt };
+                logs.record('review.response-rejected', { run, stage, model: input.model, attempt, code: error.code, error: rejected });
+                state.report.review = { ...state.report.review, state: 'incomplete', ...reviewCoverage(state.report, state.report.review.checklistIds || prepared.checklistIds), rejectedItems: [...(state.report.review.rejectedItems || []), rejected] };
+                if (attempt === 2) throw error;
+              }
+              for (const rejection of state.report.review.rejectedItems.slice(previousRejections)) if (!['response', 'json', 'structure'].includes(rejection.validation?.section)) logs.record('review.item-rejected', { run, stage, model: input.model, attempt, code: rejection.code, error: rejection });
+              const issues = reviewIssueSummary(state.report);
+              logs.record('review.validated', { run, stage, model: input.model, attempt, elapsedMs: Math.round(performance.now() - validationStarted), scoreReturned: state.report.review.scoreReturned, checklistReturned: state.report.review.checklistReturned, riskReturned: state.report.review.riskReturned, reviewState: state.report.review.state, rejectedCount: issues.rejectedCount, newRejectedCount: issues.rejectedCount - previousRejections, recoveredCount: issues.recoveredCount, unresolvedCount: issues.unresolvedCount });
+              state.report.review.attempts = attempt;
+              if (state.report.review.state === 'complete') break;
+              if (attempt === 1) {
+                logs.record('review.followup', { run, stage, model: input.model, attempt, scoreRequested: state.report.review.missingScoreChecks.length, checklistRequested: state.report.review.missingChecklistChecks.length, riskRequested: state.report.review.missingRiskChecks.length });
+                state.message = 'Copilot is completing missing assessments; validated findings are available';
+                stage = 'review-preparation';
+                const missing = [...state.report.review.missingScoreChecks, ...state.report.review.missingChecklistChecks, ...state.report.review.missingRiskChecks];
+                const corrections = state.report.review.rejectedItems.filter(item => missing.includes(item.validation?.criterion) || item.validation?.index === undefined).map(item => ({ id: item.validation?.criterion, section: item.validation?.section, problem: item.message, invalidFields: item.validation?.invalidFields }));
+                prepared = prepareReview(snapshot, { scoreIds: state.report.review.missingScoreChecks, checklistIds: state.report.review.missingChecklistChecks, riskIds: state.report.review.missingRiskChecks, followup: true, corrections, previousReport: state.report });
+              } else logs.record('review.incomplete', { run, stage, model: input.model, attempt, scoreReturned: state.report.review.scoreReturned, checklistReturned: state.report.review.checklistReturned, riskReturned: state.report.review.riskReturned });
             }
-            for (const rejection of state.report.review.rejectedItems.slice(previousRejections)) if (!['response', 'json', 'structure'].includes(rejection.validation?.section)) logs.record('review.item-rejected', { run, stage, model: input.model, attempt, code: rejection.code, error: rejection });
-            const issues = reviewIssueSummary(state.report);
-            logs.record('review.validated', { run, stage, model: input.model, attempt, elapsedMs: Math.round(performance.now() - validationStarted), scoreReturned: state.report.review.scoreReturned, checklistReturned: state.report.review.checklistReturned, riskReturned: state.report.review.riskReturned, reviewState: state.report.review.state, rejectedCount: issues.rejectedCount, newRejectedCount: issues.rejectedCount - previousRejections, recoveredCount: issues.recoveredCount, unresolvedCount: issues.unresolvedCount });
-            state.report.review.attempts = attempt;
-            if (state.report.review.state === 'complete') break;
-            if (attempt === 1) {
-              logs.record('review.followup', { run, stage, model: input.model, attempt, scoreRequested: state.report.review.missingScoreChecks.length, checklistRequested: state.report.review.missingChecklistChecks.length, riskRequested: state.report.review.missingRiskChecks.length });
-              state.message = 'Copilot is completing missing assessments; validated findings are available';
-              stage = 'review-preparation';
-              const missing = [...state.report.review.missingScoreChecks, ...state.report.review.missingChecklistChecks, ...state.report.review.missingRiskChecks];
-              const corrections = state.report.review.rejectedItems.filter(item => missing.includes(item.validation?.criterion) || item.validation?.index === undefined).map(item => ({ id: item.validation?.criterion, section: item.validation?.section, problem: item.message, invalidFields: item.validation?.invalidFields }));
-              prepared = prepareReview(snapshot, { scoreIds: state.report.review.missingScoreChecks, checklistIds: state.report.review.missingChecklistChecks, riskIds: state.report.review.missingRiskChecks, followup: true, corrections, previousReport: state.report });
-            } else logs.record('review.incomplete', { run, stage, model: input.model, attempt, scoreReturned: state.report.review.scoreReturned, checklistReturned: state.report.review.checklistReturned, riskReturned: state.report.review.riskReturned });
+          };
+          if (review === reviewWithCopilot) {
+            await withVerifiedReviewSession(parent, input.model, { signal, privateRepository: snapshot.repository.private, sourceIdentity: snapshot.authIdentity, sensitive, onDiagnostic: recordReview, onProgress: message => { state.message = message; } }, async handle => {
+              await runAttempts(current => handle.sendTurn(current.prompt, { responseSchema: current.responseSchema }));
+            });
+          } else {
+            await runAttempts(current => review(parent, input.model, current.prompt, { signal, privateRepository: snapshot.repository.private, sourceIdentity: snapshot.authIdentity, responseSchema: current.responseSchema, onDiagnostic: recordReview }));
           }
         } catch (error) {
           const details = failure?.error || diagnosticError(error, [...sensitive, prepared?.prompt]);

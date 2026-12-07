@@ -65,7 +65,7 @@ export function prepareReview(snapshot, { scoreIds, checklistIds, includeCheckli
     }
   }
   if (prompt.length > 98000) throw reviewError('REVIEW_BUDGET', 'Repository metadata exceeds the bounded Copilot review budget. File inspection is preserved.');
-  return { prompt, files: files.map(({ path, content, truncated }) => ({ path, content, truncated })), snapshot, ci, scoreIds, checklistIds, riskIds, followup, responseSchema: reviewSchema(scoreIds, checklistIds, riskIds) };
+  return { prompt, files: files.map(({ path, content, truncated }) => ({ path, content, truncated })), snapshot, ci, scoreIds, checklistIds, riskIds, followup, responseSchema: reviewSchema(scoreIds, checklistIds, riskIds, { followup }) };
 }
 const textField = (value, max) => typeof value === 'string' && value.trim().length > 0 && value.length <= max;
 const valueType = value => value === null ? 'null' : Array.isArray(value) ? 'array' : typeof value;
@@ -237,10 +237,10 @@ function bounded(work, signal, ms = 25000) {
   });
 }
 // SDK isolation follows the public Copilot Usage Insights integration; see docs/methodology.md.
-export async function reviewWithCopilot(parent, model, prompt, { signal, runtime = desktopRuntime, privateRepository = false, sourceIdentity, systemMessage = REVIEW_SYSTEM, conversation, responseSchema, onDiagnostic = () => {} } = {}) {
-  if (!parent || typeof model !== 'string' || !/^[a-z0-9][a-z0-9._:+/-]{0,127}$/i.test(model) || typeof prompt !== 'string' || prompt.length > 100000) throw new Error('Choose an available Copilot model before starting AI review.');
+export async function withVerifiedReviewSession(parent, model, { signal, runtime = desktopRuntime, privateRepository = false, sourceIdentity, systemMessage = REVIEW_SYSTEM, sensitive = [], onDiagnostic = () => {}, onProgress = () => {} } = {}, runSession) {
+  if (!parent || typeof model !== 'string' || !/^[a-z0-9][a-z0-9._:+/-]{0,127}$/i.test(model)) throw new Error('Choose an available Copilot model before starting AI review.');
   let client, directory, stopping;
-  const sensitive = [prompt, systemMessage, sourceIdentity?.login];
+  const secrets = [systemMessage, sourceIdentity?.login, ...sensitive];
   const requireAccount = (expected, actual, check, stage) => {
     const identity = compareAccounts(expected, actual, check);
     if (identity.reason !== 'match') {
@@ -258,7 +258,7 @@ export async function reviewWithCopilot(parent, model, prompt, { signal, runtime
     }
     onDiagnostic({stage,outcome:'verified',identity});
   };
-  const step = reviewStep(onDiagnostic, sensitive);
+  const step = reviewStep(onDiagnostic, secrets);
   const request = (stage, operation, timeoutMs = 25000) => step(stage, () => bounded(operation(), signal, timeoutMs), { timeoutMs });
   const stop = () => client ? stopping ??= bounded(client.forceStop(), undefined, 10000) : Promise.resolve();
   const abort = () => { void stop().catch(() => {}); };
@@ -267,7 +267,7 @@ export async function reviewWithCopilot(parent, model, prompt, { signal, runtime
     const { sdk, path } = await request('sdk-runtime', runtime);
     const auth = await request('sdk-auth', async () => {
       const auth = await parent.rpc.gitHubAuth.getStatus();
-      sensitive.push(auth?.login);
+      secrets.push(auth?.login);
       if (privateRepository) requireAccount(sourceIdentity, auth, 'collector-to-copilot', 'sdk-auth');
       return auth;
     });
@@ -296,7 +296,7 @@ export async function reviewWithCopilot(parent, model, prompt, { signal, runtime
     }));
     await request('sdk-identity', async () => {
       const [helperAuth, hostAuth, helperModels, metadata] = await Promise.all([session.rpc.gitHubAuth.getStatus(), parent.rpc.gitHubAuth.getStatus(), listModels(session), session.rpc.metadata.snapshot()]);
-      sensitive.push(helperAuth?.login, hostAuth?.login);
+      secrets.push(helperAuth?.login, hostAuth?.login);
       requireAccount(auth, helperAuth, 'copilot-to-helper', 'sdk-identity');
       requireAccount(auth, hostAuth, 'copilot-recheck', 'sdk-identity');
       if (session.sessionId !== sessionId || metadata.isRemote !== false || await realpath(metadata.workingDirectory) !== await realpath(workspace) || !helperModels.some(m => m.id === model)) throw new Error('Could not verify an isolated review session and selected model. No evidence was sent.');
@@ -306,35 +306,66 @@ export async function reviewWithCopilot(parent, model, prompt, { signal, runtime
       const [tools, current] = await Promise.all([session.rpc.tools.getCurrentMetadata(), session.rpc.model.getCurrent()]);
       if (!Array.isArray(tools.tools) || tools.tools.length || current.modelId !== model) throw new Error('Could not verify a tool-free review session. No evidence was sent.');
     });
-    await request('sdk-identity', async () => {
+    const verifyIdentity = () => request('sdk-identity', async () => {
       const [currentHost, currentHelper] = await Promise.all([parent.rpc.gitHubAuth.getStatus(), session.rpc.gitHubAuth.getStatus()]);
-      sensitive.push(currentHost?.login, currentHelper?.login);
+      secrets.push(currentHost?.login, currentHelper?.login);
       requireAccount(auth, currentHost, 'copilot-recheck', 'sdk-identity');
       requireAccount(auth, currentHelper, 'helper-recheck', 'sdk-identity');
     });
-    if (conversation) return await conversation({ sendAndWait: async message => {
-      if (typeof message?.prompt !== 'string' || message.prompt.length > 100000) throw new Error('Experiment message exceeds the SDK evidence budget.');
-      sensitive.push(message.prompt);
-      return request('sdk-generate', () => session.sendAndWait(message, 180000), 180000);
-    } });
-    let result, generating = true;
-    const deadline = performance.now() + 180000;
-    try { result = await request('sdk-generate', async () => {
-      try { return await session.sendAndWait({ prompt, ...(responseSchema ? { responseSchema } : {}) }, 180000); }
-      catch (error) {
-        // Only an explicit format-capability rejection permits a plain-JSON fallback.
-        const message = String(error?.message || '');
-        const unsupported = /(?:responseSchema|responseFormat|response_format|structured output|response formats?)\b[^\n]{0,100}\b(?:not supported|unsupported|not available)/i.test(message)
-          || /(?:unsupported|unknown|unrecognized) (?:parameter|field|option)[:\s"']+(?:responseSchema|responseFormat|response_format)\b/i.test(message);
+    const sendTurn = async (prompt, { responseSchema } = {}) => {
+      if (typeof prompt !== 'string' || prompt.length > 100000) throw new Error('Choose an available Copilot model before starting AI review.');
+      secrets.push(prompt);
+      await verifyIdentity();
+      let result, generating = true, streamed = false;
+      const deadline = performance.now() + 180000;
+      const unsubscribe = typeof session.on === 'function' ? session.on('assistant.message_delta', () => {
+        if (!streamed) { streamed = true; onProgress('Receiving Copilot response…'); }
+      }) : undefined;
+      const isTransient = err => {
+        const status = err?.status ?? err?.statusCode ?? err?.response?.status;
+        return [502, 503, 504].includes(status) || ['ECONNRESET', 'ETIMEDOUT'].includes(err?.code);
+      };
+      const invoke = async payload => {
         const remaining = Math.floor(deadline - performance.now());
-        if (!generating || remaining <= 0 || !responseSchema || !unsupported || signal?.aborted || error?.code === 'REVIEW_TIMEOUT' || [401, 403, 429].includes(error?.status ?? error?.statusCode ?? error?.response?.status)) throw error;
-        onDiagnostic({ stage: 'sdk-generate', outcome: 'fallback', responseFormat: 'prompt-json', code: 'REVIEW_FORMAT_UNSUPPORTED', error: diagnosticError(error, sensitive) });
-        return session.sendAndWait({ prompt }, remaining);
+        try { return await session.sendAndWait(payload, Math.max(1, remaining)); }
+        catch (err) {
+          const left = Math.floor(deadline - performance.now());
+          if (!generating || signal?.aborted || left < 20000 || !isTransient(err)) throw err;
+          await new Promise(resolve => setTimeout(resolve, 300));
+          signal?.throwIfAborted();
+          return session.sendAndWait(payload, Math.max(1, Math.floor(deadline - performance.now())));
+        }
+      };
+      try {
+        result = await request('sdk-generate', async () => {
+          try { return await invoke({ prompt, ...(responseSchema ? { responseSchema } : {}) }); }
+          catch (error) {
+            // Only an explicit format-capability rejection permits a plain-JSON fallback.
+            const message = String(error?.message || '');
+            const unsupported = /(?:responseSchema|responseFormat|response_format|structured output|response formats?|json_schema|anyOf)\b[^\n]{0,100}\b(?:not supported|unsupported|not available)/i.test(message)
+              || /(?:unsupported|unknown|unrecognized) (?:parameter|field|option|schema keyword)[:\s"']+(?:responseSchema|responseFormat|response_format|anyOf)\b/i.test(message);
+            const remaining = Math.floor(deadline - performance.now());
+            if (!generating || remaining < 15000 || !responseSchema || !unsupported || signal?.aborted || error?.code === 'REVIEW_TIMEOUT' || [401, 403, 429].includes(error?.status ?? error?.statusCode ?? error?.response?.status)) throw error;
+            onDiagnostic({ stage: 'sdk-generate', outcome: 'fallback', responseFormat: 'prompt-json', code: 'REVIEW_FORMAT_UNSUPPORTED', error: diagnosticError(error, secrets) });
+            return session.sendAndWait({ prompt }, remaining);
+          }
+        }, 180000);
+      } finally {
+        generating = false;
+        if (typeof unsubscribe === 'function') try { unsubscribe(); } catch {}
       }
-    }, 180000); }
-    finally { generating = false; }
-    signal?.throwIfAborted();
-    return result?.data?.content;
+      signal?.throwIfAborted();
+      return result?.data?.content;
+    };
+    return await runSession({
+      sendTurn,
+      verifyIdentity,
+      sendAndWait: async message => {
+        if (typeof message?.prompt !== 'string' || message.prompt.length > 100000) throw new Error('Experiment message exceeds the SDK evidence budget.');
+        secrets.push(message.prompt);
+        return request('sdk-generate', () => session.sendAndWait(message, 180000), 180000);
+      },
+    });
   } finally {
     signal?.removeEventListener('abort', abort);
     await step('sdk-cleanup', async () => { try {
@@ -342,8 +373,15 @@ export async function reviewWithCopilot(parent, model, prompt, { signal, runtime
       if (directory) {
         const owned = await realpath(directory), base = await realpath(tmpdir()), inside = relative(base, owned);
         if (!inside || inside.startsWith('..') || isAbsolute(inside) || !basename(owned).startsWith('copilot-repo-audit-')) throw new Error('Unsafe cleanup target');
-        await rm(owned, { recursive: true, force: true, maxRetries: 3 });
+        await rm(owned, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
       }
     } catch (cause) { throw Object.assign(reviewError('REVIEW_CLEANUP', 'The review helper could not be stopped or cleaned up. Temporary review data may remain in your system temp directory under copilot-repo-audit-. Close Copilot before removing those files.'), { cause }); } });
   }
+}
+export async function reviewWithCopilot(parent, model, prompt, { signal, runtime = desktopRuntime, privateRepository = false, sourceIdentity, systemMessage = REVIEW_SYSTEM, conversation, responseSchema, onDiagnostic = () => {}, onProgress = () => {} } = {}) {
+  if (typeof prompt !== 'string' || prompt.length > 100000) throw new Error('Choose an available Copilot model before starting AI review.');
+  return withVerifiedReviewSession(parent, model, { signal, runtime, privateRepository, sourceIdentity, systemMessage, sensitive: [prompt], onDiagnostic, onProgress }, async handle => {
+    if (conversation) { await handle.verifyIdentity(); return conversation({ sendAndWait: handle.sendAndWait }); }
+    return handle.sendTurn(prompt, { responseSchema });
+  });
 }
