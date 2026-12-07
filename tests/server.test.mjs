@@ -67,14 +67,14 @@ test('complete hybrid audit passes collector identity and keeps static findings'
   const readinessChecks = READINESS_CHECKLIST.map(c => ({ id: c.id, status: 'unknown', reason: 'The instruction excerpt alone cannot establish the project implementation and configuration.', action: 'Collect the relevant evidence.', citations: [] }));
   const server = await startServer({ parent, collect: async () => sample(), review: async (parent, model, prompt, options) => { passedOptions = options; return JSON.stringify({ summary: 'Useful instructions.', riskChecks, scoreChecks, readinessChecks: [], findings: [{ category: 'instructions', status: 'Ready', title: 'A test command is documented', detail: 'The sampled file supplies a command.', action: 'Verify it against the project.', citations: [{ path: 'AGENTS.md', line: 1 }] }] }); } }); t.after(() => server.close());
   await startAI(server); const state = await poll(server, s => s.phase === 'complete');
-  assert.equal(state.report.review.state, 'complete'); assert.equal(state.report.findings.length, 3);
+  assert.equal(state.report.review.state, 'complete'); assert.equal(state.report.findings.length, 2);
   assert.ok(state.report.findings.every(f => f.status !== 'Unknown'));
   assert.equal(passedOptions.privateRepository, true); assert.equal(passedOptions.sourceIdentity.login, 'owner');
 });
 test('review failure preserves static report and explains cleanup failure', async t => {
   const server = await startServer({ parent, collect: async () => sample(), review: async () => { throw Object.assign(new Error('Temporary review data may remain.'), { code: 'REVIEW_CLEANUP' }); } }); t.after(() => server.close());
   await startAI(server); const state = await poll(server, s => s.phase === 'complete');
-  assert.equal(state.report.review.state, 'failed'); assert.equal(state.report.findings.length, 2);
+  assert.equal(state.report.review.state, 'failed'); assert.equal(state.report.findings.length, 1);
   assert.match(state.report.review.error, /Temporary/);
 });
 test('cancelling AI review preserves the completed file report', async t => {
@@ -82,7 +82,7 @@ test('cancelling AI review preserves the completed file report', async t => {
   await startAI(server); await poll(server, s => s.phase === 'reviewing');
   await fetch(`${server.url}api/cancel`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' });
   const state = await poll(server, s => s.phase === 'cancelled');
-  assert.equal(state.report.findings.length, 2); assert.equal(state.report.review.state, 'cancelled');
+  assert.equal(state.report.findings.length, 1); assert.equal(state.report.review.state, 'cancelled');
 });
 test('retired experiment entry points and assets are unavailable', async t => {
   const server = await startServer(); t.after(() => server.close());

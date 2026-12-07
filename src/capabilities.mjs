@@ -166,7 +166,7 @@ export function inspectCapabilities(snapshot) {
     const unresolved = found.find(item => item.status === 'unknown');
     if (unresolved) return unresolved;
     if (!treeComplete || candidates.some(path => !complete(path))) return unknown('Relevant files are unread, truncated, or the repository tree is incomplete.', candidates.filter(path => byPath.has(path)).slice(0, 2).map(path => ref(path)));
-    return found.find(item => item.status === 'partial') || found[0] || result('fail', absence);
+    return found[0] || result('fail', absence);
   }
   function textEvidence(candidates, operational = false) {
     const found = [];

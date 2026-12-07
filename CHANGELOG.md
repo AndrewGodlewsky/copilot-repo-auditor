@@ -2,13 +2,13 @@
 
 These notes record versions published to the marketplace's `main` branch. The installed plugin displays the same summaries in its **Release history** popup. Version numbers do not imply a separate GitHub Release or tag.
 
-## 0.13.1 ? 2026-12-06
+## 0.13.1 — 2026-12-06
 
 Fixed private-repository AI review rejecting the same GitHub account because the SDK reports an HTTPS host URL and collection records a hostname. Added precise, privacy-preserving identity diagnostics and clearer recovery guidance while retaining account-mismatch protection.
 
 The same-account check now treats github.com and https://github.com as the same origin, including case, a trailing slash, and the default HTTPS port. Paths, credentials, queries, fragments, insecure schemes, and different hosts remain unacceptable or distinct. Organization ownership is not compared to the signed-in username. Logs distinguish missing identities, differing accounts/hosts, and identity changes during collection. No weights, scores, or saved reports are migrated.
 
-## 0.13.0 ? 2026-12-06
+## 0.13.0 — 2026-12-06
 
 Rebalanced readiness toward usable setup and validation, strengthened file and CI evidence checks, and added corroborated harmful-guidance deductions with critical readiness limits. Reports explain the arithmetic and uncertainty; History labels rubric versions without changing saved reports.
 
